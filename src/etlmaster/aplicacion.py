@@ -14054,6 +14054,13 @@ class Servicio:
                         filtros_extra=filtros_para_pieza(interaccion, pieza),
                         comparacion=interaccion["comparacion"],
                     )
+                    # Título automático al día en el payload (grupo 5):
+                    # si la receta cambió, el título guardado viejo no
+                    # promete otra cifra; el manual se respeta.
+                    automatico = (pieza["datos"].get("extras") or {}).get(
+                        "titulo_automatico")
+                    if automatico and not receta.get("titulo_manual"):
+                        pieza["titulo"] = automatico
                 except (ValueError, TypeError, KeyError):
                     pieza["datos"] = {
                         "avisos": [], "supuestos": [], "resumen": None,
@@ -14149,7 +14156,11 @@ class Servicio:
                              "los filtros puestos; el resto sigue igual.",
                     "aviso": True, "motivo": "sin_salida", "nivel": "ambar",
                 }
-            recalculadas.append({"id": pieza_id, "datos": datos})
+            recalculada = {"id": pieza_id, "datos": datos}
+            automatico = (datos.get("extras") or {}).get("titulo_automatico")
+            if automatico and not receta.get("titulo_manual"):
+                recalculada["titulo"] = automatico
+            recalculadas.append(recalculada)
         return {
             "piezas": recalculadas,
             "no_recalculables": no_recalculables,

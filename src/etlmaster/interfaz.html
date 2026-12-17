@@ -1700,6 +1700,8 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
 .dashboard-lienzo.modo-mando .indicador-valor{font-size:calc(1.25rem * var(--zoom-panel,1))}
 .dashboard-lienzo.modo-mando .indicador-comparacion{font-size:.85em}
 .inspector-origen{flex:1 1 100%;margin:0}
+.dashboard-lienzo:not(.editando) .pieza-dashboard>h3{
+  padding-right:10.8rem}
 .pieza-dashboard.seleccionada{outline:3px solid var(--flujo);outline-offset:-3px}
 .pieza-dashboard.actualizando{opacity:.55}
 .marca-actualizando{position:absolute;top:.4rem;right:.6rem;background:var(--flujo);color:#fff;border-radius:999px;padding:.15rem .6rem;font-size:.85rem;font-weight:700}
@@ -2930,6 +2932,62 @@ button.desglose-fila:hover,button.anillo-fila:hover{
 /* Ayuda pedida: ventana flotante opaca sobre la pestaña actual. */
 #dialogo-ayuda{background:var(--superficie);color:var(--tinta);
   max-width:min(92vw,640px);max-height:calc(100dvh - 2rem);overflow:auto}
+
+/* Grupo 5 Edición/procedencia · G5A inspector flotante opaco
+   adaptativo, coherente con la propuesta C del grupo 4: ventana
+   opaca pedida por la persona, al lado contrario de la pieza, sin
+   reflujo del lienzo ni mover piezas guardadas. */
+#dialogo-modificar-pieza.inspector-flotante{position:fixed;z-index:96;
+  width:min(92vw,380px);max-height:calc(100dvh - 1rem);overflow:auto;
+  margin:0;padding:1rem 1.1rem;background:var(--superficie);
+  color:var(--tinta);border:2px solid var(--flujo);
+  border-radius:var(--radio);box-shadow:0 18px 48px -12px rgb(0 0 0/.55)}
+#dialogo-modificar-pieza .inspector-cabecera{display:flex;gap:.6rem;
+  align-items:flex-start;justify-content:space-between}
+#dialogo-modificar-pieza .inspector-cabecera h2{margin:.1rem 0 .3rem;
+  font-size:1.15rem}
+#dialogo-modificar-pieza .inspector-nota{margin:.2rem 0 .4rem}
+#modificar-pieza-campos label{display:flex;flex-direction:column;
+  gap:.3rem;margin:.65rem 0;font-weight:600}
+#modificar-pieza-campos label.casilla{flex-direction:row;align-items:center;
+  gap:.5rem;min-height:44px}
+#modificar-pieza-campos label.casilla input{width:22px;height:22px;
+  min-height:22px;flex:0 0 auto}
+#modificar-pieza-campos input,#modificar-pieza-campos select,
+#modificar-pieza-campos textarea{width:100%;box-sizing:border-box;
+  min-height:44px}
+#modificar-pieza-procedencia{border-top:1px solid var(--linea);
+  margin-top:.8rem;padding-top:.6rem}
+#modificar-pieza-procedencia h3{margin:.1rem 0 .35rem;font-size:1rem}
+#modificar-pieza-procedencia .tabla-envoltura{max-height:220px;overflow:auto}
+#dialogo-modificar-pieza .inspector-acciones{display:flex;flex-wrap:wrap;
+  gap:.45rem;margin-top:.8rem}
+#dialogo-modificar-pieza .inspector-panel{border-top:1px solid var(--linea);
+  margin-top:.8rem;padding-top:.7rem;display:flex;flex-wrap:wrap;gap:.45rem}
+.dashboard-procedencia-flotante{position:fixed;z-index:96;
+  width:min(92vw,400px);max-height:calc(100dvh - 1rem);overflow:auto;
+  padding:1rem 1.1rem;background:var(--superficie);color:var(--tinta);
+  border:2px solid var(--flujo);border-radius:var(--radio);
+  box-shadow:0 18px 48px -12px rgb(0 0 0/.55)}
+.dashboard-procedencia-flotante[hidden]{display:none}
+.dashboard-procedencia-flotante h3{margin:.1rem 0 .4rem;font-size:1.05rem}
+.dashboard-procedencia-flotante .tabla-envoltura{max-height:300px;overflow:auto}
+.dashboard-lienzo .pieza-dashboard .boton-procedencia{position:absolute;
+  top:.15rem;right:3.9rem;z-index:6;min-height:44px;padding:.2rem .55rem;
+  font-size:.88rem;font-weight:600}
+.dashboard-lienzo.editando .pieza-dashboard .boton-procedencia{display:none}
+.pieza-dashboard:fullscreen .boton-procedencia,
+.pieza-dashboard.vista-ampliada .boton-procedencia{position:static;
+  margin-top:1rem;align-self:flex-start;width:auto}
+.dashboard-lienzo:not(.editando) .pieza-cuerpo>.pieza-alerta{
+  padding-right:10.8rem}
+.pieza-dashboard.seleccionada{outline:3px solid var(--flujo);
+  outline-offset:-3px}
+@media (max-width:720px){
+  #dialogo-modificar-pieza.inspector-flotante,
+  .dashboard-procedencia-flotante{left:.5rem!important;right:.5rem!important;
+    width:auto}
+}
 </style>
 </head>
 <body>
@@ -3912,7 +3970,8 @@ button.desglose-fila:hover,button.anillo-fila:hover{
           <button type="button" class="boton secundario solo-edicion-dashboard" hidden data-accion-panel="duplicar">Duplicar panel</button>
           <button type="button" class="boton secundario" data-accion-panel="historial">Restaurar una versión pasada…</button>
           <button type="button" class="boton secundario" id="dashboard-repetir-visita">Repetir la visita guiada</button>
-          <button type="button" class="boton secundario solo-edicion-dashboard" hidden id="dashboard-borrar-todo">Borrar todo y empezar en blanco</button>
+          <button type="button" class="boton secundario" id="dashboard-panel-blanco">Nuevo panel en blanco</button>
+          <button type="button" class="boton secundario" id="dashboard-borrar-todo">Borrar todo y empezar en blanco</button>
           <button type="button" class="boton peligro solo-edicion-dashboard" hidden data-accion-panel="borrar">Borrar panel</button>
         </div>
       </div>
@@ -4022,14 +4081,33 @@ button.desglose-fila:hover,button.anillo-fila:hover{
       <div id="detalle-cifra-cuerpo"></div>
       <form method="dialog"><button type="submit" class="boton secundario">Cerrar</button></form>
     </dialog>
-    <dialog id="dialogo-modificar-pieza" aria-labelledby="modificar-pieza-titulo">
-      <h2 id="modificar-pieza-titulo">Modificar pieza</h2>
+    <dialog id="dialogo-modificar-pieza" class="inspector-flotante" aria-labelledby="modificar-pieza-titulo">
+      <div class="inspector-cabecera">
+        <h2 id="modificar-pieza-titulo">Modificar pieza</h2>
+        <button type="button" class="boton secundario" id="modificar-pieza-cerrar" aria-label="Cerrar el inspector">Cerrar</button>
+      </div>
+      <p class="suave inspector-nota">Ventana flotante opaca, como la ayuda.
+        Nada se guarda solo: aplica a la pieza y guarda el panel cuando
+        quieras, en esta sesión de edición.</p>
       <div id="modificar-pieza-campos"></div>
-      <div class="fila-botones">
-        <button type="button" class="boton" id="modificar-pieza-guardar">Guardar</button>
-        <form method="dialog"><button type="submit" class="boton secundario">Cancelar</button></form>
+      <div id="modificar-pieza-procedencia"></div>
+      <div class="inspector-acciones">
+        <button type="button" class="boton" id="modificar-pieza-guardar">Aplicar a la pieza</button>
+        <button type="button" class="boton secundario" id="modificar-pieza-guardar-panel">Guardar panel</button>
+        <button type="button" class="boton secundario" id="modificar-pieza-deshacer">Deshacer sesión</button>
+      </div>
+      <div class="inspector-panel">
+        <button type="button" class="boton secundario" id="modificar-panel-blanco">Panel en blanco</button>
+        <button type="button" class="boton peligro" id="modificar-borrar-todo">Borrar todo…</button>
       </div>
     </dialog>
+    <aside class="dashboard-procedencia-flotante" id="dashboard-procedencia-flotante" hidden role="dialog" aria-labelledby="procedencia-flotante-titulo">
+      <div class="inspector-cabecera" style="display:flex;gap:.6rem;align-items:flex-start;justify-content:space-between">
+        <h3 id="procedencia-flotante-titulo">De dónde sale</h3>
+        <button type="button" class="boton secundario" id="procedencia-flotante-cerrar" aria-label="Cerrar «De dónde sale»">Cerrar</button>
+      </div>
+      <div id="procedencia-flotante-cuerpo"></div>
+    </aside>
     <div class="tarjeta copia-bd" id="tarjeta-copia-bd" hidden>
       <div class="titulo-con-ayuda"><h2>Copia fija de hoy a base de datos</h2><button type="button" class="ayuda-info" data-ayuda-titulo="Copia fija de hoy a base de datos" data-ayuda-texto="La copia queda fija tal como está ahora y queda registrada con fecha y destino; el dashboard seguirá recalculándose." aria-label="Ayuda: Copia fija de hoy a base de datos">ⓘ</button></div>
       <p class="suave">Informe: <strong id="copia-bd-informe-nombre"></strong>.</p>
@@ -21688,6 +21766,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.91"></script>
+<script src="/activos/dashboard.js?v=0.11.92"></script>
 </body>
 </html>

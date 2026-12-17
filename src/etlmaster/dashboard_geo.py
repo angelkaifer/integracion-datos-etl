@@ -89,14 +89,17 @@ def nivel_columna_geo(nombre_columna: str, valores: list[str]) -> str:
     return mejor
 
 
-def emparejar_geo(nombre_columna: str, reparto: list[tuple[str, float | None]]) -> dict[str, Any]:
+def emparejar_geo(nombre_columna: str, reparto: list[tuple],
+                  agregacion: str = "suma") -> dict[str, Any]:
     """Territorios reconocidos y no reconocidos desde un reparto.
 
-    ``reparto`` es [(valor original, cifra)] ya agregado y filtrado;
-    la suma de territorios + no reconocidos cuadra con el reparto.
+    ``reparto`` es [(valor original, cifra, filas)] ya agregado y
+    filtrado. Al juntar valores en un territorio se agrega como
+    manda la receta (grupo 5): la media pondera por filas y el
+    mayor/menor no se suma; solo suma y conteo suman.
     """
     indice = indice_geo()
-    valores = [nombre for nombre, _ in reparto]
+    valores = [entrada[0] for entrada in reparto]
     nivel = nivel_columna_geo(nombre_columna, valores)
     clave_indice = {
         "comunidad": "comunidades",
@@ -120,7 +123,9 @@ def emparejar_geo(nombre_columna: str, reparto: list[tuple[str, float | None]]) 
     comunidades = {str(c["codigo"]): c for c in indice.get("comunidades") or []}
     reconocidos: dict[str, dict[str, Any]] = {}
     no_reconocidos: list[dict[str, Any]] = []
-    for original, valor in reparto:
+    for entrada_reparto in reparto:
+        original, valor = entrada_reparto[0], entrada_reparto[1]
+        cuantos = entrada_reparto[2] if len(entrada_reparto) > 2 else None
         texto = str(original).strip()
         candidatos: list[dict] = []
         if nivel == "pais":
@@ -141,6 +146,7 @@ def emparejar_geo(nombre_columna: str, reparto: list[tuple[str, float | None]]) 
                 {
                     "nombre": original,
                     "valor": valor,
+                    "cuantos": cuantos,
                     "motivo": "ambiguo" if len(candidatos) > 1 else "no reconocido",
                 }
             )
@@ -165,12 +171,30 @@ def emparejar_geo(nombre_columna: str, reparto: list[tuple[str, float | None]]) 
                 "comunidad_nombre": (comunidades.get(str(comunidad_codigo)) or {}).get("nombre"),
                 "provincia_nombre": (provincias.get(str(provincia_codigo)) or {}).get("nombre"),
                 "valores_originales": [],
+                "cuantos": 0,
             },
         )
         if valor is not None:
-            entrada["valor"] = (entrada["valor"] or 0.0) + valor
+            previo = entrada["valor"]
+            if previo is None:
+                entrada["valor"] = valor
+            elif agregacion in ("media", "porcentaje"):
+                peso_previo = entrada["cuantos"] or 0
+                peso_nuevo = cuantos or 0
+                entrada["valor"] = (
+                    (previo * peso_previo + valor * peso_nuevo)
+                    / (peso_previo + peso_nuevo)
+                    if peso_previo + peso_nuevo else valor)
+            elif agregacion == "maximo":
+                entrada["valor"] = max(previo, valor)
+            elif agregacion == "minimo":
+                entrada["valor"] = min(previo, valor)
+            else:
+                entrada["valor"] = previo + valor
+        entrada["cuantos"] = (entrada["cuantos"] or 0) + (cuantos or 0)
         entrada["valores_originales"].append(original)
     return {
+        "agregacion": agregacion,
         "nivel_datos": nivel,
         "territorios": sorted(reconocidos.values(), key=lambda t: -(t["valor"] or 0.0)),
         "no_reconocidos": no_reconocidos,

@@ -23,6 +23,7 @@ informes ajenos: esas piezas quedan como texto que lo dice.
 """
 
 import copy
+import math
 import re
 import uuid
 from typing import Any
@@ -294,6 +295,79 @@ def resolver_solapes(piezas: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return piezas
 
 
+_ROLES_RECETA = {
+    "indicador_medida", "indicador_registros", "indicador_media",
+    "indicador_maximo", "indicador_booleana", "indicador_distintos",
+    "indicador_anio", "tendencia", "desglose", "segunda_dimension",
+    "geo", "booleana_grafico", "barras_apiladas", "mapa_calor",
+    "dispersion", "detalle", "alertas", "contexto", "grafico_manual",
+    "filtro_periodo", "filtro_categoria", "filtro_rango",
+}
+_CLAVES_RECETA = {
+    "rol", "salida_id", "medida", "columna", "columna2", "subtipo",
+    "agregacion", "formato", "comparacion", "titulo_manual",
+}
+
+
+def _validar_receta(receta: Any) -> dict[str, Any]:
+    """Receta de una pieza de la salida, validada en el borde (grupo 5).
+
+    Medida, agregación, formato, comparación y título automático o
+    manual viajan en la receta; un valor que el productor no sabe
+    calcular se rechaza en llano en vez de guardarse roto.
+    """
+    if not isinstance(receta, dict):
+        raise _error("La receta de una pieza de la salida no se entiende.")
+    sobran = set(receta) - _CLAVES_RECETA
+    if sobran:
+        raise _error(
+            "La receta de la pieza trae datos que no se entienden: "
+            + ", ".join(sorted(sobran)) + ".")
+    if receta.get("rol") not in _ROLES_RECETA:
+        raise _error("La receta de la pieza no dice qué calcula.")
+    limpia: dict[str, Any] = {"rol": receta["rol"]}
+    for campo in ("salida_id", "medida", "columna", "columna2", "subtipo"):
+        valor = receta.get(campo)
+        if valor is None:
+            continue
+        if not isinstance(valor, str) or not valor.strip() or len(valor) > 200:
+            raise _error(f"La receta de la pieza trae un «{campo}» que no se entiende.")
+        limpia[campo] = valor
+    if receta.get("agregacion") is not None:
+        if receta["agregacion"] not in (
+                "suma", "media", "porcentaje", "conteo", "maximo", "minimo"):
+            raise _error(
+                "La agregación de la pieza tiene que ser suma, media, "
+                "conteo, mayor o menor.")
+        limpia["agregacion"] = receta["agregacion"]
+    if receta.get("formato") is not None:
+        if receta["formato"] not in ("numero", "moneda", "porcentaje"):
+            raise _error("El formato de la pieza tiene que ser número, moneda o porcentaje.")
+        limpia["formato"] = receta["formato"]
+    if receta.get("titulo_manual") is not None:
+        if not isinstance(receta["titulo_manual"], bool):
+            raise _error("«Título manual» tiene que ser sí o no.")
+        limpia["titulo_manual"] = receta["titulo_manual"]
+    comparacion = receta.get("comparacion")
+    if comparacion is not None:
+        if not isinstance(comparacion, dict) or set(comparacion) - {"modo", "objetivo"}:
+            raise _error("La comparación de la pieza no se entiende.")
+        modo = comparacion.get("modo")
+        if modo not in ("periodo_anterior", "objetivo", "ninguna"):
+            raise _error(
+                "La comparación tiene que ser periodo anterior, objetivo o ninguna.")
+        objetivo = comparacion.get("objetivo")
+        if modo == "objetivo":
+            if (isinstance(objetivo, bool)
+                    or not isinstance(objetivo, (int, float))
+                    or not math.isfinite(float(objetivo))):
+                raise _error("Pon la cifra del objetivo para comparar contra él.")
+            limpia["comparacion"] = {"modo": modo, "objetivo": float(objetivo)}
+        else:
+            limpia["comparacion"] = {"modo": modo}
+    return limpia
+
+
 def _conservar_seleccion_caducada(datos: dict[str, Any]) -> dict[str, Any]:
     """Selección de filtro fuera de las opciones: caducada, no rota.
 
@@ -405,6 +479,8 @@ def _pieza(valor: Any, indice: int, ids_conocidos: set[str] | None = None) -> di
         "datos": copy.deepcopy(datos),
         "opciones": copy.deepcopy(opciones),
     }
+    if isinstance(receta_arranque, dict) and receta_arranque.get("rol"):
+        pieza["opciones"]["arranque"] = _validar_receta(receta_arranque)
     if informe_id is None and es_arranque:
         pieza["datos"] = {}
     elif informe_id is None:

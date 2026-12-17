@@ -5,6 +5,28 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.92] - 2026-12-17
+
+### Añadido
+
+- Dashboard F2, grupo 5 edición y procedencia (G5A decidida por
+  Angel): inspector flotante opaco adaptativo, coherente con la
+  propuesta C, con medida, agregación (suma, media, conteo, mayor
+  y menor), formato, comparación (periodo anterior, objetivo o
+  ninguna), título automático o manual y procedencia en un solo
+  sitio. Aplicar recalcula solo la pieza y queda como cambio sin
+  guardar de la sesión; guardar el panel es explícito, sin
+  guardado automático, y deshacer sigue valiendo en la sesión.
+- «De dónde sale» como botón en cada pieza (ratón, Enter y
+  Espacio) que abre la procedencia regenerada con la receta y los
+  filtros de hoy, con su tabla exacta, sin mover la pieza.
+- «Nuevo panel en blanco» y «Borrar todo y empezar en blanco» a la
+  vista en el menú Editar y en el inspector; borrar todo se hace
+  dentro de la sesión, se deshace y no toca el servidor hasta
+  guardar.
+- Pantalla completa: salir con el icono, con el botón o con Esc
+  devuelve la pieza a su hueco y el foco al icono.
+
 ## [0.11.89] - 2026-12-16
 
 ### Corregido

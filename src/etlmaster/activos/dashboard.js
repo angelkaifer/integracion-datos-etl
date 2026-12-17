@@ -127,6 +127,8 @@ const PanelDashboard = (() => {
       "#dialogo-plantillas-panel, #dialogo-modificar-pieza, " +
       "#dialogo-detalle-cifra")
       .forEach((dialogo) => { if (dialogo.open) dialogo.close(); });
+    const procedencia = $("dashboard-procedencia-flotante");
+    if (procedencia) procedencia.hidden = true;
   }
   function abrirDialogoDashboard(dialogo) {
     /* Un solo modal del dashboard a la vez (re-QA final3, T5):
@@ -544,7 +546,28 @@ const PanelDashboard = (() => {
         valoresOriginales: [],
       };
       if (territorio.valor !== null && territorio.valor !== undefined) {
-        grupo.valor = (grupo.valor || 0) + Number(territorio.valor);
+        /* Grupo 5: al subir de nivel se agrega como manda la receta,
+           no sumando siempre (una media de comunidades no es la
+           suma de medias de provincias). */
+        const agregacionGeo = geo.agregacion || "suma";
+        const valorGeo = Number(territorio.valor);
+        const cuantosGeo = Number(territorio.cuantos || 0);
+        if (grupo.valor === null || grupo.valor === undefined) {
+          grupo.valor = valorGeo;
+        } else if (agregacionGeo === "media" || agregacionGeo === "porcentaje") {
+          const pesoPrevio = grupo.cuantos || 0;
+          grupo.valor = pesoPrevio + cuantosGeo
+            ? (grupo.valor * pesoPrevio + valorGeo * cuantosGeo) /
+              (pesoPrevio + cuantosGeo)
+            : valorGeo;
+        } else if (agregacionGeo === "maximo") {
+          grupo.valor = Math.max(grupo.valor, valorGeo);
+        } else if (agregacionGeo === "minimo") {
+          grupo.valor = Math.min(grupo.valor, valorGeo);
+        } else {
+          grupo.valor += valorGeo;
+        }
+        grupo.cuantos = (grupo.cuantos || 0) + cuantosGeo;
       }
       grupo.valoresOriginales.push(...(territorio.valores_originales || []));
       grupos.set(String(codigo), grupo);
@@ -1137,18 +1160,85 @@ const PanelDashboard = (() => {
         ? ' disabled title="Bloqueada: desbloquéala primero para quitarla"'
         : "") + ">Quitar</button></div>";
   }
+  function textoProcedencia(pieza) {
+    /* Grupo 5 (F2-20): la procedencia regenerada al recalcular
+       manda sobre la foto guardada al componer; una pieza manual o
+       del banco dice quién la produce, nunca se queda sin origen. */
+    const extras = (pieza.datos && pieza.datos.extras) || {};
+    if (extras.procedencia) return extras.procedencia;
+    if (pieza.opciones && pieza.opciones.procedencia) {
+      return pieza.opciones.procedencia;
+    }
+    if (pieza.informe_id) {
+      const informe = informeDe(pieza);
+      if (informe && informe.procedencia_texto) return informe.procedencia_texto;
+      return "Resultado enviado al dashboard desde su productor: " +
+        "la cifra la calcula esa pieza, no este panel.";
+    }
+    return "Pieza manual de este panel: sus cifras se teclean en " +
+      "«Modificar» editando el panel y quedan como cambio de la " +
+      "sesión hasta guardar.";
+  }
   function procedenciaHtml(pieza) {
-    const procedencia = pieza.opciones && pieza.opciones.procedencia;
-    if (!procedencia) return "";
+    return '<button type="button" class="boton secundario boton-procedencia" ' +
+      'data-procedencia="' + escapar(pieza.id) + '" aria-haspopup="dialog" ' +
+      'aria-label="De dónde sale «' + escapar(pieza.titulo) + '»">' +
+      "De dónde sale</button>";
+  }
+  function posicionarFlotante(elemento, tarjeta) {
+    /* Inspector/procedencia al lado contrario de la pieza para no
+       taparla, acotado a la pantalla (G5A adaptativo). */
+    elemento.style.left = ""; elemento.style.right = "";
+    elemento.style.top = "0.5rem";
+    const ancho = Math.min(380, window.innerWidth - 16);
+    let izquierda = window.innerWidth - ancho - 12;
+    if (tarjeta) {
+      const caja = tarjeta.getBoundingClientRect();
+      if (caja.left + caja.width / 2 > window.innerWidth / 2) {
+        izquierda = 12;
+      }
+      const alto = Math.min(elemento.scrollHeight || 480,
+        window.innerHeight - 16);
+      elemento.style.top = Math.max(8,
+        Math.min(caja.top, window.innerHeight - alto - 8)) + "px";
+    }
+    elemento.style.left = izquierda + "px";
+  }
+  let focoAntesProcedencia = null;
+  function cerrarProcedencia() {
+    const zona = $("dashboard-procedencia-flotante");
+    if (zona) zona.hidden = true;
+    if (focoAntesProcedencia && focoAntesProcedencia.isConnected) {
+      focoAntesProcedencia.focus({ preventScroll: true });
+    }
+    focoAntesProcedencia = null;
+  }
+  function abrirProcedencia(piezaId, boton) {
+    const pieza = piezaPorId(piezaId);
+    const zona = $("dashboard-procedencia-flotante");
+    if (!pieza || !zona) return;
+    cerrarMenus();
+    focoAntesProcedencia = boton || document.activeElement;
+    $("procedencia-flotante-titulo").textContent =
+      "De dónde sale «" + pieza.titulo + "»";
     const exacta = pieza.datos && pieza.datos.tabla_exacta;
-    return '<details class="procedencia"><summary>De dónde sale</summary>' +
-      "<p>" + escapar(procedencia) + "</p>" +
-      (exacta
-        ? '<p><strong>Tabla exacta (' + (exacta.filas || []).length +
+    $("procedencia-flotante-cuerpo").innerHTML =
+      "<p>" + escapar(textoProcedencia(pieza)) + "</p>" +
+      (exacta && (exacta.filas || []).length
+        ? '<p><strong>Tabla exacta (' + exacta.filas.length +
           ' filas)</strong></p><div class="tabla-envoltura" tabindex="0" ' +
-          'role="region" aria-label="Tabla exacta">' +
-          tablaHtmlDetalle(exacta.columnas, exacta.filas, (pieza.datos && pieza.datos.extras && pieza.datos.extras.columnas_semantica)) + "</div>"
-        : "") + "</details>";
+          'role="region" aria-label="Tabla exacta de «' +
+          escapar(pieza.titulo) + '">' +
+          tablaHtmlDetalle(exacta.columnas, exacta.filas,
+            (pieza.datos.extras || {}).columnas_semantica) + "</div>"
+        : "");
+    zona.hidden = false;
+    const tarjeta = document.querySelector(
+      '[data-pieza="' + CSS.escape(pieza.id) + '"]');
+    posicionarFlotante(zona, tarjeta);
+    $("procedencia-flotante-cerrar").focus({ preventScroll: true });
+    anunciar("Procedencia de «" + pieza.titulo + "» abierta. " +
+      "Ciérrala con Esc o con «Cerrar».");
   }
   function detalleAmpliadoHtml(pieza) {
     /* Vista ampliada detallada con texto: qué dice la pieza, de
@@ -1187,8 +1277,7 @@ const PanelDashboard = (() => {
         partes.push(datos.detalle);
       }
     }
-    const procedencia = pieza.opciones && pieza.opciones.procedencia;
-    if (procedencia) partes.push("De dónde sale: " + procedencia);
+    partes.push("De dónde sale: " + textoProcedencia(pieza));
     if (!partes.length) return "";
     return '<div class="pieza-ampliada-detalle"><h4>En detalle</h4>' +
       partes.map((parte) => "<p>" + escapar(parte) + "</p>").join("") +
@@ -1913,6 +2002,7 @@ const PanelDashboard = (() => {
         const pieza = piezaPorId(recalculada.id);
         if (pieza) {
           pieza.datos = recalculada.datos;
+          if (recalculada.titulo) pieza.titulo = recalculada.titulo;
           repintarPieza(pieza);
         }
       }
@@ -2681,7 +2771,15 @@ const PanelDashboard = (() => {
       if (!nuevo) { mensaje("mensaje-informes", "Pon un título a la pieza.", "fallo"); return; }
       cambiar((def) => {
         const destino = def.piezas.find((p) => p.id === pieza.id);
-        if (destino) destino.titulo = nuevo;
+        if (destino) {
+          destino.titulo = nuevo;
+          destino.opciones = destino.opciones || {};
+          if (destino.opciones.arranque) {
+            destino.opciones.arranque.titulo_manual = true;
+          } else {
+            destino.opciones.titulo_manual = true;
+          }
+        }
       }, "Renombrar pieza en el inspector");
     });
     zona.querySelectorAll("[data-inspector]").forEach((entrada) =>
@@ -2736,6 +2834,9 @@ const PanelDashboard = (() => {
     const copia = JSON.parse(JSON.stringify(original));
     copia.id = idNuevo("copia");
     copia.titulo = (original.titulo + " (copia)").slice(0, 200);
+    copia.opciones = copia.opciones || {};
+    if (copia.opciones.arranque) copia.opciones.arranque.titulo_manual = true;
+    else copia.opciones.titulo_manual = true;
     copia.bloqueada = false;
     copia.posicion = huecoDebajoDe(original);
     cambiar((def) => { def.piezas.push(copia); }, "Duplicar pieza");
@@ -2801,6 +2902,7 @@ const PanelDashboard = (() => {
     }, "Quitar pieza");
   }
   let huecoVistaAmpliada = null;
+  let tarjetaPantallaCompleta = null;
   function salirPantallaCompleta() {
     if (document.fullscreenElement) {
       document.exitFullscreen();
@@ -2814,6 +2916,7 @@ const PanelDashboard = (() => {
           huecoVistaAmpliada.replaceWith(tarjeta);
         }
         huecoVistaAmpliada = null;
+        tarjetaPantallaCompleta = null;
         const salir = tarjeta.querySelector("[data-completa]");
         if (salir) salir.focus({ preventScroll: true });
       });
@@ -2837,11 +2940,12 @@ const PanelDashboard = (() => {
     }
     cerrarDialogosDashboard();
     cerrarMenus();
+    cerrarProcedencia();
+    tarjetaPantallaCompleta = tarjeta;
     const preparar = () => {
       /* Vista detallada sin flotantes: la procedencia no se abre
-         encima; su texto ya vive en «En detalle». */
-      tarjeta.querySelectorAll("details.procedencia")
-        .forEach((detalle) => { detalle.open = false; });
+         encima; su texto ya vive en «En detalle» y su botón sigue
+         dentro de la pieza ampliada. */
       const salir = tarjeta.querySelector("[data-salir-completa]");
       if (salir) salir.focus({ preventScroll: true });
       requestAnimationFrame(() => {
@@ -3124,6 +3228,21 @@ const PanelDashboard = (() => {
         estado.bancoPiezaPendiente = boton.dataset.verPiezaBanco;
         mostrarEtapa("salida");
       }));
+    zona.querySelectorAll("[data-procedencia]").forEach((boton) => {
+      boton.addEventListener("click", (evento) => {
+        evento.stopPropagation();
+        abrirProcedencia(boton.dataset.procedencia, boton);
+      });
+      /* F2-20: Enter y Espacio abren igual que el ratón, sin mover
+         ni seleccionar la pieza al hacerlo. */
+      boton.addEventListener("keydown", (evento) => {
+        if (evento.key === "Enter" || evento.key === " ") {
+          evento.preventDefault();
+          evento.stopPropagation();
+          abrirProcedencia(boton.dataset.procedencia, boton);
+        }
+      });
+    });
     zona.querySelectorAll("[data-completa]").forEach((boton) =>
       boton.addEventListener("click", (evento) => {
         evento.stopPropagation();
@@ -3142,7 +3261,15 @@ const PanelDashboard = (() => {
         if (!titulo) { mensaje("mensaje-informes", "Pon un título a la pieza.", "fallo"); return; }
         cambiar((def) => {
           const destino = def.piezas.find((p) => p.id === entrada.dataset.tituloPieza);
-          if (destino) destino.titulo = titulo;
+          if (destino) {
+            destino.titulo = titulo;
+            destino.opciones = destino.opciones || {};
+            if (destino.opciones.arranque) {
+              destino.opciones.arranque.titulo_manual = true;
+            } else {
+              destino.opciones.titulo_manual = true;
+            }
+          }
         }, "Renombrar pieza");
       }));
     zona.querySelectorAll("[data-quitar-pieza]").forEach((boton) =>
@@ -3438,17 +3565,58 @@ const PanelDashboard = (() => {
     return Boolean(pieza.opciones && pieza.opciones.arranque &&
       pieza.opciones.arranque.rol);
   }
+  /* Grupo 5 · G5A: inspector flotante opaco adaptativo. Todo
+     Modificar en un sitio —medida, agregación, formato,
+     comparación, título automático/manual y procedencia— sin
+     reflujo del lienzo; aplicar recalcula solo la pieza y queda
+     como cambio sin guardar de la sesión (sin autosave). */
+  let focoAntesInspector = null;
+  function cerrarInspector() {
+    const dialogo = $("dialogo-modificar-pieza");
+    if (dialogo && dialogo.open) dialogo.close();
+    if (focoAntesInspector && focoAntesInspector.isConnected) {
+      focoAntesInspector.focus({ preventScroll: true });
+    }
+    focoAntesInspector = null;
+  }
+  function camposTituloInspector(pieza) {
+    const receta = (pieza.opciones && pieza.opciones.arranque) || {};
+    const manual = Boolean(receta.titulo_manual ||
+      (pieza.opciones && pieza.opciones.titulo_manual));
+    const automatico = (pieza.datos && pieza.datos.extras &&
+      pieza.datos.extras.titulo_automatico) || "";
+    return '<label>Título<input id="modificar-titulo" maxlength="200" value="' +
+      escapar(pieza.titulo) + '"></label>' +
+      '<label class="casilla"><input type="checkbox" ' +
+      'id="modificar-titulo-automatico"' + (manual ? "" : " checked") +
+      (automatico ? "" : " disabled") +
+      '> Título automático' +
+      (automatico
+        ? " (dice lo que calcula: «" + escapar(automatico) + "»)"
+        : " (esta pieza no tiene título automático)") +
+      "</label>" +
+      '<p class="suave">Si escribes el título a mano, se respeta ' +
+      "aunque cambies la medida; con el automático, se actualiza " +
+      "con la cifra.</p>";
+  }
   function abrirModificar(piezaId) {
     const pieza = piezaPorId(piezaId);
     if (!pieza) return;
+    if (!PD.editando) entrarEdicion();
     PD.seleccionada = piezaId;
+    document.querySelectorAll("[data-pieza]").forEach((otra) =>
+      otra.classList.toggle("seleccionada",
+        otra.dataset.pieza === piezaId));
+    focoAntesInspector = document.querySelector(
+      '[data-modificar="' + CSS.escape(piezaId) + '"]') ||
+      document.activeElement;
     const dialogo = $("dialogo-modificar-pieza");
     const datos = pieza.datos || {};
     let campos = "";
     if (pieza.informe_id) {
-      /* Modificar desde su productor (diferido de F1 a F3): la
-         cifra no se teclea aquí; se va a la pieza del banco que la
-         produce o se actualiza la tarjeta desde esa pieza. */
+      /* Modificar desde su productor: la cifra no se teclea aquí;
+         se va a la pieza del banco que la produce o se actualiza
+         la tarjeta desde esa pieza. */
       const informe = informeDe(pieza);
       campos = '<p class="suave">La cifra la calcula su pieza del ' +
         "banco (su productor): aquí cambias su título, su sitio y su " +
@@ -3463,18 +3631,22 @@ const PanelDashboard = (() => {
             '">Actualizar desde el banco</button></span>'
           : '<p class="suave">Este resultado no viene de una pieza ' +
             "del banco: se edita en su informe.</p>") +
-        '<label>Título<input id="modificar-titulo" maxlength="200" value="' +
-        escapar(pieza.titulo) + '"></label>';
+        camposTituloInspector(pieza);
     } else if (esArranque(pieza)) {
-      /* Pieza de arranque: la cifra sale de tu salida. Cambiar la
-         medida o la columna cambia la cifra de verdad: el servidor
-         recalcula desde la receta al guardar (nunca se teclea una
-         cifra sobre datos reales). */
+      /* Pieza de la salida: medida, columna, agregación, formato y
+         comparación viven en su receta y el servidor recalcula de
+         verdad al aplicar (nunca se teclea una cifra sobre datos
+         reales). Solo se ofrece lo que el productor sabe calcular
+         con estas columnas. */
       const receta = pieza.opciones.arranque;
+      const rol = receta.rol === "grafico_manual"
+        ? { linea: "tendencia", barras: "desglose", anillo: "desglose",
+            mapa: "geo", dispersion: "dispersion",
+            barras_apiladas: "barras_apiladas",
+            mapa_calor: "mapa_calor" }[receta.subtipo] || "desglose"
+        : receta.rol;
       const perfil = (arranqueActual() || {}).perfil || {};
       const columnas = perfil.columnas || [];
-      /* Solo cifras que se pueden sumar o promediar: una nota o un
-         % van como media, un año nunca como medida (F2-10). */
       const medidas = columnas.filter((c) =>
         c.rol === "numerica" && ["suma", "media", "porcentaje"]
           .includes(c.agregacion || "suma"));
@@ -3486,33 +3658,110 @@ const PanelDashboard = (() => {
         (c.nombre === elegida ? " selected" : "") + ">" +
         escapar(c.nombre_llano || c.nombre.replaceAll("_", " ")) +
         "</option>").join("");
+      const conAgregacion = ["indicador_medida", "indicador_media",
+        "indicador_maximo", "tendencia", "desglose",
+        "segunda_dimension", "geo", "booleana_grafico",
+        "barras_apiladas", "mapa_calor"].includes(rol);
+      const esIndicador = rol.startsWith("indicador");
+      const medidaActual = receta.medida || perfil.medida_principal ||
+        perfil.medida_media;
+      const columnaMedida = columnas.find((c) => c.nombre === medidaActual) || {};
+      const agregacionActual = receta.agregacion ||
+        (rol === "indicador_media" ? "media"
+          : rol === "indicador_maximo" ? "maximo"
+          : columnaMedida.agregacion || "suma");
+      const esNotaOPorcentaje = ["media", "porcentaje"]
+        .includes(columnaMedida.agregacion);
+      const agregaciones = [
+        ["suma", "Suma"], ["media", "Media por fila"],
+        ["conteo", "Conteo de filas con valor"],
+        ["maximo", "Mayor valor"], ["minimo", "Menor valor"],
+      ].filter(([valor]) => !(valor === "suma" && esNotaOPorcentaje));
+      const formatoActual = receta.formato ||
+        (agregacionActual === "porcentaje" ||
+          columnaMedida.tipo === "porcentaje" ? "porcentaje"
+          : columnaMedida.es_dinero ? "moneda" : "numero");
+      const compReceta = receta.comparacion || {};
       campos = '<p class="suave">Esta cifra sale de tu salida final. ' +
-        "Elige otra medida u otra columna y se recalcula de verdad " +
-        "al aplicar. No se guarda todo el panel ni se cierra el " +
-        "deshacer: queda como cambio sin guardar de esta sesión" +
+        "Cambia lo que quieras y se recalcula de verdad al aplicar; " +
+        "queda como cambio sin guardar de esta sesión" +
         (PD.sucioSesion
           ? " (ya tienes otros cambios sin guardar y siguen así)"
           : "") + ".</p>" +
-        '<label>Título<input id="modificar-titulo" maxlength="200" value="' +
-        escapar(pieza.titulo) + '"></label>' +
-        (medidas.length
-          ? '<label>Cifra (medida)<select id="modificar-medida"' +
+        camposTituloInspector(pieza) +
+        (conAgregacion && medidas.length
+          ? '<label>Medida<select id="modificar-medida"' +
             (medidas.length === 1 ? " disabled" : "") + ">" +
-            opciones(medidas, receta.medida || perfil.medida_principal) +
-            "</select></label>" +
+            opciones(medidas, medidaActual) + "</select></label>" +
             (medidas.length === 1
               ? '<p class="suave">Solo hay una cifra que se puede ' +
-                "sumar o promediar en tu salida: no hay otra medida " +
-                "que elegir.</p>" : "") : "") +
-        (receta.columna !== undefined && dimensiones.length
+                "agregar en tu salida: no hay otra medida que elegir.</p>"
+              : "")
+          : "") +
+        (receta.columna !== undefined && dimensiones.length &&
+          rol !== "dispersion"
           ? '<label>Columna<select id="modificar-columna">' +
-            opciones(dimensiones, receta.columna) +
-            "</select></label>" : "");
+            opciones(dimensiones, receta.columna) + "</select></label>"
+          : "") +
+        (receta.columna2 !== undefined && dimensiones.length
+          ? '<label>Segunda columna<select id="modificar-columna2">' +
+            opciones(dimensiones, receta.columna2) + "</select></label>"
+          : "") +
+        (rol === "dispersion" && medidas.length > 1
+          ? '<label>Medida (eje vertical)<select id="modificar-medida">' +
+            opciones(medidas, medidaActual) + "</select></label>" +
+            '<label>Otra cifra (eje horizontal)' +
+            '<select id="modificar-columna">' +
+            opciones(medidas, receta.columna) + "</select></label>"
+          : "") +
+        (conAgregacion
+          ? '<label>Agregación<select id="modificar-agregacion">' +
+            agregaciones.map(([valor, etiqueta]) =>
+              '<option value="' + valor + '"' +
+              (agregacionActual === valor ||
+                (valor === "media" && agregacionActual === "porcentaje")
+                ? " selected" : "") + ">" + etiqueta + "</option>").join("") +
+            "</select></label>" +
+            (esNotaOPorcentaje
+              ? '<p class="suave">Es una nota o un porcentaje: no se ' +
+                "suma, se promedia o se cuenta.</p>" : "") +
+            '<label>Formato<select id="modificar-formato">' +
+            [["numero", "Número"], ["moneda", "Moneda €"],
+             ["porcentaje", "Porcentaje %"]]
+              .filter(([valor]) => valor !== "porcentaje" ||
+                columnaMedida.tipo === "porcentaje" ||
+                agregacionActual === "porcentaje")
+              .map(([valor, etiqueta]) =>
+                '<option value="' + valor + '"' +
+                (formatoActual === valor ? " selected" : "") + ">" +
+                etiqueta + "</option>").join("") +
+            "</select></label>"
+          : '<p class="suave">Esta pieza no agrega una medida: ' +
+            "enseña lo que dice su procedencia.</p>") +
+        (esIndicador
+          ? '<label>Comparación<select id="modificar-comparacion">' +
+            [["periodo_anterior", "Periodo anterior"],
+             ["objetivo", "Frente a un objetivo"],
+             ["ninguna", "Sin comparación"]]
+              .map(([valor, etiqueta]) =>
+                '<option value="' + valor + '"' +
+                ((compReceta.modo || "periodo_anterior") === valor
+                  ? " selected" : "") + ">" + etiqueta + "</option>").join("") +
+            "</select></label>" +
+            '<label>Objetivo<input id="modificar-objetivo" type="number" ' +
+            'step="any" value="' +
+            escapar(String(compReceta.objetivo ?? "")) +
+            '" placeholder="Cifra del objetivo"></label>' +
+            '<p class="suave">La comparación de esta pieza manda ' +
+            "sobre la comparación general del panel.</p>"
+          : "");
     } else if (pieza.tipo === "texto") {
-      campos = '<label>Texto<textarea id="modificar-texto" rows="4">' +
+      campos = camposTituloInspector(pieza) +
+        '<label>Texto<textarea id="modificar-texto" rows="4">' +
         escapar(datos.texto || "") + "</textarea></label>";
     } else if (pieza.tipo === "alerta") {
-      campos = '<label>Nivel<select id="modificar-nivel">' +
+      campos = camposTituloInspector(pieza) +
+        '<label>Nivel<select id="modificar-nivel">' +
         ["verde", "ambar", "rojo"].map((nivel) =>
           '<option value="' + nivel + '"' +
           (datos.nivel === nivel ? " selected" : "") + ">" + nivel + "</option>").join("") +
@@ -3521,21 +3770,37 @@ const PanelDashboard = (() => {
         '<label>Detalle<input id="modificar-detalle" value="' +
         escapar(datos.detalle || "") + '"></label>';
     } else if (pieza.tipo === "indicador") {
-      campos = '<label>Valor<input id="modificar-valor" type="number" step="any" value="' +
+      const modoManual = pieza.opciones &&
+        pieza.opciones.ocultar_comparacion ? "ninguna"
+        : /objetivo/.test((datos.comparacion || {}).etiqueta || "")
+          ? "objetivo" : "periodo_anterior";
+      campos = camposTituloInspector(pieza) +
+        '<label>Valor<input id="modificar-valor" type="number" step="any" value="' +
         escapar(String(datos.valor ?? 0)) + '"></label>' +
+        '<label>Comparación<select id="modificar-comparacion">' +
+        [["periodo_anterior", "Periodo anterior"],
+         ["objetivo", "Frente a un objetivo"],
+         ["ninguna", "Sin comparación"]]
+          .map(([valor, etiqueta]) =>
+            '<option value="' + valor + '"' +
+            (modoManual === valor ? " selected" : "") + ">" +
+            etiqueta + "</option>").join("") +
+        "</select></label>" +
         '<label>Valor anterior u objetivo<input id="modificar-anterior" ' +
         'type="number" step="any" value="' +
         escapar(String((datos.comparacion || {}).valor_anterior ?? 0)) + '"></label>' +
         '<label>Etiqueta<input id="modificar-etiqueta" value="' +
         escapar(datos.etiqueta || "") + '"></label>' +
         '<label>Formato<select id="modificar-formato">' +
-        ["numero", "moneda", "porcentaje"].map((formato) =>
-          '<option value="' + formato + '"' +
-          (datos.formato === formato ? " selected" : "") + ">" + formato +
+        [["numero", "Número"], ["moneda", "Moneda €"],
+         ["porcentaje", "Porcentaje %"]].map(([valor, etiqueta]) =>
+          '<option value="' + valor + '"' +
+          (datos.formato === valor ? " selected" : "") + ">" + etiqueta +
           "</option>").join("") + "</select></label>";
     } else if (pieza.tipo === "grafico") {
       const puntos = datos.puntos || [];
-      campos = '<label>Tipo de gráfico<select id="modificar-tipo-grafico">' +
+      campos = camposTituloInspector(pieza) +
+        '<label>Tipo de gráfico<select id="modificar-tipo-grafico">' +
         [["linea", "Línea"], ["barras", "Barras"],
          ["barras_apiladas", "Barras apiladas"], ["anillo", "Anillo"]]
           .map(([valor, etiqueta]) =>
@@ -3544,7 +3809,7 @@ const PanelDashboard = (() => {
             etiqueta + "</option>").join("") + "</select></label>" +
         '<p class="suave">Cifras del gráfico: cambia cada valor.</p>' +
         puntos.map((punto, indice) =>
-          '<label>' + escapar(String(punto.x)) +
+          "<label>" + escapar(String(punto.x)) +
           '<input type="number" step="any" data-modificar-punto="' +
           indice + '" value="' + escapar(String(punto.y ?? 0)) +
           '"></label>').join("");
@@ -3552,22 +3817,44 @@ const PanelDashboard = (() => {
       const columnas = (datos.columnas || []).map((c) =>
         typeof c === "string" ? { nombre: c } : c);
       const filas = datos.filas || [];
-      campos = '<p class="suave">Cifras de la tabla: cambia cada celda.</p>' +
+      campos = camposTituloInspector(pieza) +
+        '<p class="suave">Cifras de la tabla: cambia cada celda.</p>' +
         filas.map((fila, indiceFila) =>
           columnas.map((columna) =>
-            '<label>' + escapar(columna.nombre) + " · fila " +
+            "<label>" + escapar(columna.nombre) + " · fila " +
             (indiceFila + 1) + '<input data-modificar-celda="' +
             indiceFila + "|" + escapar(columna.nombre) + '" value="' +
             escapar(String(fila[columna.nombre] ?? "")) + '"></label>'
           ).join("")).join("");
     } else {
-      campos = '<p class="suave">Esta pieza se compone moviéndola, ' +
+      campos = camposTituloInspector(pieza) +
+        '<p class="suave">Esta pieza se compone moviéndola, ' +
         "redimensionándola, bloqueándola y renombrándola.</p>";
     }
     $("modificar-pieza-campos").innerHTML = campos;
+    const exacta = datos.tabla_exacta;
+    $("modificar-pieza-procedencia").innerHTML =
+      "<h3>De dónde sale</h3><p>" + escapar(textoProcedencia(pieza)) +
+      "</p>" +
+      (exacta && (exacta.filas || []).length
+        ? '<p><strong>Tabla exacta (' + exacta.filas.length +
+          ' filas)</strong></p><div class="tabla-envoltura" tabindex="0" ' +
+          'role="region" aria-label="Tabla exacta">' +
+          tablaHtmlDetalle(exacta.columnas, exacta.filas,
+            (datos.extras || {}).columnas_semantica) + "</div>"
+        : "");
+    const campoTitulo = $("modificar-titulo");
+    const casillaAuto = $("modificar-titulo-automatico");
+    if (campoTitulo && casillaAuto) {
+      campoTitulo.addEventListener("input", () => {
+        if (campoTitulo.value.trim() !== pieza.titulo) {
+          casillaAuto.checked = false;
+        }
+      });
+    }
     const botonBanco = dialogo.querySelector("[data-productor-banco]");
     if (botonBanco) botonBanco.addEventListener("click", () => {
-      dialogo.close();
+      cerrarInspector();
       estado.bancoPiezaPendiente = botonBanco.dataset.productorBanco;
       mostrarEtapa("salida");
       anunciar("Estás en el banco, en la pieza que produce esta " +
@@ -3587,7 +3874,7 @@ const PanelDashboard = (() => {
               encodeURIComponent(botonActualizar.dataset.productorActualizar) +
               "/enviar-dashboard",
             "POST", {});
-          dialogo.close();
+          cerrarInspector();
           anunciar(respuesta.mensaje ||
             "Tarjeta actualizada desde su pieza del banco.");
           await cargarInformes();
@@ -3601,46 +3888,88 @@ const PanelDashboard = (() => {
       });
     $("modificar-pieza-titulo").textContent = "Modificar «" + pieza.titulo + "»";
     dialogo.dataset.pieza = piezaId;
-    abrirDialogoDashboard(dialogo);
+    cerrarMenus();
+    cerrarProcedencia();
+    if (!dialogo.open) dialogo.show();
+    const tarjeta = document.querySelector(
+      '[data-pieza="' + CSS.escape(piezaId) + '"]');
+    posicionarFlotante(dialogo, tarjeta);
+    const primero = dialogo.querySelector(
+      "#modificar-titulo, select, input, textarea");
+    if (primero) primero.focus({ preventScroll: true });
+  }
+  function aplicarTituloInspector(destino) {
+    const titulo = $("modificar-titulo");
+    const automatico = $("modificar-titulo-automatico");
+    if (!titulo) return;
+    destino.opciones = destino.opciones || {};
+    const esAuto = Boolean(automatico && automatico.checked &&
+      !automatico.disabled);
+    if (destino.opciones.arranque) {
+      destino.opciones.arranque.titulo_manual = !esAuto;
+    } else {
+      destino.opciones.titulo_manual = !esAuto;
+    }
+    if (!esAuto && titulo.value.trim()) destino.titulo = titulo.value.trim();
   }
   async function guardarModificar() {
     const dialogo = $("dialogo-modificar-pieza");
     const piezaId = dialogo.dataset.pieza;
     const pieza = piezaPorId(piezaId);
-    if (!pieza) { dialogo.close(); return; }
+    if (!pieza) { cerrarInspector(); return false; }
     if (esArranque(pieza) && !pieza.informe_id) {
       const medida = $("modificar-medida");
       const columna = $("modificar-columna");
-      const titulo = $("modificar-titulo");
+      const columna2 = $("modificar-columna2");
+      const agregacion = $("modificar-agregacion");
+      const formato = $("modificar-formato");
+      const comparacion = $("modificar-comparacion");
+      const objetivo = $("modificar-objetivo");
+      if (comparacion && comparacion.value === "objetivo" &&
+          (!objetivo || objetivo.value.trim() === "" ||
+            !Number.isFinite(Number(objetivo.value)))) {
+        mensaje("mensaje-informes",
+          "Pon la cifra del objetivo para comparar contra él.", "fallo");
+        if (objetivo) objetivo.focus();
+        return false;
+      }
       cambiar((def) => {
         const destino = def.piezas.find((p) => p.id === piezaId);
         if (!destino) return;
-        if (titulo && titulo.value.trim()) destino.titulo = titulo.value.trim();
-        if (medida) destino.opciones.arranque.medida = medida.value;
-        if (columna) destino.opciones.arranque.columna = columna.value;
-      }, "Cambiar la cifra de una pieza del arranque");
-      dialogo.close();
-      // F3: solo esta pieza se recalcula y se repinta, marcada
-      // «Actualizando…»; el resto del lienzo no parpadea.
+        aplicarTituloInspector(destino);
+        const receta = destino.opciones.arranque;
+        if (medida && !medida.disabled) receta.medida = medida.value;
+        if (columna) receta.columna = columna.value;
+        if (columna2) receta.columna2 = columna2.value;
+        if (agregacion) receta.agregacion = agregacion.value;
+        if (formato) receta.formato = formato.value;
+        if (comparacion) {
+          receta.comparacion = comparacion.value === "objetivo"
+            ? { modo: "objetivo", objetivo: Number(objetivo.value) }
+            : { modo: comparacion.value };
+        }
+      }, "Cambiar la cifra de una pieza de la salida");
+      cerrarInspector();
+      /* Solo esta pieza se recalcula y se repinta, marcada
+         «Actualizando…»; el resto del lienzo no parpadea. */
       await recalcularAfectadas([piezaId],
         "Cifra recalculada desde tu salida");
       pintarEstadoSesion();
       anunciar("Pieza modificada. Cambios sin guardar en esta " +
         "sesión: el deshacer sigue disponible.");
-      return;
+      return true;
     }
     cambiar((def) => {
       const destino = def.piezas.find((p) => p.id === piezaId);
       if (!destino) return;
-      if (destino.informe_id) {
-        const titulo = $("modificar-titulo");
-        if (titulo && titulo.value.trim()) destino.titulo = titulo.value.trim();
-        return;
-      }
+      aplicarTituloInspector(destino);
+      if (destino.informe_id) return;
       if (destino.tipo === "texto") {
-        destino.datos = { texto: $("modificar-texto").value };
+        destino.datos = { ...destino.datos,
+          texto: $("modificar-texto").value };
       } else if (destino.tipo === "alerta") {
-        destino.datos = { nivel: $("modificar-nivel").value,
+        destino.datos = { ...destino.datos,
+          nivel: $("modificar-nivel").value,
           mensaje: $("modificar-mensaje").value,
           detalle: $("modificar-detalle").value || null };
       } else if (destino.tipo === "grafico") {
@@ -3676,20 +4005,17 @@ const PanelDashboard = (() => {
         const valor = Number($("modificar-valor").value);
         const anterior = Number($("modificar-anterior").value);
         const formato = $("modificar-formato").value;
+        const modo = $("modificar-comparacion").value;
         const decimales = formato === "porcentaje" ? 1 : 2;
-        // useGrouping «always»: en es-ES el agrupado por defecto
-        // omite el separador en cifras de cuatro dígitos («1234,5»)
-        // y el servidor normaliza a «1.234,5»; el formato local
-        // tiene que decir lo mismo que el guardado.
         const formatear = (n, conSigno) => n.toLocaleString("es-ES", {
           minimumFractionDigits: decimales, maximumFractionDigits: decimales,
           useGrouping: "always",
           signDisplay: conSigno ? "always" : "auto" }) +
           (formato === "moneda" ? " €" : formato === "porcentaje" ? " %" : "");
-        // Formateado local inmediato: la cifra se lee bien sin
-        // esperar a que el servidor normalice y se repinte.
-        destino.datos = { valor, valor_anterior: anterior, formato,
-          // La moneda solo viaja con formato moneda.
+        destino.opciones = destino.opciones || {};
+        destino.opciones.ocultar_comparacion = modo === "ninguna";
+        destino.datos = { ...destino.datos, valor,
+          valor_anterior: anterior, formato,
           moneda: formato === "moneda" ? "EUR" : null,
           etiqueta: $("modificar-etiqueta").value || null,
           valor_formateado: formatear(valor, false),
@@ -3698,11 +4024,16 @@ const PanelDashboard = (() => {
             variacion_formateada: formatear(valor - anterior, true),
             variacion_porcentual: anterior
               ? (valor - anterior) / Math.abs(anterior) * 100 : null,
-            etiqueta: "vs. periodo anterior" } };
+            etiqueta: modo === "objetivo"
+              ? "frente al objetivo " + formatear(anterior, false)
+              : modo === "ninguna"
+                ? "sin comparación, elegido en «Modificar»"
+                : "vs. periodo anterior" } };
       }
     }, "Modificar pieza");
-    dialogo.close();
+    cerrarInspector();
     anunciar("Pieza modificada. Cambios sin guardar en esta sesión.");
+    return true;
   }
 
   /* ---------- Barra del panel: pestañas y acciones ---------- */
@@ -4015,8 +4346,21 @@ const PanelDashboard = (() => {
       '<span class="chip-alerta nivel-' + escapar(alerta.nivel) + '">' +
       escapar(alerta.mensaje) + "</span>" +
       (contexto.procedencia
-        ? '<details class="procedencia"><summary>De dónde sale</summary><p>' +
-          escapar(contexto.procedencia) + "</p></details>" : "");
+        ? '<button type="button" class="boton secundario" ' +
+          'data-procedencia-contexto="' + escapar(contexto.procedencia) +
+          '" aria-haspopup="dialog">De dónde sale</button>' : "");
+    const botonContexto = texto.querySelector("[data-procedencia-contexto]");
+    if (botonContexto) botonContexto.addEventListener("click", () => {
+      const zonaFlotante = $("dashboard-procedencia-flotante");
+      focoAntesProcedencia = botonContexto;
+      $("procedencia-flotante-titulo").textContent =
+        "De dónde sale este panel";
+      $("procedencia-flotante-cuerpo").innerHTML = "<p>" +
+        escapar(botonContexto.dataset.procedenciaContexto) + "</p>";
+      zonaFlotante.hidden = false;
+      posicionarFlotante(zonaFlotante, botonContexto);
+      $("procedencia-flotante-cerrar").focus({ preventScroll: true });
+    });
   }
   function propuestasVisibles() {
     const arranque = arranqueActual();
@@ -4573,6 +4917,65 @@ const PanelDashboard = (() => {
       }
     } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
   }
+  async function crearPanelEnBlanco() {
+    /* F2-11: panel nuevo en blanco a un clic, sin heredar piezas,
+       filtros ni memoria de guía del panel anterior. Crear el panel
+       es la acción explícita; componer en él sigue la sesión. */
+    cerrarMenus();
+    cerrarDialogosDashboard();
+    if (PD.editando && PD.sucioSesion) {
+      if (!confirm("Tienes cambios sin guardar en esta sesión. " +
+          "¿Guardarlos y crear el panel en blanco?")) return;
+      if (!await guardarSesion()) return;
+    }
+    try {
+      const creado = await apiJson(rutaPaneles(), "POST",
+        { plantilla: "en_blanco", nombre: "Panel en blanco" });
+      await cargarInformes();
+      const panel = (estado.dashboard.paneles || [])
+        .find((p) => p.id === creado.id);
+      if (panel) {
+        PD.panel = JSON.parse(JSON.stringify(panel));
+        PD.historial = [];
+        PD.seleccionada = null;
+        limpiarMensajeHeredado();
+        entrarEdicion();
+      }
+      mensaje("mensaje-informes",
+        "Panel en blanco creado: añade tu primera pieza o compone " +
+        "desde tus salidas en «Calcular».", "exito");
+      anunciar("Panel en blanco creado y en edición. Nada se guarda " +
+        "solo: guarda el panel cuando quieras.");
+    } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
+  }
+  function borrarTodoPanel() {
+    /* F2-11: borrar todo dentro de la sesión: piezas, filtros y
+       memoria del arranque se van juntos y se dice; deshacer en la
+       sesión o salir sin guardar lo devuelve, y la API no cambia
+       hasta «Guardar». */
+    cerrarMenus();
+    if (!PD.panel) return;
+    if (!piezas().length && !definicion().filtros.length) {
+      anunciar("El panel ya está en blanco: no hay nada que borrar.");
+      return;
+    }
+    if (!confirm("¿Borrar todas las piezas y empezar en blanco? " +
+        "También se van los filtros puestos y la memoria de " +
+        "propuestas de este panel. Se puede deshacer con Ctrl+Z " +
+        "dentro de esta sesión, antes de guardar; nada se guarda " +
+        "hasta pulsar «Guardar».")) return;
+    if (!PD.editando) entrarEdicion();
+    cerrarDialogosDashboard();
+    cambiar((def) => {
+      def.piezas = [];
+      def.filtros = [];
+      delete def.arranque;
+    }, "Borrar todo y empezar en blanco");
+    PD.seleccionada = null;
+    pintarTodo();
+    anunciar("Panel en blanco en esta sesión. Deshacer lo devuelve; " +
+      "guarda el panel para que quede así.");
+  }
   function enlazar() {
     const editar = $("dashboard-editar");
     if (!editar || editar.dataset.enlazado) return;
@@ -4663,16 +5066,12 @@ const PanelDashboard = (() => {
       cerrarMenus();
       abrirGuia(true);
     });
-    $("dashboard-borrar-todo").addEventListener("click", () => {
-      cerrarMenus();
-      if (!confirm("¿Borrar todas las piezas y empezar en blanco? " +
-        "Se puede deshacer con Ctrl+Z dentro de esta sesión, " +
-        "antes de guardar.")) return;
-      cambiar((def) => {
-        def.piezas = [];
-        def.filtros = [];
-      }, "Borrar todo y empezar en blanco");
-    });
+    $("dashboard-borrar-todo").addEventListener("click", borrarTodoPanel);
+    $("dashboard-panel-blanco").addEventListener("click", crearPanelEnBlanco);
+    $("modificar-panel-blanco").addEventListener("click", crearPanelEnBlanco);
+    $("modificar-borrar-todo").addEventListener("click", borrarTodoPanel);
+    $("procedencia-flotante-cerrar").addEventListener("click",
+      cerrarProcedencia);
     $("dashboard-deshacer").addEventListener("click", deshacer);
     $("dashboard-nombre-panel").addEventListener("change", (evento) => {
       const nombre = evento.target.value.trim();
@@ -4698,8 +5097,31 @@ const PanelDashboard = (() => {
         $("dialogo-catalogo-dashboard").close();
       }));
     $("modificar-pieza-guardar").addEventListener("click", guardarModificar);
+    $("modificar-pieza-cerrar").addEventListener("click", cerrarInspector);
+    $("modificar-pieza-guardar-panel").addEventListener("click", async () => {
+      if (!await guardarModificar()) return;
+      if (await guardarSesion()) {
+        pintarTodo();
+        anunciar("Panel guardado. Deshacer de esta sesión se ha " +
+          "cerrado: para volver atrás, restaura una versión pasada.");
+      }
+    });
+    $("modificar-pieza-deshacer").addEventListener("click", () => {
+      cerrarInspector();
+      deshacer();
+    });
     document.addEventListener("keydown", (evento) => {
       if (evento.key === "Escape") {
+        const procedencia = $("dashboard-procedencia-flotante");
+        if (procedencia && !procedencia.hidden) {
+          cerrarProcedencia();
+          return;
+        }
+        const inspector = $("dialogo-modificar-pieza");
+        if (inspector && inspector.open) {
+          cerrarInspector();
+          return;
+        }
         /* La visita guiada no se salta de inmediato, tampoco con
            Escape: serie breve de Siguiente hasta Terminar. */
         const guia = $("dashboard-guia");
@@ -4768,6 +5190,13 @@ const PanelDashboard = (() => {
       }, 250);
     });
     document.addEventListener("fullscreenchange", () => {
+      /* T5: salir con el icono, el botón o Esc devuelve la pieza a
+         su hueco y el foco al icono que la amplió. */
+      if (!document.fullscreenElement && tarjetaPantallaCompleta) {
+        const icono = tarjetaPantallaCompleta.querySelector("[data-completa]");
+        tarjetaPantallaCompleta = null;
+        if (icono) icono.focus({ preventScroll: true });
+      }
       requestAnimationFrame(() => {
         for (const grafico of PD.graficos) {
           try { grafico.resize(); } catch (e) { /* fuera */ }

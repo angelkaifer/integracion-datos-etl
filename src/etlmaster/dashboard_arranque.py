@@ -1622,15 +1622,12 @@ def detalle_registros(
                     valor = int(numero_celda) if columna["tipo"] == "entero" else numero_celda
             limpia[columna["nombre"]] = valor
         registros.append(limpia)
-    agregacion = _agregacion_de(perfil, medida, receta)
+    agregacion = _agregacion_efectiva(perfil, medida, receta)
     escala = float(_perfil_columna(perfil, medida).get("escala_porcentaje") or 1)
-    valor_medida = None
-    if numeros:
-        valor_medida = (
-            escala * sum(numeros) / len(numeros)
-            if agregacion in ("media", "porcentaje")
-            else sum(numeros)
-        )
+    valor_medida = _valor_agregado(
+        sum(numeros), bool(numeros), len(numeros),
+        max(numeros) if numeros else None,
+        min(numeros) if numeros else None, agregacion, escala)
     cache_detalle = _cache_de(perfil)
     sumas_busqueda: dict[str, float] = {}
     for columna_perfil in perfil["columnas"]:
@@ -1663,13 +1660,7 @@ def detalle_registros(
         "medida": medida,
         "medida_llana": _nombre_llano(medida) if medida else None,
         "agregacion": agregacion,
-        "formato": (
-            "porcentaje"
-            if agregacion == "porcentaje"
-            else "moneda"
-            if _perfil_columna(perfil, medida).get("es_dinero")
-            else "numero"
-        ),
+        "formato": _formato_efectivo(perfil, medida, receta, agregacion),
         "valor_medida": valor_medida,
         "suma_medida": valor_medida,
         "filas_con_valor": len(numeros),
@@ -1697,7 +1688,235 @@ def _agregacion_de(perfil: dict, medida: str | None, receta: dict | None = None)
     return str(_perfil_columna(perfil, medida).get("agregacion") or "suma")
 
 
-def calcular_pieza_arranque(
+# Grupo 5 (edición y procedencia): la receta guarda también cómo se
+# agrega, cómo se presenta y contra qué se compara, y si el título
+# es automático o puesto por la persona. Sin estos campos, una
+# pieza guardada antes sigue calculando igual que hasta ahora.
+AGREGACIONES_RECETA = ("suma", "media", "porcentaje", "conteo", "maximo", "minimo")
+FORMATOS_RECETA = ("numero", "moneda", "porcentaje")
+MODOS_COMPARACION_RECETA = ("periodo_anterior", "objetivo", "ninguna")
+_ROLES_CON_AGREGACION = (
+    "indicador_medida", "indicador_media", "indicador_maximo",
+    "tendencia", "desglose", "segunda_dimension", "geo",
+    "booleana_grafico", "barras_apiladas", "mapa_calor",
+)
+_ETIQUETA_AGREGACION = {
+    "suma": "Suma", "media": "Media", "porcentaje": "Media",
+    "conteo": "Filas con valor de", "maximo": "Mayor", "minimo": "Menor",
+}
+
+
+def _rol_efectivo(receta: dict) -> str | None:
+    rol = receta.get("rol")
+    if rol == "grafico_manual":
+        return {
+            "linea": "tendencia", "barras": "desglose",
+            "anillo": "desglose", "mapa": "geo",
+            "dispersion": "dispersion",
+            "barras_apiladas": "barras_apiladas",
+            "mapa_calor": "mapa_calor",
+        }.get(str(receta.get("subtipo")), "desglose")
+    return rol
+
+
+def _agregacion_efectiva(perfil: dict, medida: str | None, receta: dict) -> str:
+    """Agregación que de verdad se calcula, sin mentir con la columna.
+
+    Una nota o un porcentaje nunca se suma aunque la receta lo pida
+    (se promedia y la procedencia lo declara); el rol heredado
+    media/máximo manda si la receta aún no trae agregación.
+    """
+    pedida = receta.get("agregacion")
+    if pedida not in AGREGACIONES_RECETA:
+        pedida = None
+    rol = _rol_efectivo(receta)
+    if pedida is None:
+        if rol == "indicador_media":
+            pedida = "media"
+        elif rol == "indicador_maximo":
+            pedida = "maximo"
+        else:
+            pedida = _agregacion_de(perfil, medida, None)
+    de_columna = _perfil_columna(perfil, medida).get("agregacion")
+    if pedida == "suma" and de_columna in ("media", "porcentaje"):
+        return str(de_columna)
+    if pedida == "porcentaje" and de_columna != "porcentaje":
+        return "media"
+    return str(pedida)
+
+
+def _formato_efectivo(perfil: dict, medida: str | None, receta: dict,
+                      agregacion: str) -> str:
+    """Formato de presentación coherente con la cifra calculada."""
+    perfil_medida = _perfil_columna(perfil, medida)
+    if agregacion == "conteo":
+        return "numero"
+    if agregacion == "porcentaje" or perfil_medida.get("tipo") == "porcentaje":
+        return "porcentaje"
+    pedido = receta.get("formato")
+    if pedido in ("numero", "moneda"):
+        return str(pedido)
+    # «porcentaje» solo viste una cifra que ya es porcentaje; una
+    # suma de dinero con % detrás mentiría, así que cae al de la
+    # columna y la procedencia declara el formato usado.
+    return "moneda" if perfil_medida.get("es_dinero") else "numero"
+
+
+def _valor_agregado(acumulado: float, hay: bool, cuantos: int,
+                    maximo: float | None, minimo: float | None,
+                    agregacion: str, escala: float) -> float | None:
+    """Valor de un grupo ya acumulado según la agregación de la receta."""
+    if not hay:
+        return None
+    if agregacion in ("media", "porcentaje"):
+        return escala * acumulado / cuantos if cuantos else None
+    if agregacion == "conteo":
+        return float(cuantos)
+    if agregacion == "maximo":
+        return escala * maximo if maximo is not None else None
+    if agregacion == "minimo":
+        return escala * minimo if minimo is not None else None
+    return acumulado
+
+
+def _nombre_agregado(medida: str | None, agregacion: str) -> str:
+    if not medida:
+        return "Filas"
+    return f"{_ETIQUETA_AGREGACION.get(agregacion, 'Suma')} de {_nombre_llano(medida)}" \
+        if agregacion != "conteo" else f"Filas con {_nombre_llano(medida)}"
+
+
+def titulo_automatico_pieza(pieza: dict, perfil: dict) -> str | None:
+    """Título que dice lo que la pieza calcula hoy (grupo 5, T2).
+
+    Solo para piezas de la salida: una manual o del banco lleva el
+    título de su productor y aquí no se inventa ninguno.
+    """
+    receta = (pieza.get("opciones") or {}).get("arranque") or {}
+    rol = _rol_efectivo(receta)
+    if not rol:
+        return None
+    medida = receta.get("medida") or perfil.get("medida_principal") \
+        or perfil.get("medida_media")
+    columna = receta.get("columna")
+    agregacion = _agregacion_efectiva(perfil, medida, receta)
+    if rol in ("indicador_medida", "indicador_media", "indicador_maximo"):
+        if not medida:
+            return "Filas"
+        if agregacion == "suma":
+            return f"Total de {_nombre_llano(medida)}"
+        return _nombre_agregado(medida, agregacion)
+    if rol == "indicador_registros":
+        return "Filas"
+    if rol == "indicador_booleana" and columna:
+        return f"% {_nombre_llano(columna)}"
+    if rol == "indicador_distintos" and columna:
+        return f"Valores distintos de {_nombre_llano(columna)}"
+    if rol == "indicador_anio":
+        nombre = columna or medida
+        return f"{_nombre_llano(nombre).capitalize()} más reciente" if nombre else None
+    if rol == "tendencia":
+        return ("Cómo va " + (_nombre_llano(medida) if medida else "el volumen")
+                + " en el tiempo")
+    if rol in ("desglose", "segunda_dimension", "booleana_grafico") and columna:
+        if receta.get("subtipo") == "anillo":
+            return f"Parte del todo por {_nombre_llano(columna)}"
+        return f"Reparto por {_nombre_llano(columna)}"
+    if rol == "geo" and columna:
+        return f"Dónde pasa: mapa de {_nombre_llano(columna)}"
+    if rol == "barras_apiladas" and columna and receta.get("columna2"):
+        return (f"Composición de {_nombre_llano(columna)} por "
+                f"{_nombre_llano(receta['columna2'])}")
+    if rol == "mapa_calor" and columna and receta.get("columna2"):
+        return (f"Mapa de calor: {_nombre_llano(columna)} por "
+                f"{_nombre_llano(receta['columna2'])}")
+    if rol == "dispersion" and medida and columna:
+        return f"{_nombre_llano(medida)} frente a {_nombre_llano(columna)}"
+    if rol == "detalle":
+        return "Detalle para comprobar"
+    if rol == "alertas":
+        return "Que me avise"
+    return None
+
+
+def _procedencia_receta(pieza: dict, salida: dict, perfil: dict,
+                        seleccion_periodo: Any = None,
+                        filtros_extra: list[dict] | None = None) -> str:
+    """Procedencia regenerada de la receta vigente (grupo 5, F2-20).
+
+    Antes el texto nacía al componer y quedaba obsoleto al cambiar
+    medida o agregación en Modificar: ahora cada recálculo lo dice
+    con la receta y los filtros de hoy.
+    """
+    receta = (pieza.get("opciones") or {}).get("arranque") or {}
+    rol = _rol_efectivo(receta)
+    medida = receta.get("medida") or perfil.get("medida_principal") \
+        or perfil.get("medida_media")
+    columna = receta.get("columna")
+    agregacion = _agregacion_efectiva(perfil, medida, receta)
+    formato = _formato_efectivo(perfil, medida, receta, agregacion)
+    verbo = {
+        "suma": "suma", "media": "media", "porcentaje": "media",
+        "conteo": "conteo de filas con valor", "maximo": "mayor valor",
+        "minimo": "menor valor",
+    }.get(agregacion, "suma")
+    if rol == "indicador_registros":
+        calculo = "conteo de filas del periodo"
+    elif rol == "indicador_booleana" and columna:
+        calculo = f"porcentaje de filas con «{columna}» en sí"
+    elif rol == "indicador_distintos" and columna:
+        calculo = f"conteo de valores distintos de «{columna}»"
+    elif rol == "indicador_anio":
+        calculo = f"«{columna or medida}» más reciente (un año no se suma)"
+    elif rol == "detalle":
+        calculo = "filas de la salida tal cual, para cuadrar las cifras"
+    elif rol == "alertas":
+        calculo = "salud mínima y frescura de la salida"
+    elif rol == "dispersion" and medida and columna:
+        calculo = f"un punto por fila: «{columna}» frente a «{medida}»"
+    elif medida:
+        calculo = f"{verbo} de «{medida}»"
+        if rol == "tendencia":
+            calculo += " por periodo"
+        elif columna:
+            calculo += f" agrupada por «{columna}»"
+            if receta.get("columna2"):
+                calculo += f" y «{receta['columna2']}»"
+        if rol in _ROLES_CON_AGREGACION:
+            calculo += f", en formato {formato}"
+            pedida = receta.get("agregacion")
+            if pedida == "suma" and agregacion in ("media", "porcentaje"):
+                calculo += " (no se suma: es nota o porcentaje, se promedia)"
+    else:
+        calculo = "conteo de filas"
+        if columna:
+            calculo += f" agrupadas por «{columna}»"
+    if rol and rol.startswith("indicador"):
+        comp = receta.get("comparacion") or {}
+        modo = comp.get("modo") if isinstance(comp, dict) else None
+        if modo == "ninguna":
+            calculo += "; sin comparación, elegido en «Modificar»"
+        elif modo == "objetivo":
+            calculo += f"; frente al objetivo {comp.get('objetivo')} puesto en «Modificar»"
+        elif modo == "periodo_anterior":
+            calculo += "; frente al periodo anterior, elegido en «Modificar»"
+    texto = _procedencia(salida, perfil, calculo)
+    if seleccion_periodo and seleccion_periodo != "todo":
+        texto += f" Filtro de periodo puesto: {seleccion_periodo}."
+    for filtro in filtros_extra or []:
+        columna_f = filtro.get("columna")
+        if not columna_f:
+            continue
+        if filtro.get("valores"):
+            texto += (f" Filtro puesto: {_nombre_llano(columna_f)} = "
+                      + ", ".join(str(v) for v in filtro["valores"]) + ".")
+        elif filtro.get("desde") is not None or filtro.get("hasta") is not None:
+            texto += (f" Filtro puesto: {_nombre_llano(columna_f)} entre "
+                      f"{filtro.get('desde')} y {filtro.get('hasta')}.")
+    return texto
+
+
+def _calcular_pieza_arranque(
     pieza: dict,
     salida: dict,
     perfil: dict,
@@ -1746,21 +1965,28 @@ def calcular_pieza_arranque(
     medida = receta.get("medida") or perfil.get("medida_principal") or perfil.get("medida_media")
     tipo_medida = next((p["tipo"] for p in perfil["columnas"] if p["nombre"] == medida), "numero")
     perfil_medida = _perfil_columna(perfil, medida)
-    agregacion = _agregacion_de(perfil, medida, receta)
+    agregacion = _agregacion_efectiva(perfil, medida, receta)
     escala = float(perfil_medida.get("escala_porcentaje") or 1)
-    if agregacion == "porcentaje" or tipo_medida == "porcentaje":
-        formato = "porcentaje"
-    elif perfil_medida.get("es_dinero"):
-        formato = "moneda"
-    else:
-        formato = "numero"
+    formato = _formato_efectivo(perfil, medida, receta, agregacion)
     decimales = (
         1
         if formato == "porcentaje"
         else 0
-        if tipo_medida == "entero" and rol not in ("indicador_media",)
+        if agregacion == "conteo"
+        or (tipo_medida == "entero" and agregacion == "suma")
         else 2
     )
+    # Comparación de la pieza (grupo 5): si la receta la fija, manda
+    # sobre la comparación global del panel para esta pieza.
+    comp_receta = receta.get("comparacion")
+    modo_comp_receta = (
+        comp_receta.get("modo")
+        if isinstance(comp_receta, dict)
+        and comp_receta.get("modo") in MODOS_COMPARACION_RECETA
+        else None
+    )
+    if modo_comp_receta:
+        comparacion = None
     cache = _cache_de(perfil)
     numeros_medida = cache.get("numeros", {}).get(medida) if medida else None
 
@@ -1876,44 +2102,49 @@ def calcular_pieza_arranque(
                 sin_comparacion = (
                     "solo se guarda una muestra de las filas: sin comparación contra la muestra"
                 )
-        elif rol == "indicador_media":
-            # La media divide entre filas con valor: el hueco no es
-            # un cero que rebaje la media.
-            presentes = numeros_de(indices, filas)
-            antes_media = numeros_de(indices_ant, anteriores)
-            valor = escala * sum(presentes) / len(presentes) if presentes else None
-            anterior = escala * sum(antes_media) / len(antes_media) if antes_media else None
-            etiqueta, fmt, dec = (
-                f"media de {_nombre_llano(medida)} por fila",
-                formato,
-                1 if formato == "porcentaje" else 2,
-            )
-            if presentes:
-                # El denominador se declara: la media divide entre
-                # las filas con valor, no entre todas (QA final F2).
-                denominador = (
-                    f"Entre {len(presentes)} de "
-                    f"{_plural(len(filas), 'fila', 'filas')} con valor; "
-                    "huecos no son cero."
-                )
-            if valor is None:
-                sin_datos = f"sin valores de «{medida}» en el periodo: no es un cero"
-            elif anteriores and anterior is None:
-                sin_comparacion = (
-                    f"el periodo anterior no tiene valores de «{medida}»: sin comparación"
-                )
-        elif rol == "indicador_maximo":
-            presentes = numeros_de(indices, filas)
-            antes_max = numeros_de(indices_ant, anteriores)
-            valor = escala * max(presentes) if presentes else None
-            anterior = escala * max(antes_max) if antes_max else None
-            etiqueta, fmt, dec = (f"mayor {_nombre_llano(medida)} de una fila", formato, decimales)
-            if valor is None:
-                sin_datos = f"sin valores de «{medida}» en el periodo: no es un cero"
-            elif anteriores and anterior is None:
-                sin_comparacion = (
-                    f"el periodo anterior no tiene valores de «{medida}»: sin comparación"
-                )
+        elif rol in ("indicador_media", "indicador_maximo", "indicador_medida"):
+            # Una sola cuenta para suma/media/conteo/mayor/menor: la
+            # agregación de la receta manda (grupo 5) y el rol
+            # heredado solo pone el defecto. Huecos no son cero.
+            if medida:
+                presentes = numeros_de(indices, filas)
+                antes = numeros_de(indices_ant, anteriores)
+                def agregado(numeros: list[float]) -> float | None:
+                    return _valor_agregado(
+                        sum(numeros), bool(numeros), len(numeros),
+                        max(numeros) if numeros else None,
+                        min(numeros) if numeros else None,
+                        agregacion, escala)
+                valor = agregado(presentes)
+                anterior = agregado(antes)
+                etiqueta = {
+                    "suma": f"suma de {_nombre_llano(medida)}",
+                    "media": f"media de {_nombre_llano(medida)} por fila",
+                    "porcentaje": f"media de {_nombre_llano(medida)} por fila",
+                    "conteo": f"filas con valor de {_nombre_llano(medida)}",
+                    "maximo": f"mayor {_nombre_llano(medida)} de una fila",
+                    "minimo": f"menor {_nombre_llano(medida)} de una fila",
+                }.get(agregacion, f"suma de {_nombre_llano(medida)}")
+                fmt, dec = formato, decimales
+                if agregacion in ("media", "porcentaje") and presentes:
+                    denominador = (
+                        f"Entre {len(presentes)} de "
+                        f"{_plural(len(filas), 'fila', 'filas')} con valor; "
+                        "huecos no son cero."
+                    )
+                if valor is None:
+                    sin_datos = (
+                        f"sin valores de «{medida}» en el periodo: no es un cero"
+                    )
+                elif anteriores and anterior is None:
+                    sin_comparacion = (
+                        f"el periodo anterior no tiene valores de «{medida}»: "
+                        "sin comparación"
+                    )
+            else:
+                valor = float(len(filas))
+                anterior = float(len(anteriores)) if anteriores else None
+                etiqueta, fmt, dec = "filas", "numero", 0
         elif rol == "indicador_booleana":
             columna = receta.get("columna")
             cache_b = cache.get("booleanos", {}).get(columna)
@@ -1996,50 +2227,32 @@ def calcular_pieza_arranque(
             etiqueta, fmt, dec = (f"{_nombre_llano(columna)} más reciente", "numero", 0)
             if valor is None:
                 sin_datos = f"sin valores de «{columna}» en el periodo: no es un cero"
-        else:
-            if medida and agregacion in ("media", "porcentaje"):
-                # Panel guardado cuando la nota/% se sumaba: se
-                # recalcula como media y el título visible lo dice.
-                presentes = numeros_de(indices, filas)
-                antes_media = numeros_de(indices_ant, anteriores)
-                valor = escala * sum(presentes) / len(presentes) if presentes else None
-                anterior = escala * sum(antes_media) / len(antes_media) if antes_media else None
-                etiqueta = f"media de {_nombre_llano(medida)} por fila"
-                fmt, dec = formato, 1 if formato == "porcentaje" else 2
-                titulo_visible = f"Media de {_nombre_llano(medida)}"
-                if valor is None:
-                    sin_datos = f"sin valores de «{medida}» en el periodo: no es un cero"
-            elif medida:
-                presentes = numeros_de(indices, filas)
-                antes_suma = numeros_de(indices_ant, anteriores)
-                # D2: periodo con filas pero sin ningún valor de la
-                # medida = sin datos, no 0 ni −100 %.
-                valor = sum(presentes) if presentes else None
-                anterior = sum(antes_suma) if antes_suma else None
-                if valor is None:
-                    sin_datos = (
-                        f"sin valores de «{medida}» en el periodo elegido: "
-                        "todas las filas vienen vacías, no es un cero"
-                    )
-                elif anteriores and anterior is None:
-                    sin_comparacion = (
-                        f"el periodo anterior no tiene valores de «{medida}»: sin comparación"
-                    )
-            else:
-                valor = float(len(filas))
-                anterior = float(len(anteriores)) if anteriores else None
-            if not (medida and agregacion in ("media", "porcentaje")):
-                etiqueta = f"suma de {_nombre_llano(medida)}" if medida else "filas"
-                fmt, dec = formato, decimales
-        if muestra and rol != "indicador_registros":
+        if muestra and rol != "indicador_registros" and modo_comp_receta != "objetivo":
             anterior = None
-            sin_comparacion = (
-                "solo se guarda una muestra de las filas: sin comparación contra la muestra"
-            )
+            if modo_comp_receta != "ninguna":
+                sin_comparacion = (
+                    "solo se guarda una muestra de las filas: sin comparación contra la muestra"
+                )
         if sin_datos is not None or valor is None:
             return _sin_datos_indicador(etiqueta, sin_datos or "sin datos en el periodo")
         etiqueta_comparacion = None
-        if comparacion and comparacion.get("modo") == "objetivo" and rol == "indicador_medida":
+        if modo_comp_receta == "ninguna":
+            anterior = None
+            sin_comparacion = "sin comparación, elegido en «Modificar»"
+            etiqueta_comparacion = sin_comparacion
+        elif modo_comp_receta == "objetivo":
+            try:
+                anterior = float(comp_receta.get("objetivo"))
+            except (TypeError, ValueError):
+                anterior = None
+            if anterior is not None:
+                sin_comparacion = None
+                etiqueta_comparacion = "frente al objetivo " + formatear_valor_indicador(
+                    anterior, fmt, "EUR" if fmt == "moneda" else None, dec
+                )
+            else:
+                sin_comparacion = "objetivo sin cifra en «Modificar»: sin comparación"
+        elif comparacion and comparacion.get("modo") == "objetivo" and rol == "indicador_medida":
             # Real contra objetivo en un gesto (Bloque 5): el objetivo
             # lo pone la persona; sin objetivo no se inventa ninguno.
             try:
@@ -2144,6 +2357,7 @@ def calcular_pieza_arranque(
         clave_cache = (
             "tendencia",
             medida,
+            agregacion,
             granularidad,
             repr(sorted(repr(f) for f in filtros_extra or [])),
         )
@@ -2156,7 +2370,7 @@ def calcular_pieza_arranque(
             # medido (D2). Y un periodo sin filas entre dos con
             # filas también es hueco nulo (re-QA final4, D4): la
             # línea no puentea dic→feb fingiendo continuidad.
-            grupos: dict[str, tuple[str, float, bool, datetime, int]] = {}
+            grupos: dict[str, tuple] = {}
             for indice, fila in enumerate(salida.get("filas") or []):
                 if filtros_extra and not _pasa_filtros(fila, filtros_extra, perfil):
                     continue
@@ -2176,8 +2390,8 @@ def calcular_pieza_arranque(
                     )
                 else:
                     peso = 1.0
-                _, acumulado, hay, _, cuantos = grupos.get(
-                    clave, (etiqueta_p, 0.0, False, inicio_p, 0)
+                _, acumulado, hay, _, cuantos, mayor, menor = grupos.get(
+                    clave, (etiqueta_p, 0.0, False, inicio_p, 0, None, None)
                 )
                 # Con medida, una fila sin valor no suma nada (nunca 1):
                 # el total de la tendencia cuadra con el indicador.
@@ -2188,11 +2402,15 @@ def calcular_pieza_arranque(
                     hay or peso is not None,
                     inicio_p,
                     cuantos + (1 if peso is not None else 0),
+                    peso if mayor is None else max(mayor, peso)
+                    if peso is not None else mayor,
+                    peso if menor is None else min(menor, peso)
+                    if peso is not None else menor,
                 )
             ordenados = []
             if grupos:
                 inicios = sorted(grupo[3] for grupo in grupos.values())
-                agregacion_grupos = _agregacion_de(perfil, medida, receta)
+                agregacion_grupos = agregacion
                 cursor, ultimo = inicios[0], inicios[-1]
                 # Tope de seguridad: la granularidad ya acota el
                 # rango (hora ≤2 días, mes ≤5 años…), pero un dato
@@ -2201,11 +2419,9 @@ def calcular_pieza_arranque(
                     clave, etiqueta_p, _ = _clave_periodo(cursor, granularidad)
                     grupo = grupos.get(clave)
                     if grupo and grupo[2]:
-                        valor_p = (
-                            grupo[1] / grupo[4]
-                            if agregacion_grupos in ("media", "porcentaje") and grupo[4]
-                            else grupo[1]
-                        )
+                        valor_p = _valor_agregado(
+                            grupo[1], grupo[2], grupo[4], grupo[5], grupo[6],
+                            agregacion_grupos, escala)
                     else:
                         valor_p = None
                     ordenados.append((etiqueta_p, valor_p))
@@ -2216,14 +2432,7 @@ def calcular_pieza_arranque(
             # puntos salen. Solo el tope de seguridad de cubetas
             # recorta, y entonces el resumen lo declara.
             cache[clave_cache] = ordenados
-        agregacion_t = _agregacion_de(perfil, medida, receta)
-        nombre_y = (
-            f"Media de {_nombre_llano(medida)}"
-            if medida and agregacion_t in ("media", "porcentaje")
-            else f"Suma de {_nombre_llano(medida)}"
-            if medida
-            else "Filas"
-        )
+        nombre_y = _nombre_agregado(medida, agregacion)
         datos = _datos_grafico(
             "linea",
             temporal,
@@ -2277,7 +2486,7 @@ def calcular_pieza_arranque(
         columna2 = receta.get("columna2")
         valores_col = cache.get("valores", {}).get(columna)
         valores_col2 = cache.get("valores", {}).get(columna2)
-        celdas: dict[tuple[str, str], tuple[float, bool, int]] = {}
+        celdas: dict[tuple[str, str], tuple] = {}
         for posicion, indice in enumerate(indices):
             v1 = valores_col[indice] if valores_col is not None else filas[posicion].get(columna)
             v2 = valores_col2[indice] if valores_col2 is not None else filas[posicion].get(columna2)
@@ -2292,20 +2501,22 @@ def calcular_pieza_arranque(
                 if medida
                 else 1.0
             )
-            acumulado, hay, cuantos = celdas.get((clave1, clave2), (0.0, False, 0))
+            acumulado, hay, cuantos, mayor, menor = celdas.get(
+                (clave1, clave2), (0.0, False, 0, None, None))
             celdas[(clave1, clave2)] = (
                 acumulado + (peso if peso is not None else 0.0),
                 hay or peso is not None,
                 cuantos + (1 if peso is not None else 0),
+                peso if mayor is None else max(mayor, peso)
+                if peso is not None else mayor,
+                peso if menor is None else min(menor, peso)
+                if peso is not None else menor,
             )
 
         def valor_celda(clave: tuple[str, str]) -> float | None:
-            acumulado, hay, cuantos = celdas[clave]
-            if not hay:
-                return None
-            if agregacion in ("media", "porcentaje") and cuantos:
-                return escala * acumulado / cuantos
-            return acumulado
+            acumulado, hay, cuantos, mayor, menor = celdas[clave]
+            return _valor_agregado(acumulado, hay, cuantos, mayor, menor,
+                                   agregacion, escala)
 
         totales_x: dict[str, float] = {}
         totales_serie: dict[str, float] = {}
@@ -2316,13 +2527,7 @@ def calcular_pieza_arranque(
         xs = [c for c, _ in sorted(totales_x.items(), key=lambda kv: -kv[1])[:20]]
         series = [c for c, _ in sorted(totales_serie.items(), key=lambda kv: -kv[1])[:12]]
         recorte = len(totales_x) > len(xs) or len(totales_serie) > len(series)
-        nombre_y = (
-            f"Media de {_nombre_llano(medida)}"
-            if medida and agregacion in ("media", "porcentaje")
-            else f"Suma de {_nombre_llano(medida)}"
-            if medida
-            else "Filas"
-        )
+        nombre_y = _nombre_agregado(medida, agregacion)
         if rol == "mapa_calor":
             puntos_calor = []
             for c1 in xs:
@@ -2408,7 +2613,7 @@ def calcular_pieza_arranque(
         valores_col = cache.get("valores", {}).get(columna)
         # (suma, hay_valor) por categoría: categoría con filas pero
         # sin valores de la medida = hueco, no 0 (D2).
-        reparto: dict[str, tuple[float, bool, int]] = {}
+        reparto: dict[str, tuple] = {}
         # Cubo «sin <columna>» (re-QA final3, punto 7): las filas
         # sin valor en la dimensión no se omiten en silencio; su
         # suma entra en el reparto y el total cuadra con el
@@ -2429,20 +2634,22 @@ def calcular_pieza_arranque(
                 )
             else:
                 peso = 1.0
-            acumulado, hay, cuantos = reparto.get(str(valor), (0.0, False, 0))
+            acumulado, hay, cuantos, mayor, menor = reparto.get(
+                str(valor), (0.0, False, 0, None, None))
             reparto[str(valor)] = (
                 acumulado + (peso if peso is not None else 0.0),
                 hay or peso is not None,
                 cuantos + (1 if peso is not None else 0),
+                peso if mayor is None else max(mayor, peso)
+                if peso is not None else mayor,
+                peso if menor is None else min(menor, peso)
+                if peso is not None else menor,
             )
 
         def valor_categoria(nombre_cat: str) -> float | None:
-            acumulado, hay, cuantos = reparto[nombre_cat]
-            if not hay:
-                return None
-            if agregacion in ("media", "porcentaje") and cuantos:
-                return escala * acumulado / cuantos
-            return acumulado
+            acumulado, hay, cuantos, mayor, menor = reparto[nombre_cat]
+            return _valor_agregado(acumulado, hay, cuantos, mayor, menor,
+                                   agregacion, escala)
 
         ordenado = sorted(
             ((nombre, valor_categoria(nombre)) for nombre in reparto),
@@ -2471,13 +2678,16 @@ def calcular_pieza_arranque(
                 key=lambda par: (par[1] is None, -(par[1] or 0.0)),
             )
             resto_nombres = [nombre for nombre, _v in nombrados[10:]]
-            if agregacion in ("media", "porcentaje"):
-                suma_resto = sum(reparto[n][0] for n in resto_nombres)
-                cuantos_resto = sum(reparto[n][2] for n in resto_nombres)
-                valor_otros = escala * suma_resto / cuantos_resto if cuantos_resto else None
-            else:
-                resto = [v for _, v in nombrados[10:] if v is not None]
-                valor_otros = sum(resto) if resto else None
+            resto_grupos = [reparto[n] for n in resto_nombres]
+            mayores = [g[3] for g in resto_grupos if g[3] is not None]
+            menores = [g[4] for g in resto_grupos if g[4] is not None]
+            valor_otros = _valor_agregado(
+                sum(g[0] for g in resto_grupos),
+                any(g[1] for g in resto_grupos),
+                sum(g[2] for g in resto_grupos),
+                max(mayores) if mayores else None,
+                min(menores) if menores else None,
+                agregacion, escala)
             # «Otros» siempre al final (QA 0.11.66, F2-5): es el
             # resto agrupado, no una categoría; primero por ser el
             # mayor rompía la lectura de barras ordenadas.
@@ -2503,7 +2713,7 @@ def calcular_pieza_arranque(
             # fingir un mapa que no existe.
             tipo_grafico = "mapa"
         elif (
-            agregacion not in ("media", "porcentaje")
+            agregacion in ("suma", "conteo")
             and 2 <= cardinalidad_total <= 6
             and 2 <= cardinalidad <= 6
             and len(con_valor) == cardinalidad
@@ -2513,13 +2723,7 @@ def calcular_pieza_arranque(
             tipo_grafico = "anillo"
         else:
             tipo_grafico = "barras"
-        nombre_y = (
-            f"Media de {_nombre_llano(medida)}"
-            if medida and agregacion in ("media", "porcentaje")
-            else f"Suma de {_nombre_llano(medida)}"
-            if medida
-            else "Filas"
-        )
+        nombre_y = _nombre_agregado(medida, agregacion)
         datos = _datos_grafico(
             tipo_grafico,
             str(columna),
@@ -2533,8 +2737,11 @@ def calcular_pieza_arranque(
             # emparejados por código INE/nombre y no reconocidos
             # visibles; el lienzo agrega España→comunidad→
             # provincia→municipio según el nivel de los datos.
-            reparto_geo = [(nombre, valor) for nombre, valor in nombrados]
-            datos["extras"]["geo"] = emparejar_geo(str(columna), reparto_geo)
+            reparto_geo = [
+                (nombre, valor, reparto[nombre][2]) for nombre, valor in nombrados
+            ]
+            datos["extras"]["geo"] = emparejar_geo(
+                str(columna), reparto_geo, agregacion)
             no_rec = datos["extras"]["geo"]["no_reconocidos"]
             if no_rec:
                 datos.setdefault("avisos", []).append(
@@ -2690,6 +2897,7 @@ def calcular_pieza_arranque(
             [{str(otra): p["x"], str(medida): p["y"]} for p in puntos],
             tipo_x="numero",
         )
+        datos_dispersion.setdefault("extras", {})["formato_y"] = formato
         datos_dispersion["resumen"] = (
             f"{_plural(len(puntos), 'punto', 'puntos')}, uno por fila con "
             "las dos cifras"
@@ -2918,6 +3126,43 @@ def calcular_pieza_arranque(
         "motivo": "sin_salida",
         "nivel": "ambar",
     }
+
+
+def calcular_pieza_arranque(
+    pieza: dict,
+    salida: dict,
+    perfil: dict,
+    seleccion_periodo: Any = None,
+    filtros_extra: list[dict] | None = None,
+    comparacion: dict | None = None,
+) -> dict[str, Any]:
+    """Datos de la pieza + procedencia y título de la receta vigente.
+
+    Grupo 5: cada recálculo regenera «De dónde sale» y el título
+    automático; un título manual se respeta y ningún
+    ``titulo_visible`` lo pisa en silencio.
+    """
+    datos = _calcular_pieza_arranque(
+        pieza, salida, perfil, seleccion_periodo,
+        filtros_extra=filtros_extra, comparacion=comparacion,
+    )
+    if not isinstance(datos, dict):
+        return datos
+    extras = datos.get("extras")
+    if not isinstance(extras, dict):
+        extras = {}
+        datos["extras"] = extras
+    extras["procedencia"] = _procedencia_receta(
+        pieza, salida, perfil, seleccion_periodo, filtros_extra)
+    receta = (pieza.get("opciones") or {}).get("arranque") or {}
+    automatico = titulo_automatico_pieza(pieza, perfil)
+    if automatico:
+        extras["titulo_automatico"] = automatico
+    if receta.get("titulo_manual"):
+        extras.pop("titulo_visible", None)
+    elif automatico and not extras.get("titulo_visible"):
+        extras["titulo_visible"] = automatico
+    return datos
 
 
 def _frescura_llana(perfil: dict) -> str:
