@@ -18,7 +18,7 @@ def gestor(tmp_path):
 
 
 def test_version():
-    assert __version__ == "0.11.105"
+    assert __version__ == "0.11.106"
 
 
 def test_restaurar_rechaza_cuenta_en_uso_y_ejecutando(gestor):

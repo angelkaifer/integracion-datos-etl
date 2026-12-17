@@ -1,4 +1,4 @@
-"""Parciales re-QA entera F2 0.11.104 corregidos en 0.11.105.
+"""Parciales re-QA entera F2 0.11.104 corregidos en 0.11.106.
 
 Detalle ordenado por fecha y notas sin scroll horizontal,
 columna vacía declarada, horas de un día en llano sin
@@ -7,7 +7,7 @@ quitar propuesta sin entrar en edición y banda sin R que no
 empuja el detalle bajo el pliegue. Decisiones de Angel
 intactas: guía C opaca sin «Saltar», menús opacos, memoria
 anunciada y objetivos ≥24 px. Parcial no es corregido: el
-cierre lo decide la re-QA ciega sobre 0.11.105.
+cierre lo decide la re-QA ciega sobre 0.11.106.
 """
 
 from pathlib import Path
@@ -223,8 +223,8 @@ def test_dt7_banda_sin_r_no_empuja_el_detalle():
 
 
 def test_version_01105():
-    assert 'version = "0.11.105"' in (RAIZ / "pyproject.toml").read_text(
+    assert 'version = "0.11.106"' in (RAIZ / "pyproject.toml").read_text(
         encoding="utf-8")
-    assert '__version__ = "0.11.105"' in (
+    assert '__version__ = "0.11.106"' in (
         RAIZ / "src/etlmaster/__init__.py").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.105" in HTML
+    assert "dashboard.js?v=0.11.106" in HTML

@@ -395,7 +395,7 @@ def test_f2_14_t1_guia_en_flujo_y_foco_entra():
     assert "data-guia-titulo" in JS
     assert "tituloGuia.focus" in JS
     # D7 re-QA 0.11.102: candidatos puntuados por solape, sin tapar la destacada
-    assert "solape(x, y, rect) * 10" in JS.split("function posicionarGuia")[1].split("function pintarGuia")[0]
+    assert "solape(x, y, rect) * 50" in JS.split("function posicionarGuia")[1].split("function pintarGuia")[0]
 
 
 def test_extra_modal_cierra_menus():

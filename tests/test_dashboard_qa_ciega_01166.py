@@ -41,7 +41,7 @@ def _datos(arranque, salida, rol, seleccion="ultimo"):
 
 
 def test_version_01167():
-    assert __version__ == "0.11.105"
+    assert __version__ == "0.11.106"
 
 
 def test_f2_2_y_18_texto_con_sitio_reservado():
@@ -178,8 +178,9 @@ def test_f2_9_guia_junto_a_la_pieza_sin_empujar():
     # Guía C (grupo 4/5): flotante fija al lado con más sitio de la
     # pieza destacada, acotada a la pantalla, sin empujar el lienzo.
     assert 'zona.style.position = "fixed"' in JS
-    assert "rect.bottom + 14" in JS
-    assert "rect.top - alto - 14" in JS
+    # D7 QA ciega 0.11.105: rejilla fina de candidatos.
+    assert "Rejilla fina de candidatos" in JS
+    assert "acotarY(rect.bottom - alto)" in JS
 
 
 def test_f2_11_ciudad_es_mapa_no_anillo():

@@ -37,8 +37,8 @@ def _salida(filas, columnas):
 
 
 def test_version_parciales_grupo6():
-    assert __version__ == "0.11.105"
-    assert "dashboard.js?v=0.11.105" in HTML
+    assert __version__ == "0.11.106"
+    assert "dashboard.js?v=0.11.106" in HTML
 
 
 def test_foco_procedencia_no_cae_en_body():
@@ -47,8 +47,9 @@ def test_foco_procedencia_no_cae_en_body():
     assert "function atraparTabProcedencia" in JS
     assert 'addEventListener("keydown",\n      atraparTabProcedencia)' in JS
     assert "function devolverFocoSinCaerEnBody" in JS
-    assert "devolverFocoSinCaerEnBody(focoAntesProcedencia)" in JS
-    assert "devolverFocoSinCaerEnBody(focoAntesInspector)" in JS
+    # D2 QA ciega 0.11.105: con selector equivalente tras repintado.
+    assert "devolverFocoSinCaerEnBody(focoAntesProcedencia," in JS
+    assert "devolverFocoSinCaerEnBody(focoAntesInspector," in JS
 
 
 def _salida_geo_calor():

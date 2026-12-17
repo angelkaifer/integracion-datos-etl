@@ -45,6 +45,8 @@ const PanelDashboard = (() => {
     objetivoSinAplicar: undefined,
     avisoFiltrosVisto: null, // clave ya anunciada (persistencia T4)
     avisoFiltrosSuprimir: false,
+    menuAbiertoPor: null, // botón que abrió el menú visible (D1/D2)
+    menuAbiertoId: null,
   };
   const MODOS = {
     panel: "Panel guiado",
@@ -623,7 +625,12 @@ const PanelDashboard = (() => {
     };
     return corto[nombre] || nombre;
   }
-  function conclusionGrafico(pieza, datos, cifra) {
+  function conclusionGrafico(pieza, datos, cifra, corta) {
+    /* Resumen visible con nombres muy largos acortados (D3 QA
+       ciega 0.11.105): el nombre entero sigue en el aria-label,
+       la leyenda/lista, la procedencia y la tabla exacta. */
+    const acorta = (texto) => corta && String(texto).length > 38
+      ? String(texto).slice(0, 35).trimEnd() + "…" : String(texto);
     /* G6A (F2-22): conclusión en llano desde los mismos puntos
        exactos que pinta el gráfico y que lleva su tabla; nunca
        una cifra nueva ni un total donde la agregación no suma. */
@@ -665,8 +672,8 @@ const PanelDashboard = (() => {
     if (!puntos.length) return "Sin valores que resumir en el periodo que miras.";
     const mayor = puntos.reduce((a, b) => Number(b.y) > Number(a.y) ? b : a);
     const menor = puntos.reduce((a, b) => Number(b.y) < Number(a.y) ? b : a);
-    const nombre = (punto) => String(punto.x) +
-      (punto.serie && punto.serie !== pieza.titulo ? " · " + punto.serie : "");
+    const nombre = (punto) => acorta(String(punto.x) +
+      (punto.serie && punto.serie !== pieza.titulo ? " · " + punto.serie : ""));
     if (datos.tipo_grafico === "linea") {
       const primero = puntos[0]; const ultimo = puntos[puntos.length - 1];
       const direccion = Number(ultimo.y) > Number(primero.y) ? "Sube"
@@ -746,7 +753,7 @@ const PanelDashboard = (() => {
     /* Resumen textual visible (G6A): conclusión + nota veraz del
        productor entera, sin truncar, y cifras exactas a un clic
        en la tabla de «De dónde sale». */
-    const partes = [conclusionGrafico(pieza, datos, cifra)];
+    const partes = [conclusionGrafico(pieza, datos, cifra, true)];
     const corto = datos.extras && datos.extras.resumen_corto;
     const visible = typeof corto === "string" ? corto : datos.resumen;
     if (visible) partes.push(visible);
@@ -1249,8 +1256,15 @@ const PanelDashboard = (() => {
       if (datos.tipo_grafico === "mapa" && datos.extras && datos.extras.geo) {
         return avisosRPropiaHtml(datos) + geoHtml(pieza, pistaPulsar, cifra);
       }
-      if (datos.tipo_grafico === "barras" &&
-          (puntos.length >= 5 || nombreLargo)) {
+      if ((datos.tipo_grafico === "barras" &&
+          (puntos.length >= 5 || nombreLargo)) ||
+          (datos.tipo_grafico === "anillo" && nombreLargo)) {
+        /* Anillo forzado con nombres largos: lista legible con
+           nombre entero, barra, cifra y %; la leyenda del anillo
+           se pisaba con el resumen (D3 QA ciega 0.11.105). */
+        const totalAnillo = datos.tipo_grafico === "anillo"
+          ? puntos.reduce((suma, punto) => suma + (Number(punto.y) || 0), 0)
+          : 0;
         const mayor = Math.max(0, ...puntos.map((punto) =>
           Math.abs(Number(punto.y) || 0)));
         const filas = puntos.map((punto) => {
@@ -1263,7 +1277,10 @@ const PanelDashboard = (() => {
             '<span class="desglose-pista"><span class="desglose-barra' +
             (valor < 0 ? " negativa" : "") + '" style="width:' + ancho +
             '%"></span></span>' +
-            '<span class="desglose-valor">' + escapar(cifra(punto.y)) + "</span>";
+            '<span class="desglose-valor">' + escapar(cifra(punto.y)) +
+            (totalAnillo ? " (" + (100 * (Number(punto.y) || 0) /
+              totalAnillo).toLocaleString("es-ES",
+              { maximumFractionDigits: 1 }) + " %)" : "") + "</span>";
           return pulsable
             ? '<button type="button" class="desglose-fila" data-cruce-valor="' +
               escapar(String(punto.x)) + '" data-cruce-pieza="' +
@@ -1473,7 +1490,17 @@ const PanelDashboard = (() => {
     /* Inspector/procedencia al lado contrario de la pieza para no
        taparla, acotado a la pantalla (G5A adaptativo). */
     elemento.style.left = ""; elemento.style.right = "";
-    elemento.style.top = "0.5rem";
+    /* Con la barra de edición visible el flotante nace DEBAJO de
+       ella (D8 QA ciega 0.11.105): antes el inspector tapaba
+       «Guardar y salir». Su alto se acota al hueco que queda y
+       desplaza por dentro. */
+    const barraEdicion = document.querySelector(
+      ".dashboard-barra-edicion");
+    const sueloEdicion = barraEdicion && !barraEdicion.hidden
+      ? barraEdicion.getBoundingClientRect().bottom + 8 : 8;
+    elemento.style.maxHeight =
+      Math.max(160, window.innerHeight - sueloEdicion - 8) + "px";
+    elemento.style.top = sueloEdicion + "px";
     /* Ancho real ya visible: procedencia mide 400 e inspector 380;
        suponer 380 sacaba la procedencia 8 px por la derecha a
        1366 (QA grupo 5, D2). Se mide y se acota a la pantalla. */
@@ -1486,8 +1513,8 @@ const PanelDashboard = (() => {
         izquierda = 12;
       }
       const alto = Math.min(elemento.scrollHeight || 480,
-        window.innerHeight - 16);
-      elemento.style.top = Math.max(8,
+        window.innerHeight - sueloEdicion - 8);
+      elemento.style.top = Math.max(sueloEdicion,
         Math.min(caja.top, window.innerHeight - alto - 8)) + "px";
     }
     izquierda = Math.max(8,
@@ -1495,26 +1522,42 @@ const PanelDashboard = (() => {
     elemento.style.left = izquierda + "px";
   }
   let focoAntesProcedencia = null;
-  function devolverFocoSinCaerEnBody(previo) {
-    /* Nunca BODY (parcial QA grupo 6): si el botón que abrió ya
-       no existe (repintado), el foco va a un control vivo del
-       dashboard, no al cuerpo sin explicación. */
-    if (previo && previo.isConnected &&
-        typeof previo.focus === "function") {
-      previo.focus({ preventScroll: true });
-      if (document.activeElement === previo) return;
+  let selectorFocoProcedencia = null;
+  function esVisibleParaFoco(elemento) {
+    if (!elemento || !elemento.isConnected) return false;
+    if (elemento.hidden || elemento.disabled) return false;
+    const caja = elemento.getBoundingClientRect();
+    if (!caja.width || !caja.height) return false;
+    const estilo = getComputedStyle(elemento);
+    return estilo.display !== "none" && estilo.visibility !== "hidden";
+  }
+  function devolverFocoSinCaerEnBody(previo, selectorEquivalente) {
+    /* Nunca BODY (D2 QA ciega 0.11.105): Esc dejaba el foco en
+       body/«Saltar al contenido» porque el respaldo era un
+       botón dentro del menú Editar cerrado. Se enfoca el botón
+       que abrió, o su equivalente repintado por selector, o un
+       control VISIBLE de la barra del dashboard. */
+    const candidatos = [previo,
+      selectorEquivalente
+        ? document.querySelector(selectorEquivalente) : null,
+      $("dashboard-propuestas-boton"),
+      document.querySelector('[data-menu-dashboard="editar"]'),
+      document.querySelector(
+        ".dashboard-barra button:not([disabled])"),
+      document.querySelector("#etapa-informes button:not([disabled])")];
+    for (const destino of candidatos) {
+      if (!esVisibleParaFoco(destino)) continue;
+      destino.focus({ preventScroll: true });
+      if (document.activeElement === destino) return;
     }
-    const destino = $("dashboard-editar") ||
-      document.querySelector("#etapa-informes button:not([disabled]), " +
-        "#etapa-informes a[href], #etapa-informes input, " +
-        "#etapa-informes select");
-    if (destino) destino.focus({ preventScroll: true });
   }
   function cerrarProcedencia() {
     const zona = $("dashboard-procedencia-flotante");
     if (zona) zona.hidden = true;
-    devolverFocoSinCaerEnBody(focoAntesProcedencia);
+    devolverFocoSinCaerEnBody(focoAntesProcedencia,
+      selectorFocoProcedencia);
     focoAntesProcedencia = null;
+    selectorFocoProcedencia = null;
   }
   function atraparTabProcedencia(evento) {
     /* Diálogo flotante no modal: Tab circula dentro (Cerrar ⇄
@@ -1547,6 +1590,8 @@ const PanelDashboard = (() => {
     if (!pieza || !zona) return;
     cerrarMenus();
     focoAntesProcedencia = boton || document.activeElement;
+    selectorFocoProcedencia =
+      '[data-procedencia="' + CSS.escape(piezaId) + '"]';
     $("procedencia-flotante-titulo").textContent =
       "De dónde sale «" + pieza.titulo + "»";
     const exacta = pieza.datos && pieza.datos.tabla_exacta;
@@ -2271,12 +2316,23 @@ const PanelDashboard = (() => {
         : "Compone la pantalla desde tus salidas finales en «Calcular», " +
           "envía un resultado desde el banco en «4 · Salida e informes» o " +
           "añade tu primera pieza: en minutos tienes un resumen para enseñar.";
+      /* Vacío ya ejecutado (D5 QA ciega 0.11.105): el título no
+         dice «Panel en blanco» ni manda a ejecutar lo ejecutado. */
+      const perfilVacio = arranque && arranque.perfil;
+      const vacioEjecutado = Boolean(perfilVacio &&
+        Number(perfilVacio.num_filas) === 0 &&
+        (perfilVacio.columnas || []).length &&
+        ["actual", "cambios_sin_ejecutar", "parcial"].includes(
+          (perfilVacio.estado_datos || {}).codigo));
       zona.innerHTML = tituloPanelHtml +
-        '<div class="tarjeta dashboard-vacio"><h3>Panel en blanco</h3>' +
+        '<div class="tarjeta dashboard-vacio"><h3>' +
+        (vacioEjecutado ? "Salida ejecutada, 0 filas" : "Panel en blanco") +
+        "</h3>" +
         "<p>" + escapar(primerPaso) + "</p>" +
         '<span class="fila-botones">' +
         '<button type="button" class="boton" data-ejecutar-dashboard="1">' +
-        "▶ Ejecutar transformación</button>" +
+        (vacioEjecutado ? "▶ Ejecutar de nuevo"
+          : "▶ Ejecutar transformación") + "</button>" +
         '<button type="button" class="boton secundario" id="dashboard-vacio-anadir">' +
         (PD.editando ? "Añadir una pieza" : "Editar panel") +
         "</button></span></div>";
@@ -3084,8 +3140,23 @@ const PanelDashboard = (() => {
       const alternar = () => {
         const id = boton.dataset.filtroCategoriaBoton;
         if (PD.filtrosAbiertos.has(id)) PD.filtrosAbiertos.delete(id);
-        else PD.filtrosAbiertos.add(id);
+        else {
+          /* Una sola capa desplegable (D1 QA ciega 0.11.105). */
+          cerrarMenus();
+          PD.filtrosAbiertos.add(id);
+        }
         pintarFiltros();
+        /* Panel acotado a la ventana también a 1024 (D10). */
+        const panelAbierto = barra.querySelector(
+          ".filtro-categoria-panel:not([hidden])");
+        if (panelAbierto) {
+          const caja = panelAbierto.getBoundingClientRect();
+          const desborde = caja.right - (window.innerWidth - 8);
+          if (desborde > 0) {
+            panelAbierto.style.left =
+              Math.max(8 - caja.left, -desborde) + "px";
+          }
+        }
         const nuevo = barra.querySelector(
           '[data-filtro-categoria-boton="' + CSS.escape(id) + '"]');
         if (nuevo) nuevo.focus({ preventScroll: true });
@@ -4528,11 +4599,14 @@ const PanelDashboard = (() => {
      reflujo del lienzo; aplicar recalcula solo la pieza y queda
      como cambio sin guardar de la sesión (sin autosave). */
   let focoAntesInspector = null;
+  let selectorFocoInspector = null;
   function cerrarInspector() {
     const dialogo = $("dialogo-modificar-pieza");
     if (dialogo && dialogo.open) dialogo.close();
-    devolverFocoSinCaerEnBody(focoAntesInspector);
+    devolverFocoSinCaerEnBody(focoAntesInspector,
+      selectorFocoInspector);
     focoAntesInspector = null;
+    selectorFocoInspector = null;
   }
   function camposTituloInspector(pieza) {
     const receta = (pieza.opciones && pieza.opciones.arranque) || {};
@@ -4562,9 +4636,10 @@ const PanelDashboard = (() => {
     document.querySelectorAll("[data-pieza]").forEach((otra) =>
       otra.classList.toggle("seleccionada",
         otra.dataset.pieza === piezaId));
+    selectorFocoInspector =
+      '[data-modificar="' + CSS.escape(piezaId) + '"]';
     focoAntesInspector = document.querySelector(
-      '[data-modificar="' + CSS.escape(piezaId) + '"]') ||
-      document.activeElement;
+      selectorFocoInspector) || document.activeElement;
     const dialogo = $("dialogo-modificar-pieza");
     const datos = pieza.datos || {};
     let campos = "";
@@ -5877,7 +5952,10 @@ const PanelDashboard = (() => {
     zona.style.margin = "0";
     zona.style.zIndex = "90";
     const texto = (zona.textContent || "").length;
-    zona.style.width = "min(" + (texto > 420 ? 460 : texto > 300 ? 420 : 360) +
+    /* Tarjeta más estrecha (D7 QA ciega 0.11.105): en una
+       pantalla llena la guía opaca C siempre tapa algo; en lo
+       posible tapa menos área de piezas no enseñadas. */
+    zona.style.width = "min(" + (texto > 420 ? 340 : texto > 300 ? 320 : 300) +
       "px, 94vw)";
     if (!destacada) {
       zona.dataset.lado = "centro";
@@ -5893,25 +5971,24 @@ const PanelDashboard = (() => {
     const ancho = zona.offsetWidth || 420;
     const acotarX = (x) => Math.max(8, Math.min(x, window.innerWidth - ancho - 8));
     const acotarY = (y) => Math.max(8, Math.min(y, window.innerHeight - alto - 8));
-    const candidatos = [
-      ["debajo", acotarX(rect.left), acotarY(rect.bottom + 14)],
-      ["encima", acotarX(rect.left), acotarY(rect.top - alto - 14)],
-      ["derecha", acotarX(rect.right + 14), acotarY(rect.top)],
-      ["izquierda", acotarX(rect.left - ancho - 14), acotarY(rect.top)],
-      ["esquina-inferior-derecha",
-        acotarX(window.innerWidth - ancho - 8),
-        acotarY(window.innerHeight - alto - 8)],
-      ["esquina-inferior-izquierda", 8,
-        acotarY(window.innerHeight - alto - 8)],
-      ["esquina-superior-derecha",
-        acotarX(window.innerWidth - ancho - 8), 8],
-      ["esquina-superior-izquierda", 8, 8],
-      ["centro-inferior",
-        acotarX((window.innerWidth - ancho) / 2),
-        acotarY(window.innerHeight - alto - 8)],
-      ["centro-superior",
-        acotarX((window.innerWidth - ancho) / 2), 8],
-    ];
+    /* Rejilla fina de candidatos por toda la pantalla (D7 QA
+       ciega 0.11.105): con solo 10 sitios la guía vivía sobre
+       el detalle; buscando en rejilla encuentra el hueco que
+       menos piezas no enseñadas tapa. */
+    const candidatos = [];
+    const maxX = Math.max(8, window.innerWidth - ancho - 8);
+    const maxY = Math.max(8, window.innerHeight - alto - 8);
+    const xs = new Set([8, maxX, acotarX(rect.left),
+      acotarX(rect.right - ancho)]);
+    for (let x = 8; x <= maxX; x += 48) xs.add(x);
+    const ys = new Set([8, maxY, acotarY(rect.top),
+      acotarY(rect.bottom - alto)]);
+    for (let y = 8; y <= maxY; y += 36) ys.add(y);
+    for (const y of [...ys].sort((a, b) => b - a)) {
+      for (const x of [...xs].sort((a, b) => a - b)) {
+        candidatos.push(["rejilla", x, y]);
+      }
+    }
     /* D1 re-QA 0.11.103: tapar la alerta pesa casi como tapar
        la destacada; el detalle es lo menos crítico de tapar.
        Antes la esquina inferior derecha tapaba «¿Algo que
@@ -5921,12 +5998,14 @@ const PanelDashboard = (() => {
         const pieza = piezaPorId(tarjeta.dataset.pieza);
         const rol = pieza && pieza.opciones && pieza.opciones.arranque
           ? pieza.opciones.arranque.rol : null;
-        if (rol === "alertas" || (pieza && pieza.tipo === "alerta")) return 6;
-        if (pieza && pieza.tipo === "indicador") return 3;
-        if (pieza && pieza.tipo === "grafico") return 2;
-        return 1;
+        if (rol === "alertas" || (pieza && pieza.tipo === "alerta")) return 12;
+        if (pieza && pieza.tipo === "indicador") return 6;
+        if (pieza && pieza.tipo === "grafico") return 8;
+        /* El detalle también es pieza no enseñada: ya no es «lo
+           menos crítico» por defecto (D7 QA ciega 0.11.105). */
+        return 5;
       }
-      return 3;
+      return 4;
     };
     const tarjetas = [...document.querySelectorAll(
       "#dashboard-lienzo .pieza-dashboard, header, " +
@@ -5946,7 +6025,7 @@ const PanelDashboard = (() => {
     };
     let mejor = null;
     for (const [lado, x, y] of candidatos) {
-      let puntos = solape(x, y, rect) * 10;
+      let puntos = solape(x, y, rect) * 50;
       for (const { caja, peso } of tarjetas) {
         puntos += solape(x, y, caja) * peso;
       }
@@ -5955,6 +6034,9 @@ const PanelDashboard = (() => {
       }
     }
     zona.dataset.lado = mejor.lado;
+    /* Evidencia medible de cuánto tapa de lo no enseñado. */
+    zona.dataset.areaTapada = String(Math.round(tarjetas.reduce(
+      (suma, { caja }) => suma + solape(mejor.x, mejor.y, caja), 0)));
     zona.style.right = "auto";
     zona.style.bottom = "auto";
     zona.style.left = mejor.x + "px";
@@ -6106,12 +6188,84 @@ const PanelDashboard = (() => {
     if (PD.guiaPara === claveGuia()) return;
     abrirGuia(false);
   }
-  function cerrarMenus() {
+  function cerrarMenus(devolverFoco) {
+    const abridor = PD.menuAbiertoPor;
     document.querySelectorAll("[data-menu-dashboard]").forEach((boton) => {
       boton.setAttribute("aria-expanded", "false");
       const menu = $("menu-dashboard-" + boton.dataset.menuDashboard);
       if (menu) menu.hidden = true;
     });
+    for (const id of ["dashboard-propuestas-boton",
+                      "dashboard-propuestas-edicion"]) {
+      const boton = $(id);
+      if (boton) boton.setAttribute("aria-expanded", "false");
+    }
+    PD.menuAbiertoPor = null;
+    PD.menuAbiertoId = null;
+    /* Esc devuelve el foco a quien abrió (D2 QA ciega 0.11.105):
+       propuestas vuelve a «✦ Propuestas», no a body ni a
+       Calcular. */
+    if (devolverFoco && abridor) {
+      devolverFocoSinCaerEnBody(abridor, null);
+    }
+  }
+  function cerrarFiltrosCategoria() {
+    if (!PD.filtrosAbiertos.size) return;
+    PD.filtrosAbiertos.clear();
+    if (PD.panel) pintarFiltros();
+  }
+  function posicionarMenuDashboard(menu, boton) {
+    /* El menú se ancla al botón que lo abre y se acota a la
+       ventana (D1 QA ciega 0.11.105): el de propuestas nacía
+       en x=-20 porque seguía anclado a Calcular con 500 px. */
+    menu.style.position = "fixed";
+    menu.style.right = "auto";
+    menu.style.maxWidth =
+      Math.min(540, window.innerWidth - 16) + "px";
+    const cajaBoton = boton.getBoundingClientRect();
+    const ancho = menu.getBoundingClientRect().width ||
+      Math.min(500, window.innerWidth - 16);
+    const izquierda = Math.max(8, Math.min(cajaBoton.left,
+      window.innerWidth - ancho - 8));
+    const arriba = cajaBoton.bottom + 6;
+    menu.style.left = izquierda + "px";
+    menu.style.top = arriba + "px";
+    menu.style.maxHeight =
+      Math.max(180, window.innerHeight - arriba - 12) + "px";
+  }
+  function abrirMenuDashboard(nombre, boton) {
+    const menu = $("menu-dashboard-" + nombre);
+    if (!menu || !boton) return false;
+    const yaAbierto = !menu.hidden &&
+      PD.menuAbiertoId === nombre && PD.menuAbiertoPor === boton;
+    cerrarMenus();
+    if (yaAbierto) {
+      devolverFocoSinCaerEnBody(boton, null);
+      return false;
+    }
+    /* Una sola capa desplegable (D1): el panel de categorías
+       del filtro Canal no queda abierto bajo propuestas. */
+    cerrarFiltrosCategoria();
+    menu.hidden = false;
+    PD.menuAbiertoPor = boton;
+    PD.menuAbiertoId = nombre;
+    posicionarMenuDashboard(menu, boton);
+    const botonMenu = document.querySelector(
+      '[data-menu-dashboard="' + nombre + '"]');
+    if (botonMenu) botonMenu.setAttribute("aria-expanded", "true");
+    if (boton.id === "dashboard-propuestas-boton" ||
+        boton.id === "dashboard-propuestas-edicion") {
+      boton.setAttribute("aria-expanded", "true");
+    }
+    const alDesplazar = () => {
+      if (menu.hidden || PD.menuAbiertoId !== nombre) {
+        window.removeEventListener("scroll", alDesplazar, true);
+        return;
+      }
+      posicionarMenuDashboard(menu, boton);
+    };
+    window.addEventListener("scroll", alDesplazar, true);
+    return true;
   }
 
   /* ---------- Entrada: pintar desde el dashboard cargado ---------- */
@@ -6337,31 +6491,7 @@ const PanelDashboard = (() => {
     document.querySelectorAll("[data-menu-dashboard]").forEach((boton) =>
       boton.addEventListener("click", (evento) => {
         evento.stopPropagation();
-        const menu = $("menu-dashboard-" + boton.dataset.menuDashboard);
-        const abrir = menu.hidden;
-        cerrarMenus();
-        menu.hidden = !abrir;
-        if (abrir) {
-          // El desplegable se acota a la pantalla desde donde está
-          // ahora; si la página se desplaza con el menú abierto, se
-          // reacota, o quedaría cortado con scroll interno aunque
-          // ya quepa entero (Editar en edición a 768).
-          const acotar = () => {
-            const alto = window.innerHeight -
-              menu.getBoundingClientRect().top - 12;
-            menu.style.maxHeight = Math.max(180, alto) + "px";
-          };
-          acotar();
-          const alDesplazar = () => {
-            if (menu.hidden) {
-              window.removeEventListener("scroll", alDesplazar, true);
-              return;
-            }
-            acotar();
-          };
-          window.addEventListener("scroll", alDesplazar, true);
-        }
-        boton.setAttribute("aria-expanded", String(abrir));
+        abrirMenuDashboard(boton.dataset.menuDashboard, boton);
       }));
     document.addEventListener("click", (evento) => {
       if (!evento.target.closest(".menu-flotante")) cerrarMenus();
@@ -6379,12 +6509,7 @@ const PanelDashboard = (() => {
       $(id).addEventListener("click", (evento) => {
         evento.stopPropagation();
         const menu = $("menu-dashboard-calcular");
-        const abrir = menu.hidden;
-        cerrarMenus();
-        menu.hidden = !abrir;
-        document.querySelector('[data-menu-dashboard="calcular"]')
-          .setAttribute("aria-expanded", String(abrir));
-        if (abrir) {
+        if (abrirMenuDashboard("calcular", $(id))) {
           const primera = menu.querySelector(
             "[data-aceptar-propuesta],[data-componer-salida]");
           if (primera) primera.focus();
@@ -6480,6 +6605,18 @@ const PanelDashboard = (() => {
           salirPantallaCompleta();
           return;
         }
+        if (PD.menuAbiertoId) {
+          cerrarMenus(true);
+          return;
+        }
+        if (PD.filtrosAbiertos.size) {
+          const columna = [...PD.filtrosAbiertos][0];
+          cerrarFiltrosCategoria();
+          devolverFocoSinCaerEnBody(document.querySelector(
+            '[data-filtro-categoria-boton="' +
+            CSS.escape(columna) + '"]'), null);
+          return;
+        }
         cerrarMenus();
         return;
       }
@@ -6523,6 +6660,43 @@ const PanelDashboard = (() => {
         if (boton) boton.click();
       }
     });
+    /* D6 QA ciega 0.11.105: si la barra del dashboard envuelve
+       a dos filas (guardado automático, aviso) o la banda R
+       aparece, el lienzo baja y el detalle quedaba cortado al
+       fondo de 1366×768. Al cambiar el alto de lo que hay
+       encima, la celda se recalcula y el armazón vuelve a
+       caber entero en una pantalla. */
+    if (window.ResizeObserver) {
+      const altosPrevios = new Map();
+      let temporizadorAlto = null;
+      const observadorAlto = new ResizeObserver((entradas) => {
+        let cambia = false;
+        for (const entrada of entradas) {
+          const alto = entrada.contentRect.height;
+          const previo = altosPrevios.get(entrada.target);
+          altosPrevios.set(entrada.target, alto);
+          if (previo !== undefined && Math.abs(alto - previo) >= 4) {
+            cambia = true;
+          }
+        }
+        if (!cambia) return;
+        clearTimeout(temporizadorAlto);
+        temporizadorAlto = setTimeout(() => {
+          const etapa = $("etapa-informes");
+          if (PD.panel && !PD.editando && etapa &&
+              etapa.classList.contains("visible") &&
+              !document.querySelector(".pieza-dashboard.vista-ampliada")) {
+            ajustarCeldaLienzo($("dashboard-lienzo"));
+          }
+        }, 120);
+      });
+      for (const selector of [".barra-dashboard",
+                              "#dashboard-contexto",
+                              "#dashboard-banda-r"]) {
+        const nodo = document.querySelector(selector);
+        if (nodo) observadorAlto.observe(nodo);
+      }
+    }
     let temporizadorResize = null;
     window.addEventListener("resize", () => {
       for (const grafico of PD.graficos) { try { grafico.resize(); } catch (e) { /* fuera */ } }

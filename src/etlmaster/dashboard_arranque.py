@@ -281,6 +281,12 @@ def _contiene(nombre_norm: str, claves: tuple[str, ...]) -> bool:
 # cifra falsa aunque la suma cuadre.
 _NOTA_NOMBRES = ("nota", "puntuacion", "valoracion", "rating", "score", "calificacion")
 _PORCENTAJE_NOMBRES = ("pct", "porcentaje", "tasa", "ratio", "proporcion")
+# Una media ya calculada por fila tampoco se suma (D4 QA ciega
+# 0.11.105): «precio_medio_eur» sumaba 2.004 € en vez de
+# promediar 41,75 €. Igual coste/ticket/edad media, precio
+# unitario y promedio: se promedian por fila y se declara.
+_MEDIA_NOMBRES = ("medio", "media", "promedio", "unitario", "unitaria",
+                  "avg", "average")
 # Booleanas donde el sí es lo malo: «% devuelto» al 90 % no es verde.
 _BOOLEANA_MALA = (
     "devuelto",
@@ -316,13 +322,17 @@ def _es_porcentaje_nombre(norm: str) -> bool:
     return bool(set(norm.split("_")) & set(_PORCENTAJE_NOMBRES))
 
 
+def _es_media_nombre(norm: str) -> bool:
+    return bool(set(norm.split("_")) & set(_MEDIA_NOMBRES))
+
+
 def _agregacion_columna(norm: str, tipo: str, rol: str) -> str:
     """Cómo se agrega una columna sin mentir: suma, media o año."""
     if rol != "numerica":
         return "anio" if _es_parte_fecha(norm) and tipo in ("entero", "numero") else "ninguna"
     if tipo == "porcentaje" or _es_porcentaje_nombre(norm):
         return "porcentaje"
-    if _es_nota(norm):
+    if _es_nota(norm) or _es_media_nombre(norm):
         return "media"
     return "suma"
 
@@ -1031,14 +1041,17 @@ def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
             )
             vistos.setdefault(clave, etiqueta_p)
         periodos = [{"valor": clave, "etiqueta": vistos[clave]} for clave in sorted(vistos)]
+    # Sin medida sumable manda la media de dinero (precio medio)
+    # antes que un porcentaje: el indicador principal sigue
+    # siendo la cifra de negocio y el % entra de tercero (D4).
+    candidatas_media = [
+        p for p in perfiles
+        if p["rol"] == "numerica" and p["agregacion"] in ("media", "porcentaje")
+        and p.get("utilizable", p["sana"]) and not p.get("coordenada_par")
+    ]
     medida_media = next(
-        (
-            p["nombre"]
-            for p in perfiles
-            if p["rol"] == "numerica" and p["agregacion"] in ("media", "porcentaje")
-            and p.get("utilizable", p["sana"]) and not p.get("coordenada_par")
-        ),
-        None,
+        (p["nombre"] for p in candidatas_media if p.get("es_dinero")),
+        candidatas_media[0]["nombre"] if candidatas_media else None,
     )
     perfil_salida = {
         "salida_id": salida.get("id"),
@@ -2451,9 +2464,21 @@ def _procedencia_receta(pieza: dict, salida: dict, perfil: dict,
             )
         total_salida = int(perfil.get("num_filas") or len(todas_p))
         if rol == "tendencia":
+            # La línea recorre todo el rango pero solo con las
+            # filas que pasan los filtros puestos (D9 QA ciega
+            # 0.11.105): con canal=Web son 120 de 431, no 431.
+            filas_linea = (
+                sum(1 for fila_l in todas_p
+                    if _pasa_filtros(fila_l, filtros_extra, perfil))
+                if filtros_extra else len(todas_p)
+            )
             texto += (
-                f" La línea enseña las {_plural(len(todas_p), 'fila', 'filas')} "
-                f"de todo el rango; el resumen mira "
+                f" La línea enseña las {_plural(filas_linea, 'fila', 'filas')} "
+                f"de todo el rango"
+                + (f" que pasan los filtros puestos, de las "
+                   f"{_miles(total_salida)} de la salida"
+                   if filtros_extra else "")
+                + f"; el resumen mira "
                 f"{_plural(len(indices_p), 'fila', 'filas')} del periodo puesto."
             )
         elif len(indices_p) == len(todas_p):
@@ -3419,6 +3444,11 @@ def _calcular_pieza_arranque(
             tipo_grafico = "mapa"
         elif (
             agregacion in ("suma", "conteo")
+            # Nombres largos en anillo: la leyenda envuelve cada
+            # uno en varias líneas y se pisa con el resumen (D3
+            # QA ciega 0.11.105); en barras-lista el nombre va
+            # entero junto a su barra y su cifra.
+            and all(len(nombre) <= 24 for nombre, _v in ordenado)
             and 2 <= cardinalidad_total <= 6
             and 2 <= cardinalidad <= 6
             and len(con_valor) == cardinalidad
@@ -3601,11 +3631,26 @@ def _calcular_pieza_arranque(
         if top10_otros:
             partes_cortas.append(f"{cardinalidad_total} valores en total.")
         if cardinalidad == 1 and ordenado and cardinalidad_total > 1:
-            partes_cortas.append(f"Solo queda «{ordenado[0][0]}» con el filtro.")
+            # Nombre largo entero en el resumen visible lo
+            # desborda (D3): corto aquí, entero en resumen/aria.
+            unica_corta = ordenado[0][0]
+            if len(unica_corta) > 38:
+                unica_corta = unica_corta[:35].rstrip() + "…"
+            partes_cortas.append(f"Solo queda «{unica_corta}» con el filtro.")
         if filas_sin:
             partes_cortas.append(f"Incluye «{etiqueta_sin}».")
         if texto_ausentes:
-            partes_cortas.append(texto_ausentes)
+            # Ausentes con nombres largos: en el resumen visible
+            # se cuentan, no se repiten enteros (D3); los nombres
+            # van en datos.resumen y extras.categorias_sin_datos.
+            if any(len(nombre_a) > 30 for nombre_a in ausentes):
+                partes_cortas.append(
+                    f"{len(ausentes)} categorías más sin datos "
+                    "con el filtro puesto."
+                    if len(ausentes) != 1 else
+                    "1 categoría más sin datos con el filtro puesto.")
+            else:
+                partes_cortas.append(texto_ausentes)
         # En el mapa el periodo ya lo dicen contexto y filtro; repetirlo
         # empujaba la última fila de territorios fuera (F2-6).
         if rol != "geo":
@@ -4609,14 +4654,32 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
     perfil = perfilar_salida(salida)
     filas = salida.get("filas") or []
     if not filas or not perfil["columnas"]:
-        return {
-            "hay_datos": False,
-            "motivo": (
+        # Vacío ya ejecutado (D5 QA ciega 0.11.105): la salida
+        # existe, tiene columnas y se ejecutó, pero salió con
+        # 0 filas. Decir «termina un flujo y ejecuta» miente
+        # sobre lo que falta: no falta ejecutar, faltan filas.
+        estado_salida = (salida.get("estado_datos") or {}).get("codigo")
+        ejecutada = bool(perfil["columnas"]) and estado_salida in (
+            "actual", "cambios_sin_ejecutar", "parcial")
+        if ejecutada:
+            motivo_vacio = (
+                f"«{perfil['nombre']}» ya está ejecutada y ha salido "
+                "con 0 filas: no falta ejecutar, es que ninguna fila "
+                "ha llegado a la salida. Revisa en «3 · Trabajo» la "
+                "fuente y los filtros o pasos que apartan filas; en "
+                "cuanto salgan filas y vuelvas a ejecutar, esta "
+                "pantalla nace compuesta con tus datos."
+            )
+        else:
+            motivo_vacio = (
                 "Todavía no hay una salida final con filas que mirar. "
                 "Primer paso: termina un flujo en una Salida y pulsa "
                 "«▶ Ejecutar transformación» aquí mismo, en este "
                 "Dashboard; la pantalla nace compuesta con tus datos."
-            ),
+            )
+        return {
+            "hay_datos": False,
+            "motivo": motivo_vacio,
             "perfil": perfil,
             "contexto": None,
             "definicion": None,

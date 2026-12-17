@@ -99,8 +99,8 @@ def test_d1_guia_sin_recorte_ni_tapar_alerta():
     guia = JS.split("function posicionarGuia")[1].split(
         "function pintarGuia")[0]
     assert 'rol === "alertas"' in guia
-    assert "return 6" in guia  # alerta pesa casi como destacada
-    assert "solape(x, y, rect) * 10" in guia
+    assert "return 12" in guia  # alerta pesa casi como destacada (D7 0.11.105)
+    assert "solape(x, y, rect) * 50" in guia
     assert "data-guia-saltar" not in JS
     # Flecha solo en lados con posición: no nace sobre el texto.
     assert ".dashboard-guia::before{display:none}" in HTML
@@ -261,8 +261,8 @@ def test_d11_edicion_titulo_y_rombo():
 
 
 def test_version_01104():
-    assert 'version = "0.11.105"' in (RAIZ / "pyproject.toml").read_text(
+    assert 'version = "0.11.106"' in (RAIZ / "pyproject.toml").read_text(
         encoding="utf-8")
-    assert '__version__ = "0.11.105"' in (
+    assert '__version__ = "0.11.106"' in (
         RAIZ / "src/etlmaster/__init__.py").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.105" in HTML
+    assert "dashboard.js?v=0.11.106" in HTML

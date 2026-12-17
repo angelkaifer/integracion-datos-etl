@@ -117,7 +117,7 @@ def test_d6_icono_completa_sale_sin_reentrar_en_otra():
 def test_d7_guia_no_tapa_destacada_y_titulo_entero():
     guia = JS.split("function posicionarGuia")[1].split(
         "function pintarGuia")[0]
-    assert "solape(x, y, rect) * 10" in guia
+    assert "solape(x, y, rect) * 50" in guia  # D7 0.11.105
     # Sin «Saltar»: decisión de Angel intacta.
     assert "data-guia-saltar" not in JS
     assert "padding-top:.22rem" in HTML
@@ -188,8 +188,8 @@ def test_dispersion_sin_fecha_no_dice_todo_el_periodo():
 
 
 def test_version_01103():
-    assert 'version = "0.11.105"' in (RAIZ / "pyproject.toml").read_text(
+    assert 'version = "0.11.106"' in (RAIZ / "pyproject.toml").read_text(
         encoding="utf-8")
-    assert '__version__ = "0.11.105"' in (
+    assert '__version__ = "0.11.106"' in (
         RAIZ / "src/etlmaster/__init__.py").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.105" in HTML
+    assert "dashboard.js?v=0.11.106" in HTML

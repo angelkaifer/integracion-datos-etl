@@ -5,6 +5,40 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.106] - 2026-12-17
+
+### Corregido
+
+- Dashboard F2, defectos D1-D10 de la QA ciega entera sobre la
+  0.11.105 (30 puntos = 16 cumple + 12 parcial + 2 no cumple).
+  Las propuestas se abren ancladas al botón que las pide y
+  acotadas a la ventana —ya no nacen recortadas por la
+  izquierda— y una sola capa desplegable vive cada vez: el
+  panel de categorías no queda abierto bajo propuestas. Esc
+  devuelve el foco a quien abrió cada capa (propuestas, menús,
+  procedencia, inspector y filtro de categoría), nunca al
+  cuerpo de la página. Un reparto con nombres de categoría muy
+  largos nace en lista legible con el nombre entero y su
+  cifra, y el resumen visible acorta el nombre con «…» sin
+  pisar la leyenda; el nombre entero sigue en la tabla exacta
+  y la procedencia. Una media ya calculada por fila
+  («precio_medio_eur», coste medio, precio unitario) se
+  promedia y no se suma en indicador, tendencia, reparto ni
+  total del detalle. Una salida ya ejecutada que sale con
+  0 filas se explica como tal —«Salida ejecutada, 0 filas»— y
+  no manda a ejecutar lo ya ejecutado. El armazón cabe entero
+  a 1366×768 también cuando la barra envuelve o la banda
+  «Falta R» está puesta, con la cabecera del detalle sin
+  partir. La guía de primera visita, opaca y sin «Saltar»,
+  busca en rejilla fina el sitio que menos piezas no enseñadas
+  tapa y es más estrecha. La barra de edición es opaca y el
+  inspector nace debajo de ella, sin tapar «Guardar y salir».
+  La procedencia de la tendencia cuenta las filas que pasan
+  los filtros puestos en todo el rango (120 de 431 con
+  canal=Web). A 1024×640 la cabecera envuelve con todas las
+  etapas alcanzables, las flechas laterales no pisan los
+  filtros y estos envuelven sin recorte.
+
 ## [0.11.105] - 2026-12-17
 
 ### Corregido
