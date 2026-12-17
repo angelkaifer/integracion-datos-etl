@@ -49,9 +49,9 @@ def _pieza(rol, columna=None):
 
 
 def test_version_01163():
-    assert __version__ == "0.11.113"
-    assert 'version = "0.11.113"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.113" in INTERFAZ
+    assert __version__ == "0.11.114"
+    assert 'version = "0.11.114"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.114" in INTERFAZ
 
 
 def test_d3_top10_con_sin_valor_nombra_diez():

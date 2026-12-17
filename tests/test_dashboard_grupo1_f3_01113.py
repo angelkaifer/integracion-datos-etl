@@ -89,13 +89,14 @@ def test_p15_barra_con_chip_sin_truncar_y_pastilla_sin_tapar():
     assert "background:#fef3c7;color:#92400e" in HTML
     # La pastilla elige sitio por solape con controles, sobre el
     # contexto o justo encima, nunca sobre el lienzo.
-    guia = JS.split("if (PD.guiaMinimizada)")[1].split(
+    guia = JS.split("function posicionarGuia")[1].split(
+        "if (PD.guiaMinimizada)")[1].split(
         "zona.classList.remove")[0]
     assert "solapeControles" in guia
     assert "topContexto - altoP - 8" in guia
 
 
 def test_version_01113():
-    assert __version__ == "0.11.113"
-    assert 'version = "0.11.113"' in (
+    assert __version__ == "0.11.114"
+    assert 'version = "0.11.114"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")

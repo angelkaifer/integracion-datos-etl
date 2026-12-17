@@ -45,6 +45,7 @@ const PanelDashboard = (() => {
     recalculoSeq: 0, // secuencia anti-respuestas viejas al filtrar (F3 G1)
     actualizando: new Map(), // pieza -> secuencia que la marcó (F3 G1 p.6)
     compararModoPendiente: null, // modo elegido sin aplicar (no se guarda)
+    compararAbierta: false, // ventana flotante de comparar (opción C)
     objetivoSinAplicar: undefined,
     avisoFiltrosVisto: null, // clave ya anunciada (persistencia T4)
     avisoFiltrosSuprimir: false,
@@ -3586,19 +3587,61 @@ const PanelDashboard = (() => {
          ["categoria", "otra categoría"]]
       : [["objetivo", "un objetivo"],
          ["categoria", "otra categoría"]];
-    html += '<span class="comparar-dashboard"><label>Comparar ' +
+    /* Opción C (Angel 2026-12-17): la barra guarda el resumen
+       veraz en una fila y el detalle editable vive en ventana
+       flotante opaca. Con chip + objetivo/categoría la barra ya
+       no envuelve a dos filas ni baja el lienzo (puntos 7 y 15).
+       El resumen dice lo aplicado; lo pendiente de la ventana no
+       lo cambia hasta Aplicar. */
+    const aplicada = interaccion.comparacion || { modo: "periodo" };
+    const principalComparar = piezas().find((pieza) =>
+      pieza.tipo === "indicador" && pieza.opciones &&
+      pieza.opciones.arranque &&
+      pieza.opciones.arranque.rol === "indicador_medida");
+    const esMoneda = principalComparar && principalComparar.datos &&
+      principalComparar.datos.formato === "moneda";
+    const resumenComparar = aplicada.modo === "objetivo"
+      ? "Comparar: objetivo " +
+        formatoNumeroEspanol(aplicada.objetivo) + (esMoneda ? " €" : "")
+      : aplicada.modo === "categoria"
+        ? "Comparar: frente a " + String(aplicada.valor ?? "")
+        : "Comparar: periodo anterior";
+    const notaComparar = comparacion.modo === "categoria" && filtroCategoria
+      ? textoComparacionCategoria(
+          filtroCategoria,
+          comparacion.valor ??
+            ((filtroCategoria.datos.opciones || [])[0] || {}).valor)
+      : comparacion.modo === "objetivo"
+        ? textoComparacionObjetivo() +
+          " Se compara con el objetivo; el resto sigue frente " +
+          "al periodo anterior."
+        : "Frente al periodo anterior.";
+    html += '<span class="comparar-dashboard">' +
+      '<button type="button" class="boton secundario comparar-resumen" ' +
+      'data-comparar-resumen aria-haspopup="dialog" aria-expanded="' +
+      (PD.compararAbierta ? "true" : "false") + '">' +
+      escapar(resumenComparar) +
+      ' <span aria-hidden="true">▾</span></button>' +
+      '<span class="comparar-ventana" role="dialog" ' +
+      'aria-label="Comparar" data-comparar-ventana' +
+      (PD.compararAbierta ? "" : " hidden") + ">" +
+      '<strong class="comparar-ventana-titulo">Comparar</strong>' +
+      '<span class="suave">La barra guarda el resumen; aquí se ' +
+      "edita el detalle.</span>" +
+      '<label>Comparar contra ' +
       '<select data-comparar-modo aria-label="Comparar contra">' +
       modosComparar.map(([valor, etiqueta]) =>
         '<option value="' + valor + '"' +
         (comparacion.modo === valor ? " selected" : "") + ">" +
         etiqueta + "</option>").join("") + "</select></label>" +
       (comparacion.modo === "objetivo"
-        ? ' <label>Objetivo <input type="text" inputmode="decimal" ' +
+        ? '<label>Objetivo' + (esMoneda ? " (€)" : "") +
+          ' <input type="text" inputmode="decimal" ' +
           'data-comparar-objetivo aria-label="Objetivo de comparación" value="' +
           escapar(String(comparacion.objetivo ?? "")) + '"></label>'
         : "") +
       (comparacion.modo === "categoria" && filtroCategoria
-        ? ' <label>' + escapar(filtroCategoria.titulo) +
+        ? '<label>' + escapar(filtroCategoria.titulo) +
           ' <select data-comparar-categoria aria-label="Categoría con la que comparar">' +
           (filtroCategoria.datos.opciones || []).map((opcion) =>
             '<option value="' + escapar(String(opcion.valor)) + '"' +
@@ -3606,21 +3649,14 @@ const PanelDashboard = (() => {
               ? " selected" : "") + ">" + escapar(opcion.etiqueta) +
             "</option>").join("") + "</select></label>"
         : "") +
-      ' <button type="button" class="boton secundario" ' +
-      'data-comparar-aplicar aria-label="Aplicar comparación">Aplicar</button>' +
-      (comparacion.modo === "categoria" && filtroCategoria
-        ? ' <span class="suave comparar-ayuda">' +
-          escapar(textoComparacionCategoria(
-            filtroCategoria,
-            comparacion.valor ??
-              ((filtroCategoria.datos.opciones || [])[0] || {}).valor)) +
-          "</span>"
-        : comparacion.modo === "objetivo"
-          ? ' <span class="suave comparar-ayuda" title="El objetivo ' +
-            'compara el indicador principal; el resto sigue frente ' +
-            'al periodo anterior.">' +
-            escapar(textoComparacionObjetivo()) + "</span>"
-          : "") + "</span>";
+      '<span class="suave comparar-ayuda">' +
+      escapar(notaComparar) + "</span>" +
+      '<span class="comparar-ventana-botones">' +
+      '<button type="button" class="boton secundario" ' +
+      'data-comparar-cancelar>Cancelar</button>' +
+      '<button type="button" class="boton" ' +
+      'data-comparar-aplicar aria-label="Aplicar comparación">' +
+      "Aplicar</button></span></span></span>";
     return html;
   }
 
@@ -4079,6 +4115,15 @@ const PanelDashboard = (() => {
         PD.rangoSinAplicar.set(idFiltro, {
           desde: desde.value, hasta: hasta.value,
           error: yaValido ? "" : (previo.error || "") });
+        /* Al enfocar el otro campo, el navegador dispara el
+           «change» del campo que se deja; sin consumirlo, ese
+           change no conoce destino y aplica el intermedio,
+           repinta la barra y el foco cae a BODY (re-QA acotada
+           0.11.113, punto 8: Tab desde «desde»). Se marca por
+           filtro y campo, con ventana corta: un change del otro
+           campo o posterior sí aplica el gesto entero. */
+        PD.rangoCambioConsumir = { id: idFiltro, campo: origen,
+          cuando: Date.now() };
         if (previo.error && yaValido) pintarFiltros();
         enfocarDestinoRango(destinoFoco);
         return true;
@@ -4182,6 +4227,16 @@ const PanelDashboard = (() => {
           PD.rangoSinAplicar.set(id, previo);
         });
         entrada.addEventListener("change", () => {
+          const consumir = PD.rangoCambioConsumir;
+          if (consumir && consumir.id ===
+                (entrada.dataset.filtroRangoDesde ||
+                 entrada.dataset.filtroRangoHasta) &&
+              consumir.campo ===
+                (entrada.dataset.filtroRangoDesde ? "desde" : "hasta") &&
+              Date.now() - consumir.cuando < 1000) {
+            PD.rangoCambioConsumir = null;
+            return;
+          }
           const destino = PD.rangoDestinoFoco;
           PD.rangoDestinoFoco = null;
           guardarRango(entrada.dataset.filtroRangoDesde ||
@@ -4246,7 +4301,10 @@ const PanelDashboard = (() => {
         });
       });
     barra.querySelectorAll("[data-filtro-limpiar]").forEach((boton) =>
-      boton.addEventListener("click", () => {
+      /* Enter, Espacio y ratón activan igual, una sola vez, como
+         quitar chip/Entendido/Aplicar: con solo «click», Enter no
+         hacía nada (re-QA acotada 0.11.113, punto 8). */
+      enlazarActivacion(boton, () => {
         PD.rangoSinAplicar.delete(boton.dataset.filtroLimpiar);
         const filtroLimpiar = definicion().filtros.find(
           (f) => f.id === boton.dataset.filtroLimpiar);
@@ -4284,6 +4342,72 @@ const PanelDashboard = (() => {
          (QA F3 G1: Enter sobre la × no quitaba el chip). */
       enlazarActivacion(quitarCruce, quitarCruceAccion);
     }
+    /* Ventana flotante de comparar (opción C): abrir pone el foco
+       dentro; Escape, Cancelar y clic fuera cierran sin aplicar a
+       medias y devuelven el foco al botón-resumen. */
+    const cerrarVentanaComparar = () => {
+      if (!PD.compararAbierta) return;
+      PD.compararAbierta = false;
+      PD.compararModoPendiente = null;
+      PD.objetivoSinAplicar = undefined;
+      PD.categoriaSinAplicar = undefined;
+      pintarFiltros();
+      const resumen = barra.querySelector("[data-comparar-resumen]");
+      if (resumen) resumen.focus({ preventScroll: true });
+    };
+    PD.cerrarComparar = cerrarVentanaComparar;
+    if (!barra.dataset.compararVentanaEnlazada) {
+      barra.dataset.compararVentanaEnlazada = "1";
+      document.addEventListener("click", (evento) => {
+        if (!PD.compararAbierta) return;
+        if (evento.target.closest &&
+            evento.target.closest(".comparar-dashboard")) return;
+        if (PD.cerrarComparar) PD.cerrarComparar();
+      });
+    }
+    const botonResumenComparar =
+      barra.querySelector("[data-comparar-resumen]");
+    if (botonResumenComparar) {
+      enlazarActivacion(botonResumenComparar, () => {
+        if (PD.compararAbierta) {
+          cerrarVentanaComparar();
+          return;
+        }
+        PD.compararAbierta = true;
+        pintarFiltros();
+        const primero = barra.querySelector("[data-comparar-modo]");
+        if (primero) primero.focus({ preventScroll: true });
+      });
+    }
+    const ventanaComparar = barra.querySelector("[data-comparar-ventana]");
+    if (ventanaComparar && PD.compararAbierta) {
+      ventanaComparar.addEventListener("keydown", (evento) => {
+        if (evento.key === "Escape") {
+          evento.preventDefault();
+          evento.stopPropagation();
+          cerrarVentanaComparar();
+          return;
+        }
+        if (evento.key !== "Tab") return;
+        /* Foco atrapado en la ventana mientras se edita. */
+        const enfocables = [...ventanaComparar.querySelectorAll(
+          "button:not([disabled]), input:not([disabled]), " +
+          "select:not([disabled])")]
+          .filter((nodo) => nodo.offsetParent !== null);
+        if (!enfocables.length) return;
+        const indice = enfocables.indexOf(document.activeElement);
+        const destino = enfocables[
+          (indice + (evento.shiftKey ? -1 : 1) + enfocables.length) %
+          enfocables.length];
+        evento.preventDefault();
+        destino.focus({ preventScroll: true });
+      });
+      const cancelarComparar =
+        ventanaComparar.querySelector("[data-comparar-cancelar]");
+      if (cancelarComparar) {
+        enlazarActivacion(cancelarComparar, cerrarVentanaComparar);
+      }
+    }
     const modoComparar = barra.querySelector("[data-comparar-modo]");
     if (modoComparar) modoComparar.addEventListener("change", () => {
       /* Cambiar el modo enseña su campo (objetivo o categoría) sin
@@ -4291,7 +4415,10 @@ const PanelDashboard = (() => {
       PD.compararModoPendiente = modoComparar.value;
       pintarFiltros();
       const entradaObjetivo = barra.querySelector("[data-comparar-objetivo]");
+      const selectorCategoria =
+        barra.querySelector("[data-comparar-categoria]");
       if (entradaObjetivo) entradaObjetivo.focus();
+      else if (selectorCategoria) selectorCategoria.focus();
     });
     const entradaObjetivo = barra.querySelector("[data-comparar-objetivo]");
     if (entradaObjetivo) entradaObjetivo.addEventListener("input", () => {
@@ -4384,12 +4511,15 @@ const PanelDashboard = (() => {
         .filter((pieza) => pieza.opciones && pieza.opciones.arranque &&
           pieza.opciones.arranque.rol)
         .map((pieza) => pieza.id);
+      PD.compararAbierta = false;
       aplicarInteraccion((def) => {
         def.arranque = def.arranque || {};
         def.arranque.interaccion = def.arranque.interaccion || {};
         if (comparacion) def.arranque.interaccion.comparacion = comparacion;
         else delete def.arranque.interaccion.comparacion;
       }, afectadas.length ? afectadas : indicadores, motivo);
+      const resumen = barra.querySelector("[data-comparar-resumen]");
+      if (resumen) resumen.focus({ preventScroll: true });
     });
     barra.querySelectorAll("[data-quitar-filtro]").forEach((boton) =>
       boton.addEventListener("click", () => {
@@ -4470,6 +4600,29 @@ const PanelDashboard = (() => {
         ajustarCeldaLienzo($("dashboard-lienzo")));
     }
     PD.filtrosAltoPrevio = altoBarra;
+    /* La barra repintada mueve sus controles (chip puesto,
+       comparar): la píldora minimizada se recoloca para no quedar
+       sobre «Aplicar» ni etiquetas (re-QA acotada 0.11.113,
+       punto 15). Solo si la guía está minimizada y visible. */
+    if (PD.guiaMinimizada) {
+      const guia = $("dashboard-guia");
+      if (guia && !guia.hidden) {
+        posicionarGuia(null);
+        /* Y otra vez con el layout asentado: al quitar el chip el
+           primer cálculo caía sobre «Aplicar» con la barra a
+           medio repintar. */
+        requestAnimationFrame(() => {
+          if (PD.guiaMinimizada && !guia.hidden) posicionarGuia(null);
+        });
+        /* Y con el recálculo y el guardado ya asentados: el
+           contexto se mueve unos px al aparecer el texto de
+           guardado y la píldora fija quedaba sobre el resumen de
+           comparar tras quitar el chip. */
+        setTimeout(() => {
+          if (PD.guiaMinimizada && !guia.hidden) posicionarGuia(null);
+        }, 400);
+      }
+    }
   }
   function declararUnaPantalla(zona) {
     // Resumen y plantillas nacen en una pantalla; un panel libre
@@ -6915,35 +7068,67 @@ const PanelDashboard = (() => {
       const altoP = zona.offsetHeight || 51;
       const controles = [...document.querySelectorAll(
         "#dashboard-contexto button, #dashboard-contexto select, " +
-        "#dashboard-contexto input, .barra-dashboard button, " +
-        ".barra-dashboard select")]
-        .filter((el) => !zona.contains(el) && el.offsetParent !== null)
+        "#dashboard-contexto input, #dashboard-contexto label, " +
+        "#dashboard-contexto .chip-cruce, .barra-dashboard button, " +
+        ".barra-dashboard select, .barra-dashboard input, " +
+        ".barra-dashboard label")]
+        .filter((el) => !zona.contains(el) && el.offsetParent !== null &&
+          !(el.closest && el.closest(".comparar-ventana")))
         .map((el) => el.getBoundingClientRect())
         .filter((r) => r.width && r.height);
-      const solapeControles = (x, y) => controles.reduce((suma, r) => {
+      /* Sin controles medibles (barra aún sin asentar al repintar
+         tras quitar el chip) no se mueve: con la lista vacía todo
+         candidato parecía libre y la píldora caía sobre
+         «Aplicar». El siguiente repintado la recoloca. */
+      if (!controles.length) return;
+      const solapeCon = (lista) => (x, y) => lista.reduce((suma, r) => {
         const ax = Math.min(x + anchoP, r.right) - Math.max(x, r.left);
         const ay = Math.min(y + altoP, r.bottom) - Math.max(y, r.top);
         return suma + (ax > 0 && ay > 0 ? ax * ay : 0);
       }, 0);
+      const solapeControles = solapeCon(controles);
+      /* El texto de estado («Guardado automático…») también se
+         evita, pero nunca a costa de tapar un control. */
+      const textos = [...document.querySelectorAll("#dashboard-guardado")]
+        .filter((el) => el.offsetParent !== null)
+        .map((el) => el.getBoundingClientRect())
+        .filter((r) => r.width && r.height);
+      const solapeTextos = solapeCon(textos);
       const topContexto = cajaContexto ? cajaContexto.top : 64;
-      const xs = [window.innerWidth - anchoP - 12,
-        (window.innerWidth - anchoP) / 2, 12];
+      /* Rejilla fina sobre el contexto o justo encima, nunca
+         sobre el lienzo: la pastilla vive en la zona de contexto
+         (decisión D1). Con chip, los 3 sitios de antes tapaban
+         todos algo y ganaba el menor solape sobre «Aplicar»;
+         entre filas hay sitio libre y la rejilla lo encuentra.
+         A igualdad de solape manda el sitio de siempre (derecha,
+         sobre el contexto): penalización leve por alejarse. */
+      const sitioSiempre = [window.innerWidth - anchoP - 12,
+        topContexto];
       const candidatos = [];
-      /* Sobre el contexto o justo encima, nunca sobre el lienzo:
-         la pastilla vive en la zona de contexto (decisión D1). */
-      for (const y of [topContexto, topContexto - altoP - 8]) {
-        for (const x of xs) candidatos.push([x, y]);
+      const maxX = Math.max(8, window.innerWidth - anchoP - 8);
+      for (let y = topContexto - altoP - 8; y <= topContexto; y += 4) {
+        for (let x = 8; x <= maxX; x += 24) {
+          candidatos.push([x, Math.max(8, y)]);
+        }
+        candidatos.push([maxX, Math.max(8, y)]);
       }
-      for (let i = 0; i < candidatos.length; i += 1) {
-        candidatos[i] = [Math.max(8, candidatos[i][0]),
-          Math.max(8, candidatos[i][1])];
-      }
+      candidatos.push([Math.max(8, sitioSiempre[0]),
+        Math.max(8, sitioSiempre[1])]);
       let mejor = candidatos[0];
-      let mejorSolape = solapeControles(mejor[0], mejor[1]);
-      for (const candidato of candidatos.slice(1)) {
+      let mejorPuntos = Infinity;
+      let mejorSolape = Infinity;
+      for (const candidato of candidatos) {
         const solape = solapeControles(candidato[0], candidato[1]);
-        if (solape < mejorSolape) {
-          mejor = candidato; mejorSolape = solape;
+        /* El solape de controles manda sobre todo: cualquier
+           rincón tapado pierde contra cualquier sitio libre;
+           después el texto de estado, y luego la cercanía. */
+        const puntos = solape * 1000 +
+          solapeTextos(candidato[0], candidato[1]) +
+          Math.abs(candidato[0] - sitioSiempre[0]) * 0.5 +
+          Math.abs(candidato[1] - sitioSiempre[1]) * 2;
+        if (puntos < mejorPuntos) {
+          mejor = candidato; mejorPuntos = puntos;
+          mejorSolape = solape;
         }
       }
       zona.style.right = "auto";

@@ -5,6 +5,25 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.114] - 2026-12-17
+
+### Corregido
+
+- Dashboard F3, corrección 2 del Grupo 1 tras la re-QA acotada de
+  0.11.113 (14 puntos: 11 cumple + 3 parcial), solo en lo que no
+  exige decisión visual. Tab desde «Importe desde» ya no aplica
+  el rango intermedio ni pierde el foco: va a «hasta» con lo
+  tecleado conservado y el gesto se aplica al salir del grupo o
+  con Enter. «Sin filtrar» se activa con Enter igual que con
+  Espacio y ratón, y el foco va a «desde». La píldora minimizada
+  de la visita guiada se recoloca al repintar la barra y busca un
+  sitio libre sobre la zona de contexto, sin tapar «Aplicar» ni
+  etiquetas con el chip puesto. Comparar contra objetivo u otra
+  categoría ya no lleva la barra a dos filas ni baja el lienzo:
+  la barra guarda un resumen veraz («Comparar: objetivo 700 €»)
+  y el detalle se edita en ventana flotante opaca con foco
+  atrapado, Escape y clic fuera devolviendo el foco al resumen.
+
 ## [0.11.113] - 2026-12-17
 
 ### Corregido
