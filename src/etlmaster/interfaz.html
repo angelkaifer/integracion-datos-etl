@@ -3950,6 +3950,13 @@ body:has(#etapa-informes.visible) .selector-tema select{
   width:100%;min-width:0;max-width:none;box-sizing:border-box}
 .comparar-ventana .comparar-ayuda{white-space:normal;max-width:none}
 .comparar-ventana-botones{display:flex;justify-content:flex-end;gap:.5rem}
+/* ===== 0.11.115 · corrección 3 Grupo 1 F3 (re-QA acotada 0.11.114) ===== */
+/* Objetivo inválido en llano dentro de la ventana de comparar,
+   además del borde y el anuncio (parcial 15). */
+.comparar-ventana .comparar-error{color:var(--peligro,#b00020);
+  font-weight:600;line-height:1.35}
+.dashboard-filtros .comparar-ventana input[aria-invalid="true"]{
+  border:2px solid var(--peligro,#b00020)}
 </style>
 </head>
 <body>
@@ -22817,6 +22824,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.114"></script>
+<script src="/activos/dashboard.js?v=0.11.115"></script>
 </body>
 </html>

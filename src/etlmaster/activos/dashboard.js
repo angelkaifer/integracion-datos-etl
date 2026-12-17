@@ -47,6 +47,7 @@ const PanelDashboard = (() => {
     compararModoPendiente: null, // modo elegido sin aplicar (no se guarda)
     compararAbierta: false, // ventana flotante de comparar (opción C)
     objetivoSinAplicar: undefined,
+    compararErrorObjetivo: "", // texto en llano dentro de la ventana
     avisoFiltrosVisto: null, // clave ya anunciada (persistencia T4)
     avisoFiltrosSuprimir: false,
     menuAbiertoPor: null, // botón que abrió el menú visible (D1/D2)
@@ -3560,10 +3561,12 @@ const PanelDashboard = (() => {
        y cada guardado fallaba (QA entera T4). */
     const comparacion = PD.compararModoPendiente
       ? { modo: PD.compararModoPendiente,
-          objetivo: PD.objetivoSinAplicar !== undefined &&
-            PD.objetivoSinAplicar !== ""
+          objetivo: PD.compararErrorObjetivo
             ? PD.objetivoSinAplicar
-            : (interaccion.comparacion || {}).objetivo,
+            : PD.objetivoSinAplicar !== undefined &&
+              PD.objetivoSinAplicar !== ""
+              ? PD.objetivoSinAplicar
+              : (interaccion.comparacion || {}).objetivo,
           valor: PD.categoriaSinAplicar ??
             (interaccion.comparacion || {}).valor }
       : interaccion.comparacion || { modo: "periodo" };
@@ -3638,7 +3641,19 @@ const PanelDashboard = (() => {
         ? '<label>Objetivo' + (esMoneda ? " (€)" : "") +
           ' <input type="text" inputmode="decimal" ' +
           'data-comparar-objetivo aria-label="Objetivo de comparación" value="' +
-          escapar(String(comparacion.objetivo ?? "")) + '"></label>'
+          escapar(String(comparacion.objetivo ?? "")) + '"' +
+          (PD.compararErrorObjetivo
+            ? ' aria-invalid="true" ' +
+              'aria-describedby="error-comparar-objetivo"'
+            : "") + '></label>' +
+          /* Objetivo inválido en llano dentro de la ventana
+             (corrección 3 G1 F3, parcial 15): antes solo borde
+             marcado y anuncio para lector de pantalla. */
+          (PD.compararErrorObjetivo
+            ? '<span class="comparar-error" role="alert" ' +
+              'id="error-comparar-objetivo">' +
+              escapar(PD.compararErrorObjetivo) + "</span>"
+            : "")
         : "") +
       (comparacion.modo === "categoria" && filtroCategoria
         ? '<label>' + escapar(filtroCategoria.titulo) +
@@ -4351,6 +4366,7 @@ const PanelDashboard = (() => {
       PD.compararModoPendiente = null;
       PD.objetivoSinAplicar = undefined;
       PD.categoriaSinAplicar = undefined;
+      PD.compararErrorObjetivo = "";
       pintarFiltros();
       const resumen = barra.querySelector("[data-comparar-resumen]");
       if (resumen) resumen.focus({ preventScroll: true });
@@ -4413,6 +4429,7 @@ const PanelDashboard = (() => {
       /* Cambiar el modo enseña su campo (objetivo o categoría) sin
          recalcular ni guardar todavía: se aplica con su botón. */
       PD.compararModoPendiente = modoComparar.value;
+      PD.compararErrorObjetivo = "";
       pintarFiltros();
       const entradaObjetivo = barra.querySelector("[data-comparar-objetivo]");
       const selectorCategoria =
@@ -4424,6 +4441,13 @@ const PanelDashboard = (() => {
     if (entradaObjetivo) entradaObjetivo.addEventListener("input", () => {
       /* Lo tecleado sin aplicar no se pierde al repintar (D2). */
       PD.objetivoSinAplicar = entradaObjetivo.value;
+      if (PD.compararErrorObjetivo) {
+        PD.compararErrorObjetivo = "";
+        entradaObjetivo.removeAttribute("aria-invalid");
+        entradaObjetivo.removeAttribute("aria-describedby");
+        const error = barra.querySelector("#error-comparar-objetivo");
+        if (error) error.remove();
+      }
     });
     const selectorCategoriaComparar =
       barra.querySelector("[data-comparar-categoria]");
@@ -4466,8 +4490,20 @@ const PanelDashboard = (() => {
         const objetivo = textoObjetivo === "" ? NaN
           : parseNumeroEspanol(textoObjetivo);
         if (!Number.isFinite(objetivo)) {
-          anunciar("Pon la cifra del objetivo para comparar contra él.");
-          if (entrada) entrada.focus();
+          /* En llano dentro de la ventana además del anuncio
+             (corrección 3 G1 F3, parcial 15): no aplica, no
+             cierra y lo escrito se queda en el campo. */
+          PD.objetivoSinAplicar = entrada ? entrada.value : "";
+          PD.compararErrorObjetivo = textoObjetivo === ""
+            ? "Pon la cifra del objetivo para comparar contra " +
+              "él: el campo está vacío."
+            : "«" + textoObjetivo + "» no es una cifra: pon el " +
+              "objetivo en números, por ejemplo 700.";
+          anunciar(PD.compararErrorObjetivo);
+          pintarFiltros();
+          const nueva = barra.querySelector(
+            "[data-comparar-objetivo]");
+          if (nueva) { nueva.focus(); nueva.select(); }
           return;
         }
         if (!indicadores.length) {
@@ -4499,6 +4535,7 @@ const PanelDashboard = (() => {
       }
       PD.compararModoPendiente = null;
       PD.categoriaSinAplicar = undefined;
+      PD.compararErrorObjetivo = "";
       /* Aplicar con Enter no pasa por el clic de documento que
          cierra el desplegable de categoría: sin esto quedaba
          abierto tapando la primera pieza. */
@@ -4601,27 +4638,33 @@ const PanelDashboard = (() => {
     }
     PD.filtrosAltoPrevio = altoBarra;
     /* La barra repintada mueve sus controles (chip puesto,
-       comparar): la píldora minimizada se recoloca para no quedar
-       sobre «Aplicar» ni etiquetas (re-QA acotada 0.11.113,
-       punto 15). Solo si la guía está minimizada y visible. */
-    if (PD.guiaMinimizada) {
-      const guia = $("dashboard-guia");
-      if (guia && !guia.hidden) {
-        posicionarGuia(null);
-        /* Y otra vez con el layout asentado: al quitar el chip el
-           primer cálculo caía sobre «Aplicar» con la barra a
-           medio repintar. */
-        requestAnimationFrame(() => {
-          if (PD.guiaMinimizada && !guia.hidden) posicionarGuia(null);
-        });
-        /* Y con el recálculo y el guardado ya asentados: el
-           contexto se mueve unos px al aparecer el texto de
-           guardado y la píldora fija quedaba sobre el resumen de
-           comparar tras quitar el chip. */
-        setTimeout(() => {
-          if (PD.guiaMinimizada && !guia.hidden) posicionarGuia(null);
-        }, 400);
-      }
+       comparar, aviso de la vez anterior): la guía visible se
+       recoloca para no tapar ningún control, minimizada o
+       expandida (re-QA acotada 0.11.113 y corrección 3 G1 F3,
+       punto 15: la expandida tapaba entero el botón-resumen
+       «Comparar» y parte del chip al poner el chip, al recargar
+       y en el combo duro). */
+    const guiaVisible = $("dashboard-guia");
+    if (guiaVisible && !guiaVisible.hidden) {
+      const recolocarGuia = () => {
+        if (guiaVisible.hidden) return;
+        if (PD.guiaMinimizada) {
+          posicionarGuia(null);
+          return;
+        }
+        const paso = pasosGuia()[PD.guiaPaso];
+        posicionarGuia(paso ? destacarGuia(paso[2], false) : null);
+      };
+      recolocarGuia();
+      /* Y otra vez con el layout asentado: al quitar el chip el
+         primer cálculo caía sobre «Aplicar» con la barra a
+         medio repintar. */
+      requestAnimationFrame(recolocarGuia);
+      /* Y con el recálculo y el guardado ya asentados: el
+         contexto se mueve unos px al aparecer el texto de
+         guardado y la píldora fija quedaba sobre el resumen de
+         comparar tras quitar el chip. */
+      setTimeout(recolocarGuia, 400);
     }
   }
   function declararUnaPantalla(zona) {
@@ -7135,43 +7178,44 @@ const PanelDashboard = (() => {
       zona.style.left = mejor[0] + "px";
       zona.style.top = mejor[1] + "px";
       zona.dataset.lado = "contexto";
+      zona.dataset.solapeControles = String(Math.round(mejorSolape));
       zona.dataset.areaTapada = String(Math.round(mejorSolape));
       return;
     }
     zona.classList.remove("guia-minimizada");
     zona.style.width = "min(560px, 94vw)";
-    if (!destacada) {
-      zona.dataset.lado = "centro";
-      zona.style.left = "50%";
-      zona.style.right = "auto";
-      zona.style.top = "auto";
-      zona.style.bottom = "1rem";
-      zona.style.transform = "translateX(-50%)";
-      return;
-    }
-    const rect = destacada.getBoundingClientRect();
-    const alto = zona.offsetHeight || 180;
-    const ancho = zona.offsetWidth || 420;
-    const acotarX = (x) => Math.max(8, Math.min(x, window.innerWidth - ancho - 8));
-    const acotarY = (y) => Math.max(8, Math.min(y, window.innerHeight - alto - 8));
-    /* Rejilla fina de candidatos por toda la pantalla (D7 QA
-       ciega 0.11.105): con solo 10 sitios la guía vivía sobre
-       el detalle; buscando en rejilla encuentra el hueco que
-       menos piezas no enseñadas tapa. */
-    const candidatos = [];
-    const maxX = Math.max(8, window.innerWidth - ancho - 8);
-    const maxY = Math.max(8, window.innerHeight - alto - 8);
-    const xs = new Set([8, maxX, acotarX(rect.left),
-      acotarX(rect.right - ancho)]);
-    for (let x = 8; x <= maxX; x += 48) xs.add(x);
-    const ys = new Set([8, maxY, acotarY(rect.top),
-      acotarY(rect.bottom - alto)]);
-    for (let y = 8; y <= maxY; y += 36) ys.add(y);
-    for (const y of [...ys].sort((a, b) => b - a)) {
-      for (const x of [...xs].sort((a, b) => a - b)) {
-        candidatos.push(["rejilla", x, y]);
-      }
-    }
+    const rect = destacada ? destacada.getBoundingClientRect() : null;
+    /* Corrección 3 G1 F3 (parcial 15): la expandida tampoco tapa
+       ningún control. Antes solo puntuaba tarjetas y tapar chip +
+       botón-resumen «Comparar» salía barato frente a tapar una
+       pieza: el centro del resumen caía sobre «Minimizar» y el
+       clic no abría la ventana. Ahora todos los controles
+       visibles (cabecera, barra, contexto/filtros, chip, resumen,
+       ventana de comparar, panel de categoría, botones de piezas,
+       flechas) mandan sobre destacada, piezas y contexto: un
+       sitio que tape un control pierde contra cualquier sitio
+       libre, y entre sitios libres se mantiene el criterio de
+       siempre (no tapar la destacada, tapar lo menos posible de
+       piezas no enseñadas/contexto). A 1366×768 las filas de
+       cabecera/barra/contexto van llenas de controles, así que el
+       sitio libre flota sobre contenido del lienzo sin botones:
+       la guía adaptativa decidida por Angel se mueve; su forma
+       opaca sin «Saltar» no cambia. */
+    const controles = [...document.querySelectorAll(
+      "button, select, input, a[href], label, .chip-cruce")]
+      .filter((el) => {
+        if (zona.contains(el)) return false;
+        const caja = el.getBoundingClientRect();
+        if (caja.width <= 4 || caja.height <= 4) return false;
+        if (caja.bottom <= 0 || caja.top >= window.innerHeight ||
+            caja.right <= 0 || caja.left >= window.innerWidth) {
+          return false;
+        }
+        const estilo = getComputedStyle(el);
+        return estilo.display !== "none" &&
+          estilo.visibility !== "hidden";
+      })
+      .map((el) => el.getBoundingClientRect());
     /* D1 re-QA 0.11.103: tapar la alerta pesa casi como tapar
        la destacada; el detalle es lo menos crítico de tapar.
        Antes la esquina inferior derecha tapaba «¿Algo que
@@ -7185,12 +7229,14 @@ const PanelDashboard = (() => {
         if (pieza && pieza.tipo === "indicador") return 11;
         if (pieza && pieza.tipo === "grafico") return 11;
         /* Toda pieza no enseñada pesa mucho (D1 re-QA 0.11.107):
-           la guía vive sobre el contexto, no sobre el lienzo. */
+           entre sitios sin controles tapados, el contexto sigue
+           siendo preferido al lienzo. */
         return 10;
       }
       /* Barra, banda R y contexto no son piezas: ahí vive la
-         guía. En el paso 3 los filtros se enseñan y el contexto
-         pesa como pieza; en el 1 el contexto se nombra. */
+         guía cuando no tapa controles. En el paso 3 los filtros
+         se enseñan y el contexto pesa como pieza; en el 1 el
+         contexto se nombra. */
       if (tarjeta.id === "dashboard-contexto") {
         return PD.guiaPaso === 2 ? 12 : PD.guiaPaso === 0 ? 5 : 2;
       }
@@ -7210,29 +7256,81 @@ const PanelDashboard = (() => {
         esDestacada: tarjeta === destacada,
       }))
       .filter(({ caja }) => caja.width && caja.height);
-    const solape = (x, y, caja) => {
-      const anchoSolape = Math.min(x + ancho, caja.right) -
-        Math.max(x, caja.left);
-      const altoSolape = Math.min(y + alto, caja.bottom) -
-        Math.max(y, caja.top);
-      return anchoSolape > 0 && altoSolape > 0
-        ? anchoSolape * altoSolape : 0;
-    };
+    /* Adopta forma solo si hace falta: primero el ancho de
+       siempre (560); si ningún sitio tiene solape 0 sobre
+       controles (paso 4 a 1366×768), anchos menores hasta
+       encontrar sitio libre. */
     let mejor = null;
-    for (const [lado, x, y] of candidatos) {
-      let puntos = solape(x, y, rect) * 50;
-      for (const { caja, peso } of tarjetas) {
-        puntos += solape(x, y, caja) * peso;
+    for (const anchoPedido of [560, 500, 440, 380]) {
+      const ancho = Math.min(anchoPedido,
+        Math.floor(window.innerWidth * 0.94));
+      zona.style.width = anchoPedido === 560
+        ? "min(560px, 94vw)" : ancho + "px";
+      const alto = zona.offsetHeight || 180;
+      const acotarX = (x) => Math.max(8,
+        Math.min(x, window.innerWidth - ancho - 8));
+      const acotarY = (y) => Math.max(8,
+        Math.min(y, window.innerHeight - alto - 8));
+      const solape = (x, y, caja) => {
+        const anchoSolape = Math.min(x + ancho, caja.right) -
+          Math.max(x, caja.left);
+        const altoSolape = Math.min(y + alto, caja.bottom) -
+          Math.max(y, caja.top);
+        return anchoSolape > 0 && altoSolape > 0
+          ? anchoSolape * altoSolape : 0;
+      };
+      /* Candidatos: rejilla por toda la pantalla más los bordes
+         de cada control (un hueco entre filas de controles no se
+         pierde por el paso de la rejilla). */
+      const maxX = Math.max(8, window.innerWidth - ancho - 8);
+      const maxY = Math.max(8, window.innerHeight - alto - 8);
+      const xs = new Set([8, maxX]);
+      const ys = new Set([8, maxY]);
+      if (rect) {
+        xs.add(Math.round(acotarX(rect.left)));
+        xs.add(Math.round(acotarX(rect.right - ancho)));
+        ys.add(Math.round(acotarY(rect.top)));
+        ys.add(Math.round(acotarY(rect.bottom - alto)));
       }
-      if (!mejor || puntos < mejor.puntos) {
-        mejor = { lado, x, y, puntos };
+      for (let x = 8; x <= maxX; x += 32) xs.add(x);
+      for (let y = 8; y <= maxY; y += 24) ys.add(y);
+      for (const caja of controles) {
+        xs.add(Math.round(acotarX(caja.right + 2)));
+        xs.add(Math.round(acotarX(caja.left - ancho - 2)));
+        ys.add(Math.round(acotarY(caja.bottom + 2)));
+        ys.add(Math.round(acotarY(caja.top - alto - 2)));
       }
+      let mejorAncho = null;
+      for (const y of ys) {
+        for (const x of xs) {
+          const solapeControles = controles.reduce(
+            (suma, caja) => suma + solape(x, y, caja), 0);
+          if (mejorAncho &&
+              solapeControles > mejorAncho.solapeControles) continue;
+          let puntos = rect ? solape(x, y, rect) * 50 : 0;
+          for (const { caja, peso } of tarjetas) {
+            puntos += solape(x, y, caja) * peso;
+          }
+          if (!mejorAncho ||
+              solapeControles < mejorAncho.solapeControles ||
+              puntos < mejorAncho.puntos) {
+            mejorAncho = { x, y, puntos, solapeControles, ancho, alto,
+              solape };
+          }
+        }
+      }
+      mejor = mejorAncho;
+      if (mejor && mejor.solapeControles === 0) break;
     }
-    zona.dataset.lado = mejor.lado;
-    /* Evidencia medible de cuánto tapa de lo no enseñado. */
+    zona.dataset.lado = "rejilla";
+    /* Evidencia medible: solape con controles (0 es lo exigido)
+       y cuánto tapa de lo no enseñado. */
+    zona.dataset.solapeControles = String(
+      Math.round(mejor.solapeControles));
     zona.dataset.areaTapada = String(Math.round(tarjetas
       .filter(({ esPieza, esDestacada }) => esPieza && !esDestacada)
-      .reduce((suma, { caja }) => suma + solape(mejor.x, mejor.y, caja), 0)));
+      .reduce((suma, { caja }) =>
+        suma + mejor.solape(mejor.x, mejor.y, caja), 0)));
     zona.style.right = "auto";
     zona.style.bottom = "auto";
     zona.style.left = mejor.x + "px";
@@ -7528,6 +7626,9 @@ const PanelDashboard = (() => {
     PD.detalleEstado.clear(); PD.guiaPara = null; PD.guiaManual = false;
     PD.actualizando.clear(); PD.rangoSinAplicar.clear();
     PD.filtrosAbiertos.clear();
+    PD.compararAbierta = false; PD.compararModoPendiente = null;
+    PD.objetivoSinAplicar = undefined; PD.categoriaSinAplicar = undefined;
+    PD.compararErrorObjetivo = "";
     cerrarDialogosDashboard(); cerrarMenus();
     for (const id of ["dashboard-lienzo", "dashboard-paneles",
       "dashboard-propuestas", "dashboard-contexto-texto",

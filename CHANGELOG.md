@@ -5,6 +5,25 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.115] - 2026-12-17
+
+### Corregido
+
+- Dashboard F3, corrección 3 del Grupo 1 tras la re-QA acotada de
+  0.11.114 (14 puntos: 13 cumple + 1 parcial), solo el parcial 15
+  restante. La visita guiada expandida ya no tapa ningún control:
+  antes tapaba entero el botón-resumen «Comparar: …» y parte del
+  chip en primera visita, al recargar y en el combo duro, y el
+  clic en el resumen caía sobre «Minimizar». Ahora la guía
+  flotante opaca adaptativa puntúa todos los controles visibles
+  por encima de piezas y contexto, adopta un ancho menor solo si
+  con el de siempre no hay sitio libre, y se recoloca al repintar
+  la barra también expandida; sin «Saltar» y Escape sin saltarla,
+  como estaba decidido. Objetivo inválido («abc» o vacío) en la
+  ventana de comparar se declara en llano dentro de la ventana,
+  además del borde y el anuncio, sin aplicar ni cerrar ni perder
+  lo escrito.
+
 ## [0.11.114] - 2026-12-17
 
 ### Corregido
