@@ -66,10 +66,38 @@ if not exist ".venv\Scripts\python.exe" (
 )
 
 echo Instalando ETLMaster y sus dependencias...
-".venv\Scripts\python.exe" -m pip install ".[todas-bd]"
+
+rem Un .venv creado con uv no trae pip: sin esta comprobacion el
+rem arranque muere con "No module named pip". Se siembra pip con
+rem ensurepip y, si ni asi, se instala con uv sobre ese mismo .venv.
+".venv\Scripts\python.exe" -m pip --version >nul 2>&1
 if errorlevel 1 (
+    echo Este entorno no trae pip ^(suele pasar si se creo con uv^).
+    echo Sembrando pip en el entorno...
+    ".venv\Scripts\python.exe" -m ensurepip --upgrade >nul 2>&1
+)
+
+set "INSTALADO="
+".venv\Scripts\python.exe" -m pip --version >nul 2>&1
+if not errorlevel 1 (
+    ".venv\Scripts\python.exe" -m pip install ".[todas-bd]"
+    if not errorlevel 1 set "INSTALADO=si"
+)
+
+if not defined INSTALADO (
+    where uv >nul 2>&1
+    if not errorlevel 1 (
+        echo Instalando con uv sobre el mismo entorno...
+        uv pip install --python ".venv\Scripts\python.exe" ".[todas-bd]"
+        if not errorlevel 1 set "INSTALADO=si"
+    )
+)
+
+if not defined INSTALADO (
     echo La instalacion ha fallado. Revisa el mensaje de arriba:
     echo lo habitual es que falte conexion a internet para descargar paquetes.
+    echo Si el error es "No module named pip", borra la carpeta .venv
+    echo y vuelve a hacer doble clic: se creara de nuevo con pip.
     echo.
     pause
     exit /b 1

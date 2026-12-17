@@ -41,7 +41,25 @@ if [ ! -x ".venv/bin/python" ]; then
 fi
 
 echo "Instalando ETLMaster y sus dependencias..."
-.venv/bin/python -m pip install ".[todas-bd]"
+
+# Un .venv creado con uv no trae pip: se siembra con ensurepip y,
+# si ni así, se instala con uv sobre ese mismo .venv.
+if ! .venv/bin/python -m pip --version >/dev/null 2>&1; then
+    echo "Este entorno no trae pip (suele pasar si se creó con uv). Sembrándolo..."
+    .venv/bin/python -m ensurepip --upgrade >/dev/null 2>&1 || true
+fi
+
+if .venv/bin/python -m pip --version >/dev/null 2>&1; then
+    .venv/bin/python -m pip install ".[todas-bd]"
+elif command -v uv >/dev/null 2>&1; then
+    echo "Instalando con uv sobre el mismo entorno..."
+    uv pip install --python .venv/bin/python ".[todas-bd]"
+else
+    echo "La instalación ha fallado: este entorno no tiene pip ni uv."
+    echo "Borra la carpeta .venv y vuelve a ejecutar este script:"
+    echo "se creará de nuevo con pip."
+    exit 1
+fi
 
 echo "Arrancando ETLMaster en $URL"
 echo "Para detenerlo, pulsa Ctrl+C en esta ventana."

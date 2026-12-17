@@ -5,6 +5,17 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.123] - 2026-12-17
+
+### Corregido
+
+- `iniciar.bat` e `iniciar.sh` arrancan aunque el `.venv`
+  existente se hubiera creado con uv sin pip (defecto real en
+  Windows: «No module named pip»). Comprueban pip, lo siembran
+  con `ensurepip` y, si ni así, instalan con uv sobre el mismo
+  entorno; si nada funciona, mensaje llano con la salida de
+  borrar `.venv` y reintentar.
+
 ## [0.11.122] - 2026-12-17
 
 ### Corregido
