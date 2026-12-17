@@ -5434,7 +5434,7 @@ function pintarMensaje(caja, texto, tipo) {
    aviso, el enlace oficial de CRAN para descargar la última
    versión de R y el botón «Comprobar R». */
 function esAvisoFaltaR(texto) {
-  return /(?:falta R\b|R no encontrado|sin contraste: falta R|sin intervalo: falta R|en espera: falta R|sin R no hay contraste|sin R no se puede ejecutar|necesita R,)/i
+  return /(?:falta R\b|R no encontrado|sin contraste: falta R|sin contraste de R|sin intervalo: falta R|en espera: falta R|sin R no hay contraste|sin R no se puede ejecutar|necesita R,)/i
     .test(String(texto || ""));
 }
 const ENLACE_R_OFICIAL = "https://cran.r-project.org/bin/windows/base/";
@@ -21788,6 +21788,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.94"></script>
+<script src="/activos/dashboard.js?v=0.11.95"></script>
 </body>
 </html>

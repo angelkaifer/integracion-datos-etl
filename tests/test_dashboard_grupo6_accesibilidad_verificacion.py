@@ -1,4 +1,4 @@
-"""Grupo 6 F2: accesibilidad y verificación, G6A (0.11.94).
+"""Grupo 6 F2: accesibilidad y verificación, G6A (0.11.95).
 
 F2-22 canvas con rol/etiqueta/resumen y cifras exactas, títulos
 H1-H2-H3 sin saltos, foco visible grueso; T7 estado sin R en
@@ -22,7 +22,7 @@ HTML = (RAIZ / "src/etlmaster/interfaz.html").read_text(encoding="utf-8")
 
 
 def test_version_grupo6():
-    assert __version__ == "0.11.94"
+    assert __version__ == "0.11.95"
 
 
 @pytest.mark.parametrize(

@@ -5,6 +5,23 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.95] - 2026-12-17
+
+### Corregido
+
+- Dashboard F2, parciales QA grupo 6: al tabular dentro de «De
+  dónde sale» el foco circula en el diálogo y al cerrar vuelve a
+  un control vivo, nunca cae en el cuerpo de la página; latitud y
+  longitud proponen «Dónde pasa: mapa de puntos» con su resumen y
+  tabla exacta, y dos dimensiones legibles proponen el mapa de
+  calor, cuya conclusión ya nombra la celda mayor y la menor con
+  sus cifras; la pieza en espera de R se ve en ámbar en el
+  dashboard con el enlace oficial de CRAN y «Comprobar R» (también
+  el aviso sin contraste dentro de la pieza); y la frase de
+  periodo incompleto se lee entera en el indicador y la
+  tendencia, también en semana («la semana termina») y año («el
+  año termina»), sin depender de que haya caída.
+
 ## [0.11.94] - 2026-12-17
 
 ### Añadido

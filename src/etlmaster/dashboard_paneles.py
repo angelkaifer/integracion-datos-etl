@@ -299,7 +299,7 @@ _ROLES_RECETA = {
     "indicador_medida", "indicador_registros", "indicador_media",
     "indicador_maximo", "indicador_booleana", "indicador_distintos",
     "indicador_anio", "tendencia", "desglose", "segunda_dimension",
-    "geo", "booleana_grafico", "barras_apiladas", "mapa_calor",
+    "geo", "booleana_grafico", "barras_apiladas", "mapa_calor", "mapa_puntos",
     "dispersion", "detalle", "alertas", "contexto", "grafico_manual",
     "filtro_periodo", "filtro_categoria", "filtro_rango",
 }

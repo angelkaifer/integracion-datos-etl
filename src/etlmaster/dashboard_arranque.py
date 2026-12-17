@@ -727,6 +727,7 @@ def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
             "es_medida": rol == "numerica" and _agregacion_columna(norm, tipo, rol) == "suma",
             "agregacion": _agregacion_columna(norm, tipo, rol),
             "es_parte_fecha": _es_parte_fecha(norm),
+            "coordenada": None,
             "direccion": _direccion_booleana(norm) if rol == "booleana" else None,
             "nombre_llano": _nombre_llano(nombre),
             "escala_porcentaje": 1,
@@ -826,6 +827,15 @@ def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
                     # pct_descuento 0,15 es el 15 %: fracción, no
                     # 0,15 %. En tipo porcentaje ya van los puntos.
                     perfil["escala_porcentaje"] = 100
+                # Coordenada candidata (parcial QA grupo 6): nombre
+                # latitud/longitud y valores dentro del rango real;
+                # solo manda si el par completo existe (abajo), para
+                # no robar una «longitud» de pieza sin su latitud.
+                partes_coord = set(norm.split("_"))
+                if partes_coord & {"latitud", "lat"} and -90 <= min(buenos) and max(buenos) <= 90:
+                    perfil["coordenada"] = "latitud"
+                elif partes_coord & {"longitud", "lon", "lng", "long"} and -180 <= min(buenos) and max(buenos) <= 180:
+                    perfil["coordenada"] = "longitud"
                 if perfil["es_medida"]:
                     perfil["suma"] = sum(buenos)
                 perfil["extremos"] = _extremos_columna(norm, tipo, buenos)
@@ -836,6 +846,18 @@ def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
             if buenos_b:
                 perfil["pct_si"] = round(100 * sum(buenos_b) / len(buenos_b), 1)
         perfiles.append(perfil)
+    # Par latitud/longitud sano: es geografía, no medida que se
+    # suma ni dispersión contra importe (parcial QA grupo 6).
+    _coords = {p["coordenada"] for p in perfiles if p.get("coordenada") and p["sana"]}
+    if {"latitud", "longitud"} <= _coords:
+        for _p in perfiles:
+            if _p.get("coordenada"):
+                _p["es_medida"] = False
+                _p["es_dinero"] = False
+                _p["es_volumen"] = False
+                _p["agregacion"] = "media"  # una coordenada no se suma
+                _p["coordenada_par"] = True
+                _p.pop("suma", None)
     medida = _medida_principal(perfiles)
     dimensiones = _dimensiones_que_explican(perfiles, filas, medida, cache)
     temporal = next((p for p in perfiles if p["rol"] == "temporal" and p["sana"]), None)
@@ -865,7 +887,8 @@ def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
         (
             p["nombre"]
             for p in perfiles
-            if p["rol"] == "numerica" and p["agregacion"] in ("media", "porcentaje") and p["sana"]
+            if p["rol"] == "numerica" and p["agregacion"] in ("media", "porcentaje")
+            and p["sana"] and not p.get("coordenada_par")
         ),
         None,
     )
@@ -1830,6 +1853,8 @@ def titulo_automatico_pieza(pieza: dict, perfil: dict) -> str | None:
     if rol == "mapa_calor" and columna and receta.get("columna2"):
         return (f"Mapa de calor: {_nombre_llano(columna)} por "
                 f"{_nombre_llano(receta['columna2'])}")
+    if rol == "mapa_puntos":
+        return "Dónde pasa: mapa de puntos"
     if rol == "dispersion" and medida and columna:
         return f"{_nombre_llano(medida)} frente a {_nombre_llano(columna)}"
     if rol == "detalle":
@@ -1872,6 +1897,9 @@ def _procedencia_receta(pieza: dict, salida: dict, perfil: dict,
         calculo = "filas de la salida tal cual, para cuadrar las cifras"
     elif rol == "alertas":
         calculo = "salud mínima y frescura de la salida"
+    elif rol == "mapa_puntos" and columna and receta.get("columna2"):
+        calculo = (f"un punto por fila en su sitio: «{columna}» "
+                   f"(longitud) y «{receta['columna2']}» (latitud)")
     elif rol == "dispersion" and medida and columna:
         calculo = f"un punto por fila: «{columna}» frente a «{medida}»"
     elif medida:
@@ -2324,17 +2352,20 @@ def _calcular_pieza_arranque(
             opciones=pieza.get("opciones") or {},
         )
         parcial = _aviso_periodo_parcial(perfil, seleccion_periodo)
-        if parcial and hay_comparacion and not etiqueta_comparacion:
-            aviso_corto = "Ojo: último periodo incompleto, aún puede cambiar."
-            denominador = f"{denominador} {aviso_corto}" if denominador else aviso_corto
+        if parcial:
+            # Frase completa y visible (parcial QA grupo 6): semana
+            # y año no dependían de que hubiera caída ni de la
+            # cobertura para poder leerse; el corto truncado con
+            # ellipsis no dejaba verificar la concordancia.
+            denominador = f"{denominador} {parcial}" if denominador else parcial
             producida["datos"]["avisos"] = [parcial]
         if anterior is not None and anterior <= 0 and valor != anterior:
             nota_signo = "Sin % de variación: el valor anterior era cero o negativo."
             denominador = f"{denominador} {nota_signo}" if denominador else nota_signo
         texto_ext_ind = _texto_extremos(perfil_medida) if rol != "indicador_registros" else None
         if texto_ext_ind:
-            denominador = texto_ext_ind
-            producida["datos"]["avisos"] = [texto_ext_ind]
+            denominador = f"{texto_ext_ind} {denominador}" if denominador else texto_ext_ind
+            producida["datos"]["avisos"] = [texto_ext_ind, *(producida["datos"].get("avisos") or [])]
         if denominador:
             producida["datos"]["resumen"] = denominador
         if titulo_visible:
@@ -2467,6 +2498,13 @@ def _calcular_pieza_arranque(
         if texto_ext_tend:
             datos["resumen"] = f"{texto_ext_tend} {datos['resumen']}"
             datos["avisos"] = [texto_ext_tend]
+        parcial_tend = _aviso_periodo_parcial(perfil, seleccion_periodo)
+        if parcial_tend and parcial_tend not in datos["resumen"]:
+            # La tendencia pinta su resumen entero (sin ellipsis):
+            # ahí la frase de semana/año se lee y se verifica.
+            datos["resumen"] += f" {parcial_tend}"
+            if parcial_tend not in (datos.get("avisos") or []):
+                datos["avisos"] = [*(datos.get("avisos") or []), parcial_tend]
         huecos = [etiqueta_p for etiqueta_p, valor in ordenados if valor is None]
         if huecos:
             # Aviso con nombre (D4): qué periodo falta y que la
@@ -2863,6 +2901,46 @@ def _calcular_pieza_arranque(
                 f" {datos['resumen']}" if datos.get("resumen") else ""
             )
         return datos
+    if rol == "mapa_puntos":
+        col_lon = receta.get("columna")
+        col_lat = receta.get("columna2")
+        nums_lon = cache.get("numeros", {}).get(col_lon)
+        nums_lat = cache.get("numeros", {}).get(col_lat)
+        tipo_lon = next((p["tipo"] for p in perfil["columnas"] if p["nombre"] == col_lon), "numero")
+        tipo_lat = next((p["tipo"] for p in perfil["columnas"] if p["nombre"] == col_lat), "numero")
+        if len(indices) > 1000:
+            paso_mp = len(indices) / 1000
+            indices_mp = [indices[int(i * paso_mp)] for i in range(1000)]
+        else:
+            indices_mp = indices
+        puntos_mp = []
+        for posicion, indice in enumerate(indices_mp):
+            lon = nums_lon[indice] if nums_lon is not None else _numero(filas[posicion].get(col_lon), tipo_lon)
+            lat = nums_lat[indice] if nums_lat is not None else _numero(filas[posicion].get(col_lat), tipo_lat)
+            if lon is not None and lat is not None and -180 <= lon <= 180 and -90 <= lat <= 90:
+                puntos_mp.append({"x": lon, "y": lat, "serie": None, "extras": {}})
+        datos_mp = _datos_grafico(
+            "mapa_puntos", str(col_lon), str(col_lat), puntos_mp,
+            [{str(col_lon): pt["x"], str(col_lat): pt["y"]} for pt in puntos_mp],
+            tipo_x="numero",
+        )
+        datos_mp.setdefault("extras", {})["formato_y"] = "numero"
+        if puntos_mp:
+            lats = [pt["y"] for pt in puntos_mp]
+            lons = [pt["x"] for pt in puntos_mp]
+            def _coord(valor: float) -> str:
+                return f"{valor:.4f}".replace(".", ",")
+            # Sin repetir la conclusión que pinta el lienzo con los
+            # mismos rangos: aquí, qué es cada punto y la muestra.
+            datos_mp["resumen"] = (
+                "Cada punto es una fila en su sitio, por su latitud y "
+                "longitud; las coordenadas exactas están en la tabla."
+                + (f" Muestra repartida de {len(puntos_mp)} de {_plural(len(indices), 'fila', 'filas')}."
+                   if len(indices) > 1000 else "")
+            )
+        else:
+            datos_mp["resumen"] = "Sin puntos con latitud y longitud válidas en el periodo que miras."
+        return datos_mp
     if rol == "dispersion":
         otra = receta.get("columna")
         tipo_otra = next((p["tipo"] for p in perfil["columnas"] if p["nombre"] == otra), "numero")
@@ -4141,6 +4219,55 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
             propuesta_geo["cambia"] = pieza_actual
         propuestas.append(propuesta_geo)
         columnas_propuestas.add(geo["nombre"])
+    # Latitud/longitud: mapa de puntos propuesto (parcial QA
+    # grupo 6: antes no aparecía ni propuesta ni pieza).
+    lat_col = next((p for p in perfil["columnas"] if p.get("coordenada") == "latitud" and p["sana"]), None)
+    lon_col = next((p for p in perfil["columnas"] if p.get("coordenada") == "longitud" and p["sana"]), None)
+    if lat_col and lon_col and "arranque-mapa-puntos" not in en_panel:
+        propuestas.append({
+            "clave": "mapa-puntos",
+            "titulo": "Dónde pasa: mapa de puntos",
+            "motivo": "Cada fila en su sitio, por su latitud y longitud.",
+            "pieza": _pieza(
+                "arranque-mapa-puntos", "grafico",
+                "Dónde pasa: mapa de puntos",
+                {"x": 0, "y": 8, "ancho": 6, "alto": 5},
+                {"rol": "mapa_puntos", "salida_id": perfil["salida_id"],
+                 "medida": None, "columna": lon_col["nombre"],
+                 "columna2": lat_col["nombre"]},
+                _procedencia(salida, perfil,
+                             f"un punto por fila: «{lon_col['nombre']}» y «{lat_col['nombre']}»"),
+            ),
+        })
+        columnas_propuestas.add(lat_col["nombre"])
+        columnas_propuestas.add(lon_col["nombre"])
+    # Mapa de calor propuesto con dos dimensiones legibles
+    # (parcial QA grupo 6: existía al editar, nunca se proponía).
+    dims_calor = [d for d in perfil["dimensiones"]
+                  if perfiles[d]["rol"] in ("categorica", "geografica")
+                  and perfiles[d]["sana"] and 2 <= perfiles[d]["cardinalidad"] <= 12]
+    # La primera dimensión no se ve ya en el panel (invariante de
+    # propuestas: ninguna repite columna visible sin ser «cambia»);
+    # la segunda sí puede ser la del desglose: cruzarla es la gracia.
+    fuera_panel = [d for d in dims_calor if d not in columnas_en_panel]
+    if medida and fuera_panel and len(dims_calor) >= 2 and "arranque-mapa-calor" not in en_panel:
+        c1 = fuera_panel[0]
+        c2 = next(d for d in dims_calor if d != c1)
+        propuestas.append({
+            "clave": f"mapa-calor-{_normalizar(c1)}-{_normalizar(c2)}",
+            "titulo": f"Mapa de calor: {_nombre_llano(c1)} por {_nombre_llano(c2)}",
+            "motivo": "Dónde se concentra: el color es la cifra.",
+            "pieza": _pieza(
+                "arranque-mapa-calor", "grafico",
+                f"Mapa de calor: {_nombre_llano(c1)} por {_nombre_llano(c2)}",
+                {"x": 0, "y": 8, "ancho": 6, "alto": 5},
+                {"rol": "mapa_calor", "salida_id": perfil["salida_id"],
+                 "medida": medida, "agregacion": agregacion,
+                 "columna": c1, "columna2": c2},
+                _procedencia(salida, perfil,
+                             f"{'media' if agregacion in ('media', 'porcentaje') else 'suma'} de «{medida}» agrupada por «{c1}» y «{c2}»"),
+            ),
+        })
     # Alta cardinalidad (>20) que no se ve: top 10 con «otros».
     for dimension in perfil["dimensiones"]:
         if (
@@ -4226,7 +4353,8 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
     numericas = [
         p["nombre"]
         for p in perfil["columnas"]
-        if p.get("es_medida") and p["sana"] and p["nombre"] != medida and p["cardinalidad"] >= 5
+        if p.get("es_medida") and p["sana"] and p["nombre"] != medida
+        and p["cardinalidad"] >= 5 and not p.get("coordenada")
     ]
     if medida and _agregacion_de(perfil, medida) == "suma" and numericas:
         otra = numericas[0]
@@ -4300,7 +4428,7 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
             continue
         if columna_perfil.get("agregacion") in ("media", "porcentaje") and (
             columna_perfil["rol"] == "numerica"
-        ):
+        ) and not columna_perfil.get("coordenada_par"):
             propuestas.append(
                 {
                     "clave": f"media-{_normalizar(nombre_col)}",

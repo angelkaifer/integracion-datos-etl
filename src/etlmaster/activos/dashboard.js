@@ -613,6 +613,38 @@ const PanelDashboard = (() => {
     /* G6A (F2-22): conclusión en llano desde los mismos puntos
        exactos que pinta el gráfico y que lleva su tabla; nunca
        una cifra nueva ni un total donde la agregación no suma. */
+    if (datos.tipo_grafico === "mapa_calor") {
+      /* La cifra del calor vive en extras.valor; y es la segunda
+         categoría. Sin esto la conclusión decía «sin valores»
+         con el mapa lleno (parcial QA grupo 6). */
+      const celdas = (datos.puntos || []).filter((punto) =>
+        punto.extras && punto.extras.valor !== null &&
+        punto.extras.valor !== undefined &&
+        Number.isFinite(Number(punto.extras.valor)));
+      if (!celdas.length) return "Sin valores que resumir en el periodo que miras.";
+      const mayorC = celdas.reduce((a, b) =>
+        Number(b.extras.valor) > Number(a.extras.valor) ? b : a);
+      const menorC = celdas.reduce((a, b) =>
+        Number(b.extras.valor) < Number(a.extras.valor) ? b : a);
+      return mayorC.x + " · " + mayorC.y + " es la celda mayor con " +
+        cifra(mayorC.extras.valor) + " y " + menorC.x + " · " + menorC.y +
+        " la menor con " + cifra(menorC.extras.valor) + ", en " +
+        celdas.length + (celdas.length === 1 ? " celda." : " celdas.");
+    }
+    if (datos.tipo_grafico === "mapa_puntos") {
+      const pts = (datos.puntos || []).filter((punto) =>
+        Number.isFinite(Number(punto.x)) && Number.isFinite(Number(punto.y)));
+      if (!pts.length) return "Sin puntos que resumir en el periodo que miras.";
+      const num = (v) => Number(v).toLocaleString("es-ES",
+        { minimumFractionDigits: 4, maximumFractionDigits: 4 });
+      return pts.length + (pts.length === 1 ? " punto" : " puntos") +
+        " en su sitio: latitud entre " +
+        num(Math.min(...pts.map((q) => Number(q.y)))) + " y " +
+        num(Math.max(...pts.map((q) => Number(q.y)))) +
+        ", longitud entre " +
+        num(Math.min(...pts.map((q) => Number(q.x)))) + " y " +
+        num(Math.max(...pts.map((q) => Number(q.x)))) + ".";
+    }
     const puntos = (datos.puntos || []).filter((punto) =>
       punto.y !== null && punto.y !== undefined &&
       Number.isFinite(Number(punto.y)));
@@ -670,7 +702,9 @@ const PanelDashboard = (() => {
       escapar(pieza.titulo) + '»">Ver cifras exactas en tabla</button></p>';
   }
   function etiquetaGrafico(pieza, datos, cifra) {
-    return "Gráfico «" + pieza.titulo + "». " +
+    const clase = datos.tipo_grafico === "mapa_puntos" ? "Mapa de puntos"
+      : datos.tipo_grafico === "mapa_calor" ? "Mapa de calor" : "Gráfico";
+    return clase + " «" + pieza.titulo + "». " +
       conclusionGrafico(pieza, datos, cifra) +
       (datos.resumen ? " " + datos.resumen : "") +
       " Las cifras exactas están en la tabla de «Ver cifras exactas en tabla» y de «De dónde sale».";
@@ -931,9 +965,26 @@ const PanelDashboard = (() => {
       if (total.textContent !== texto) total.textContent = texto;
     });
   }
+  function avisosRPropiaHtml(datos) {
+    /* Sin contraste / en espera de R dentro de la pieza propia:
+       ámbar visible con enlace oficial y «Comprobar R», nunca
+       solo en datos.avisos sin pintar (parcial QA grupo 6). */
+    return (datos.avisos || [])
+      .filter((aviso) => typeof esAvisoFaltaR === "function" && esAvisoFaltaR(aviso))
+      .map((aviso) => avisoConAccionesRHtml(aviso)).join("");
+  }
   function contenidoPropia(pieza) {
     const datos = pieza.datos || {};
     if (datos.aviso) {
+      const esperaR = datos.motivo === "espera_r" ||
+        (typeof esAvisoFaltaR === "function" && esAvisoFaltaR(datos.texto));
+      if (esperaR) {
+        const texto = /^en espera: falta R/i.test(datos.texto || "")
+          ? datos.texto : "En espera: falta R. " + (datos.texto || "");
+        return '<div class="aviso-caja pieza-aviso pieza-espera-r" role="status">' +
+          "⏳ " + escapar(texto) +
+          '<span class="fila-botones">' + accionesRHtml() + "</span></div>";
+      }
       return '<p class="pieza-aviso" role="alert">⚠ ' + escapar(datos.texto || "") + "</p>";
     }
     if (pieza.tipo === "texto") {
@@ -1063,7 +1114,7 @@ const PanelDashboard = (() => {
          etiquetas se solapaban y no se leía qué barra era qué. */
       const nombreLargo = puntos.some((punto) => String(punto.x).length > 24);
       if (datos.tipo_grafico === "mapa" && datos.extras && datos.extras.geo) {
-        return geoHtml(pieza, pistaPulsar, cifra);
+        return avisosRPropiaHtml(datos) + geoHtml(pieza, pistaPulsar, cifra);
       }
       if (datos.tipo_grafico === "barras" &&
           (puntos.length >= 5 || nombreLargo)) {
@@ -1130,7 +1181,8 @@ const PanelDashboard = (() => {
           leyenda + "</div></div>" +
           resumenGraficoHtml(pieza, datos, cifra, nota);
       }
-      return '<div class="pieza-grafico" data-grafico-pieza="' + escapar(pieza.id) +
+      return avisosRPropiaHtml(datos) +
+        '<div class="pieza-grafico" data-grafico-pieza="' + escapar(pieza.id) +
         '" role="img" aria-label="' +
         escapar(etiquetaGrafico(pieza, datos, cifra)) + '"></div>' +
         resumenGraficoHtml(pieza, datos, cifra, nota);
@@ -1285,13 +1337,51 @@ const PanelDashboard = (() => {
     elemento.style.left = izquierda + "px";
   }
   let focoAntesProcedencia = null;
+  function devolverFocoSinCaerEnBody(previo) {
+    /* Nunca BODY (parcial QA grupo 6): si el botón que abrió ya
+       no existe (repintado), el foco va a un control vivo del
+       dashboard, no al cuerpo sin explicación. */
+    if (previo && previo.isConnected &&
+        typeof previo.focus === "function") {
+      previo.focus({ preventScroll: true });
+      if (document.activeElement === previo) return;
+    }
+    const destino = $("dashboard-editar") ||
+      document.querySelector("#etapa-informes button:not([disabled]), " +
+        "#etapa-informes a[href], #etapa-informes input, " +
+        "#etapa-informes select");
+    if (destino) destino.focus({ preventScroll: true });
+  }
   function cerrarProcedencia() {
     const zona = $("dashboard-procedencia-flotante");
     if (zona) zona.hidden = true;
-    if (focoAntesProcedencia && focoAntesProcedencia.isConnected) {
-      focoAntesProcedencia.focus({ preventScroll: true });
-    }
+    devolverFocoSinCaerEnBody(focoAntesProcedencia);
     focoAntesProcedencia = null;
+  }
+  function atraparTabProcedencia(evento) {
+    /* Diálogo flotante no modal: Tab circula dentro (Cerrar ⇄
+       tabla exacta y cualquier enlace/botón) y nunca sale por el
+       final del documento cayendo en BODY antes de «Saltar al
+       contenido» (parcial QA grupo 6). Esc cierra y devuelve. */
+    if (evento.key !== "Tab") return;
+    const zona = $("dashboard-procedencia-flotante");
+    if (!zona || zona.hidden) return;
+    const enfocables = [...zona.querySelectorAll(
+      'button:not([disabled]), a[href], input:not([disabled]), ' +
+      'select:not([disabled]), textarea:not([disabled]), ' +
+      '[tabindex]:not([tabindex="-1"])')]
+      .filter((el) => el.offsetParent !== null || el === document.activeElement);
+    if (!enfocables.length) { evento.preventDefault(); return; }
+    const primero = enfocables[0];
+    const ultimo = enfocables[enfocables.length - 1];
+    if (evento.shiftKey && document.activeElement === primero) {
+      evento.preventDefault(); ultimo.focus({ preventScroll: true });
+    } else if (!evento.shiftKey && document.activeElement === ultimo) {
+      evento.preventDefault(); primero.focus({ preventScroll: true });
+    } else if (!zona.contains(document.activeElement)) {
+      evento.preventDefault();
+      (evento.shiftKey ? ultimo : primero).focus({ preventScroll: true });
+    }
   }
   function abrirProcedencia(piezaId, boton) {
     const pieza = piezaPorId(piezaId);
@@ -1561,16 +1651,48 @@ const PanelDashboard = (() => {
                 ? (100 * param.value / totalAnillo).toLocaleString("es-ES",
                     { maximumFractionDigits: 0 }) + " %" : "" },
             data: puntos.map((p) => ({ name: String(p.x), value: p.y })) }] };
-      } else if (datos.tipo_grafico === "dispersion") {
-        opcion = { xAxis: {}, yAxis: {}, tooltip: {},
+      } else if (datos.tipo_grafico === "dispersion" ||
+                 datos.tipo_grafico === "mapa_puntos") {
+        const esMapaPuntos = datos.tipo_grafico === "mapa_puntos";
+        opcion = {
+          xAxis: esMapaPuntos ? { name: "Longitud", scale: true } : {},
+          yAxis: esMapaPuntos ? { name: "Latitud", scale: true, splitNumber: 2,
+              axisLabel: { hideOverlap: true } } : {},
+          tooltip: esMapaPuntos ? { formatter: (param) =>
+            "Latitud " + Number(param.value[1]).toLocaleString("es-ES",
+              { minimumFractionDigits: 4, maximumFractionDigits: 4 }) +
+            ", longitud " + Number(param.value[0]).toLocaleString("es-ES",
+              { minimumFractionDigits: 4, maximumFractionDigits: 4 }) } : {},
           series: [{ type: "scatter", data: puntos.map((p) => [p.x, p.y]) }] };
       } else if (datos.tipo_grafico === "mapa_calor") {
         const ys = [...new Set(puntos.map((p) => String(p.y)))];
-        opcion = { xAxis: { type: "category", data: categorias },
-          yAxis: { type: "category", data: ys }, visualMap: { calculable: true },
-          series: [{ type: "heatmap", data: puntos.map((p) =>
-            [categorias.indexOf(String(p.x)), ys.indexOf(String(p.y)),
-             (p.extras && p.extras.valor) || 0]) }] };
+        const valoresCalor = puntos.map((p) =>
+          Number(p.extras && p.extras.valor) || 0);
+        /* Escala con min/max reales y sitio reservado: sin ellos
+           todo salía rojo y la escala tapaba las etiquetas. */
+        opcion = {
+          grid: { top: 8, bottom: 46, left: 8, right: 8, containLabel: true },
+          xAxis: { type: "category", data: categorias,
+            axisLabel: { fontSize: 11, interval: 0, hideOverlap: true },
+            splitArea: { show: true } },
+          yAxis: { type: "category", data: ys,
+            axisLabel: { fontSize: 11, interval: 0 }, splitArea: { show: true } },
+          visualMap: { min: Math.min(...valoresCalor),
+            max: Math.max(...valoresCalor), calculable: false,
+            orient: "horizontal", left: "center", bottom: 0,
+            itemWidth: 60, itemHeight: 8, text: ["Más", "Menos"],
+            inRange: { color: ["#fef3c7", "#f59e0b", "#92400e"] } },
+          tooltip: { formatter: (param) => categorias[param.value[0]] +
+            " · " + ys[param.value[1]] + ": " +
+            Number(param.value[2]).toLocaleString("es-ES") },
+          series: [{ type: "heatmap",
+            label: { show: categorias.length * ys.length <= 36, fontSize: 10,
+              formatter: (param) =>
+                Number(param.value[2]).toLocaleString("es-ES") },
+            itemStyle: { borderColor: "#fff", borderWidth: 1 },
+            data: puntos.map((p) =>
+              [categorias.indexOf(String(p.x)), ys.indexOf(String(p.y)),
+               (p.extras && p.extras.valor) || 0]) }] };
       } else {
         // Pieza baja (una pantalla a 768): pocas marcas en los ejes
         // y letra pequeña, o las etiquetas se apilan solapadas. La
@@ -3707,9 +3829,7 @@ const PanelDashboard = (() => {
   function cerrarInspector() {
     const dialogo = $("dialogo-modificar-pieza");
     if (dialogo && dialogo.open) dialogo.close();
-    if (focoAntesInspector && focoAntesInspector.isConnected) {
-      focoAntesInspector.focus({ preventScroll: true });
-    }
+    devolverFocoSinCaerEnBody(focoAntesInspector);
     focoAntesInspector = null;
   }
   function camposTituloInspector(pieza) {
@@ -5288,6 +5408,8 @@ const PanelDashboard = (() => {
     $("modificar-borrar-todo").addEventListener("click", borrarTodoPanel);
     $("procedencia-flotante-cerrar").addEventListener("click",
       cerrarProcedencia);
+    $("dashboard-procedencia-flotante").addEventListener("keydown",
+      atraparTabProcedencia);
     $("dashboard-deshacer").addEventListener("click", deshacer);
     $("dashboard-nombre-panel").addEventListener("change", (evento) => {
       const nombre = evento.target.value.trim();
