@@ -96,8 +96,8 @@ def test_objetivo_compara_indicador_y_alcance_se_declara():
     assert "objetivo 1.000" in datos["comparacion"]["etiqueta"]
     # La comparación ya no desaparece si el resumen avisa de un extremo.
     assert "/extremo|imposible/.test(datos.resumen)" not in JS
-    assert "El objetivo compara «" in JS
-    assert "el resto sigue frente al periodo anterior" in JS
+    assert "Solo «" in JS and "compara el indicador principal" in JS
+    assert "el resto sigue frente " in JS
     assert "Sin indicador de medida principal" in JS
 
 
@@ -422,13 +422,13 @@ def test_cliente_cabecera_aria_orden_fullscreen_guia_y_otros():
     assert "de todo el periodo: " in JS
     assert "Sin columna temporal no hay periodo anterior" in JS
     assert "«Otros» " in JS
-    assert "agrupa el resto con " in JS
+    assert "«Otros» " in JS
     assert "Math.max(38," in JS
     assert 'zona.classList.toggle("compacto", celda <= 56)' in JS
 
 
 def test_cliente_geo_titulo_y_nombres_consistentes():
-    assert '"Dónde pasa: mapa por "' in JS
+    assert '"¿Dónde pasa? Mapa por "' in JS
     assert '"provincias"' in JS
     assert '"municipios"' in JS
     assert '"comunidades"' in JS

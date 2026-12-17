@@ -45,8 +45,8 @@ def _pieza(arranque, id_):
 
 
 def test_version_01157():
-    assert __version__ == "0.11.97"
-    assert 'version = "0.11.97"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert __version__ == "0.11.98"
+    assert 'version = "0.11.98"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 @pytest.fixture()
@@ -265,7 +265,7 @@ def test_d8_salida_minima_propuesta_util():
     ]
     salida = _salida([("fecha", "fecha"), ("importe", "numero")], filas)
     arranque = componer_arranque(salida)
-    assert [p["titulo"] for p in arranque["propuestas"]] == ["Mayor importe"]
+    assert [p["titulo"] for p in arranque["propuestas"]] == ["¿Mayor importe?"]
     datos = calcular_pieza_arranque(
         arranque["propuestas"][0]["pieza"], salida, arranque["perfil"], "ultimo"
     )

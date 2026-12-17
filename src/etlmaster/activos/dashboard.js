@@ -43,6 +43,8 @@ const PanelDashboard = (() => {
     detalleSeq: new Map(), // secuencia anti-respuestas viejas del detalle
     compararModoPendiente: null, // modo elegido sin aplicar (no se guarda)
     objetivoSinAplicar: undefined,
+    avisoFiltrosVisto: null, // clave ya anunciada (persistencia T4)
+    avisoFiltrosSuprimir: false,
   };
   const MODOS = {
     panel: "Panel guiado",
@@ -130,7 +132,7 @@ const PanelDashboard = (() => {
     document.querySelectorAll(
       "#dialogo-historial-panel, #dialogo-catalogo-dashboard, " +
       "#dialogo-plantillas-panel, #dialogo-modificar-pieza, " +
-      "#dialogo-detalle-cifra")
+      "#dialogo-detalle-cifra, #dialogo-salir-sin-guardar")
       .forEach((dialogo) => { if (dialogo.open) dialogo.close(); });
     const procedencia = $("dashboard-procedencia-flotante");
     if (procedencia) procedencia.hidden = true;
@@ -680,8 +682,7 @@ const PanelDashboard = (() => {
       const total = puntos.reduce((suma, punto) => suma + Number(punto.y), 0);
       const pct = total ? " (" + (100 * Number(mayor.y) / total)
         .toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " % del total)" : "";
-      return nombre(mayor) + " lidera con " + cifra(mayor.y) + pct +
-        " de " + cifra(total) + " en " + puntos.length + " partes.";
+      return nombre(mayor) + " lidera: " + cifra(mayor.y) + pct + ".";
     }
     /* «Otros» es el resto agrupado, no una categoría: mayor y
        menor salen de las nombradas y «Otros» se dice aparte
@@ -693,15 +694,18 @@ const PanelDashboard = (() => {
         Number(b.y) > Number(a.y) ? b : a);
       const menorN = nombradas.reduce((a, b) =>
         Number(b.y) < Number(a.y) ? b : a);
-      return nombre(mayorN) + " es el mayor con " + cifra(mayorN.y) +
-        " y " + nombre(menorN) + " el menor con " + cifra(menorN.y) +
-        ", entre las " + nombradas.length + " nombradas; «Otros» " +
-        "agrupa el resto con " + cifra(otros.y) + ".";
+      return nombre(mayorN) + " mayor (" + cifra(mayorN.y) + "), " +
+        nombre(menorN) + " menor (" + cifra(menorN.y) +
+        ") entre " + nombradas.length + "; «Otros» " + cifra(otros.y) + ".";
+    }
+    if (datos.tipo_grafico === "mapa") {
+      return nombre(mayor) + " mayor (" + cifra(mayor.y) + "), " +
+        nombre(menor) + " menor (" + cifra(menor.y) + ").";
     }
     const categorias = new Set(puntos.map((punto) => String(punto.x))).size;
-    return nombre(mayor) + " es el mayor con " + cifra(mayor.y) +
-      " y " + nombre(menor) + " el menor con " + cifra(menor.y) +
-      (categorias > 1 ? ", en " + categorias + " categorías." : ".");
+    return nombre(mayor) + " mayor (" + cifra(mayor.y) + "), " +
+      nombre(menor) + " menor (" + cifra(menor.y) + ")" +
+      (categorias > 1 ? " en " + categorias + " categorías." : ".");
   }
   function resumenGraficoHtml(pieza, datos, cifra, pista) {
     /* datos puede traer puntos del nivel que se está mirando
@@ -710,10 +714,13 @@ const PanelDashboard = (() => {
        productor entera, sin truncar, y cifras exactas a un clic
        en la tabla de «De dónde sale». */
     const partes = [conclusionGrafico(pieza, datos, cifra)];
-    if (datos.resumen) partes.push(datos.resumen);
-    if (pista) partes.push(pista.trim());
+    const corto = datos.extras && datos.extras.resumen_corto;
+    const visible = typeof corto === "string" ? corto : datos.resumen;
+    if (visible) partes.push(visible);
     return '<p class="resumen-grafico" id="resumen-grafico-' +
-      escapar(pieza.id) + '"><strong>Resumen del gráfico:</strong> ' +
+      escapar(pieza.id) + '"' +
+      (datos.resumen ? ' title="' + escapar(datos.resumen) + '"' : "") +
+      '><strong>Resumen del gráfico:</strong> ' +
       escapar(partes.join(" ")) +
       ' <button type="button" class="boton-cifras-exactas" ' +
       'data-cifras-exactas="' + escapar(pieza.id) +
@@ -748,7 +755,7 @@ const PanelDashboard = (() => {
       '<div class="desglose-fila mapa-fila"><span class="desglose-nombre" title="' +
       escapar(fila.nombre) + '">' +
       escapar(nombreCortoGeo(fila.nombre)) + '</span><span class="desglose-valor">' +
-      escapar(cifra(fila.valor)) + '</span><span class="fila-botones">' +
+      escapar(cifra(fila.valor)) + '</span>' +
       (puedeProfundizar
         ? '<button type="button" class="boton secundario" data-geo-ver="' +
           indice + '" data-geo-pieza="' + escapar(pieza.id) +
@@ -757,7 +764,7 @@ const PanelDashboard = (() => {
       '<button type="button" class="boton secundario" data-geo-filtrar="' +
       indice + '" data-geo-pieza="' + escapar(pieza.id) +
       '" aria-label="Filtrar por ' + escapar(fila.nombre) +
-      '">Filtrar</button></span></div>'
+      '">Filtrar</button></div>'
     ).join("");
     const noRec = (estadoGeo.nivel === "comunidad"
       ? (geo.no_reconocidos || []) : []).map((n) =>
@@ -935,7 +942,7 @@ const PanelDashboard = (() => {
       sumas = {};
       for (const columna of datos.columnas || []) {
         const s = semantica[columna.nombre] || {};
-        if (s.agregacion !== "suma") continue;
+        if (s.agregacion !== "suma" || s.es_medida === false) continue;
         const valores = estado.filasCoincidentes
           .map((f) => Number(f[columna.nombre]))
           .filter((v) => Number.isFinite(v));
@@ -1062,8 +1069,8 @@ const PanelDashboard = (() => {
           escapar((comp.variacion_formateada || "") + " " +
             (comp.etiqueta || "frente al periodo anterior")) + '">' +
           (neutra ? "● " : sube ? "▲ " : "▼ ") +
-          escapar(comp.variacion_formateada || "") +
-          (comp.variacion_porcentual !== null && comp.variacion_porcentual !== undefined
+          (neutra ? "" : escapar(comp.variacion_formateada || "")) +
+          (!neutra && comp.variacion_porcentual !== null && comp.variacion_porcentual !== undefined
             ? " (" + escapar(comp.variacion_porcentual.toLocaleString("es-ES",
                 { minimumFractionDigits: 1, maximumFractionDigits: 1,
                   useGrouping: "always" })) + " %)"
@@ -1095,7 +1102,9 @@ const PanelDashboard = (() => {
         comparacion +
         (datos.resumen
           ? '<span class="indicador-resumen" title="' +
-            escapar(datos.resumen) + '">' + escapar(datos.resumen) + "</span>"
+            escapar(datos.resumen) + '">' +
+            escapar((datos.extras && datos.extras.resumen_corto) ||
+              datos.resumen) + "</span>"
           : "") +
         (pieza.opciones && pieza.opciones.arranque &&
             pieza.opciones.arranque.rol
@@ -1109,7 +1118,10 @@ const PanelDashboard = (() => {
       const palabra = datos.nivel === "rojo" ? "Rojo" : datos.nivel === "ambar" ? "Ámbar" : "Verde";
       return '<div class="pieza-alerta nivel-' + escapar(datos.nivel || "ambar") +
         '"><strong>' + icono + " " + palabra + " · " + escapar(datos.mensaje || "") +
-        "</strong>" + (datos.detalle ? "<p>" + escapar(datos.detalle) + "</p>" : "") + "</div>";
+        "</strong>" + (datos.detalle
+          ? '<p title="' + escapar(datos.detalle) + '">' +
+            escapar((datos.extras && datos.extras.detalle_corto) ||
+              datos.detalle) + "</p>" : "") + "</div>";
     }
     if (pieza.tipo === "grafico") {
       const pistaPulsar = pieza.opciones && pieza.opciones.arranque &&
@@ -1158,12 +1170,14 @@ const PanelDashboard = (() => {
               '">' + interior + "</button>"
             : '<div class="desglose-fila">' + interior + "</div>";
         }).join("");
-        return '<div class="desglose-lista" tabindex="0" role="region" ' +
+        return '<div class="desglose-lista' +
+          (puntos.length > 6 ? " dos-columnas" : "") +
+          '" tabindex="0" role="region" ' +
           'aria-label="Reparto «' + escapar(pieza.titulo) + "»: " +
           puntos.length + ' categorías, desplaza para verlas todas">' +
           filas + "</div>" +
           resumenGraficoHtml(pieza, datos, cifra, nota) +
-          (puntos.length > 6
+          (puntos.length > 11
             ? '<p class="suave desglose-ayuda">Desplaza la lista para ver ' +
               "las " + puntos.length + " categorías.</p>" : "");
       }
@@ -1485,7 +1499,7 @@ const PanelDashboard = (() => {
     if (pieza.datos && pieza.datos.extras && pieza.datos.extras.geo &&
         !recetaTitulo.titulo_manual) {
       const nivelGeo = (PD.geoEstado.get(pieza.id) || {}).nivel || "comunidad";
-      tituloVisible = "Dónde pasa: mapa por " +
+      tituloVisible = "¿Dónde pasa? Mapa por " +
         (nivelGeo === "provincia" ? "provincias"
           : nivelGeo === "municipio" ? "municipios" : "comunidades");
     }
@@ -1602,7 +1616,12 @@ const PanelDashboard = (() => {
               min: Math.min(0, ...valores),
               max: Math.max(1, ...valores), calculable: true,
               orient: "horizontal", itemWidth: 10, itemHeight: 60,
-              text: ["Más", "Menos"], left: 0, bottom: 0 },
+              text: ["Más", "Menos"], left: 0, bottom: 0,
+              inRange: { color: [
+                getComputedStyle(document.documentElement)
+                  .getPropertyValue("--pista").trim() || "#e2e8f0",
+                getComputedStyle(document.documentElement)
+                  .getPropertyValue("--serie-0").trim() || "#155e75"] } },
             series: [{ type: "map", map: nombreMapa, roam: true,
               nameProperty: "codigo",
               boundingCoords: encuadre,
@@ -1849,6 +1868,12 @@ const PanelDashboard = (() => {
       }
       // Sin animación: la cifra se lee al instante y ninguna
       // captura pilla las barras a medio crecer.
+      /* Paleta del tema (--serie-*): la de fábrica de ECharts
+         bajaba a 1,56:1 sobre blanco en el anillo (F2-22). La
+         leyenda HTML usa las mismas variables. */
+      const estiloTema = getComputedStyle(document.documentElement);
+      opcion.color = [0, 1, 2, 3, 4, 5].map((i) =>
+        estiloTema.getPropertyValue("--serie-" + i).trim()).filter(Boolean);
       opcion.animation = false;
       opcion.textStyle = {
         fontSize: Math.round(12 * (definicion().zoom || 1)) };
@@ -1965,6 +1990,24 @@ const PanelDashboard = (() => {
     }
     return capitulos;
   }
+  function ajustarCeldaLienzo(zona) {
+    if (!PD.rejilla || PD.editando || !PD.filasRejilla || !zona) return;
+    const disponible = window.innerHeight -
+      zona.getBoundingClientRect().top - 4;
+    const techo = Math.round(76 * (definicion().zoom || 1));
+    const nueva = Math.max(38,
+      Math.min(techo, Math.floor(disponible / PD.filasRejilla)));
+    if (Math.abs(nueva - (PD.celdaActual || 0)) >= 3) {
+      PD.celdaActual = nueva;
+      zona.classList.toggle("compacto", nueva <= 56);
+      try { PD.rejilla.cellHeight(nueva); } catch (e) { /* sin rejilla */ }
+      for (const grafico of PD.graficos) {
+        try { grafico.resize(); } catch (e) { /* ya fuera */ }
+      }
+      ajustarTotalesVisibles();
+      declararUnaPantalla(zona);
+    }
+  }
   function pintarLienzo() {
     const zona = $("dashboard-lienzo");
     if (!zona) return;
@@ -2067,7 +2110,7 @@ const PanelDashboard = (() => {
               Math.max(max, pieza.posicion.y + pieza.posicion.alto), 0);
             if (!filas) return base;
             const disponible = window.innerHeight -
-              zona.getBoundingClientRect().top - 12;
+              zona.getBoundingClientRect().top - 4;
             const techo = modo === "mando" ? 52
               : Math.round(76 * (definicion().zoom || 1));
             /* Sin suelo de 52: a 1366×768 impedía caber en una
@@ -2076,6 +2119,8 @@ const PanelDashboard = (() => {
             const celda = Math.max(38,
               Math.min(techo, Math.floor(disponible / filas)));
             zona.classList.toggle("compacto", celda <= 56);
+            PD.celdaActual = celda;
+            PD.filasRejilla = filas;
             return celda;
           })(),
           margin: 8,
@@ -2172,6 +2217,13 @@ const PanelDashboard = (() => {
           () => sincronizarPosiciones(null, true));
       }
     }
+    /* La celda nace con el contexto aún sin asentar (banda R,
+       aviso de filtros, guía): al siguiente frame se recalcula
+       con el alto real y el lienzo usa la pantalla entera en
+       vez de dejar 80 px libres y recortar tarjetas (Extra). */
+    if (PD.rejilla && !PD.editando && PD.filasRejilla) {
+      requestAnimationFrame(() => ajustarCeldaLienzo(zona));
+    }
     enlazarPiezas(zona);
     const guiaZona = $("dashboard-guia");
     if (guiaZona && !guiaZona.hidden) {
@@ -2190,6 +2242,18 @@ const PanelDashboard = (() => {
     pintarInspector();
     actualizarDeshacer();
     declararUnaPantalla(zona);
+    /* Orden/buscador del detalle sobreviven al repintado entero
+       (re-QA F2-7): aplicar filtros o volver pintaba las filas
+       en orden original bajo un total que anunciaba el orden
+       elegido. Se refresca contra el productor, como al
+       repintar solo la pieza. */
+    for (const pieza of piezas()) {
+      const estadoDetalle = PD.detalleEstado.get(pieza.id);
+      if (pieza.tipo === "tabla" && estadoDetalle &&
+          (estadoDetalle.buscado || estadoDetalle.orden)) {
+        refrescarDetalle(pieza);
+      }
+    }
     restaurarFoco(zona, focoCapturado);
   }
   /* ---------- Interacción (F3, Bloque 5) ---------- */
@@ -2314,6 +2378,7 @@ const PanelDashboard = (() => {
        edición se guarda tras la acción de la persona; editando,
        queda como cambio de la sesión hasta «Guardar». */
     fotoParaDeshacer();
+    PD.avisoFiltrosSuprimir = true;
     mutacion(definicion());
     if (PD.editando) marcarSucioSesion();
     else programarGuardado("Recordar periodo, filtros y objetivo");
@@ -2410,11 +2475,9 @@ const PanelDashboard = (() => {
         "»: elige otra para comparar.";
     }
     if (propias.length) {
-      return titulo + " = " + propias.join(", ") + " frente a " +
-        titulo + " = " + valorComp + ", mismo periodo.";
+      return propias.join(", ") + " frente a " + valorComp + ".";
     }
-    return "Resto de " + titulo + " (todo lo que no es " + valorComp +
-      ") frente a " + titulo + " = " + valorComp + ", mismo periodo.";
+    return "Resto frente a " + valorComp + ".";
   }
   function textoComparacionObjetivo() {
     /* Alcance declarado (QA entera F2-3): el objetivo compara
@@ -2425,8 +2488,7 @@ const PanelDashboard = (() => {
       pieza.opciones.arranque &&
       pieza.opciones.arranque.rol === "indicador_medida");
     return principal
-      ? "El objetivo compara «" + principal.titulo +
-        "»; el resto sigue frente al periodo anterior."
+      ? "Solo «" + principal.titulo + "»."
       : "Sin indicador de medida principal al que aplicar el objetivo.";
   }
   function htmlCruceYComparar(filtros) {
@@ -2495,7 +2557,9 @@ const PanelDashboard = (() => {
               ((filtroCategoria.datos.opciones || [])[0] || {}).valor)) +
           "</span>"
         : comparacion.modo === "objetivo"
-          ? ' <span class="suave comparar-ayuda">' +
+          ? ' <span class="suave comparar-ayuda" title="El objetivo ' +
+            'compara el indicador principal; el resto sigue frente ' +
+            'al periodo anterior.">' +
             escapar(textoComparacionObjetivo()) + "</span>"
           : "") + "</span>";
     return html;
@@ -2527,6 +2591,46 @@ const PanelDashboard = (() => {
       minimumFractionDigits: 0, maximumFractionDigits: 2,
       useGrouping: "always" });
   }
+  function filtrosPuestos() {
+    /* Lo que sigue puesto al volver (T4): categoría, rango, cruce,
+       comparación y periodo concreto. «Último»/«Todo» son el
+       arranque, no un filtro heredado. */
+    const puestos = [];
+    for (const filtro of definicion().filtros || []) {
+      const datos = filtro.datos || {};
+      if (datos.tipo_filtro === "categoria" &&
+          Array.isArray(datos.seleccion) && datos.seleccion.length) {
+        puestos.push(filtro.titulo.toLowerCase() + " = " +
+          datos.seleccion.join(", "));
+      } else if (datos.tipo_filtro === "rango" && datos.seleccion &&
+          (datos.seleccion.desde !== null && datos.seleccion.desde !== undefined ||
+           datos.seleccion.hasta !== null && datos.seleccion.hasta !== undefined)) {
+        puestos.push(filtro.titulo.toLowerCase() + " " +
+          (datos.seleccion.desde !== null && datos.seleccion.desde !== undefined
+            ? "desde " + formatoNumeroEspanol(datos.seleccion.desde) : "") +
+          (datos.seleccion.hasta !== null && datos.seleccion.hasta !== undefined
+            ? " hasta " + formatoNumeroEspanol(datos.seleccion.hasta) : ""));
+      } else if (datos.tipo_filtro === "periodo" && datos.seleccion &&
+          !["ultimo", "todo"].includes(String(datos.seleccion))) {
+        const opcion = (datos.opciones || []).find((o) =>
+          String(o.valor) === String(datos.seleccion));
+        puestos.push("periodo " + (opcion ? opcion.etiqueta : datos.seleccion));
+      }
+    }
+    const interaccion = interaccionActual();
+    if (interaccion.cruce) {
+      puestos.push(String(interaccion.cruce.columna).replaceAll("_", " ") +
+        " = " + (interaccion.cruce.etiqueta || interaccion.cruce.valor));
+    }
+    const comparacion = interaccion.comparacion || {};
+    if (comparacion.modo === "objetivo" &&
+        comparacion.objetivo !== null && comparacion.objetivo !== undefined) {
+      puestos.push("objetivo " + formatoNumeroEspanol(comparacion.objetivo));
+    } else if (comparacion.modo === "categoria" && comparacion.valor) {
+      puestos.push("comparar con " + comparacion.valor);
+    }
+    return puestos;
+  }
   function pintarFiltros() {
     const barra = $("dashboard-filtros");
     if (!barra) return;
@@ -2544,7 +2648,30 @@ const PanelDashboard = (() => {
     const quitar = (filtro) => PD.editando
       ? '<button type="button" class="boton secundario" data-quitar-filtro="' +
         escapar(filtro.id) + '">Quitar filtro</button>' : "";
-    barra.innerHTML = "<strong>Filtros</strong>" + filtros.map((filtro) => {
+    const puestos = filtrosPuestos();
+    const clavePuestos = (PD.panel ? PD.panel.id : "") + "|" + puestos.join("|");
+    if (PD.avisoFiltrosSuprimir) {
+      PD.avisoFiltrosVisto = clavePuestos;
+      PD.avisoFiltrosSuprimir = false;
+    }
+    const mostrarAvisoPuestos = puestos.length &&
+      PD.avisoFiltrosVisto !== clavePuestos;
+    if (mostrarAvisoPuestos && PD.avisoFiltrosAnunciado !== clavePuestos) {
+      PD.avisoFiltrosAnunciado = clavePuestos;
+      anunciar("Sigues con los filtros de la vez anterior: " +
+        puestos.join("; ") + ". Puedes quitarlos en la barra de filtros.");
+    }
+    const avisoPuestosHtml = mostrarAvisoPuestos
+      ? '<span class="aviso-filtros-persistidos" role="status">' +
+        "De la vez anterior: " +
+        escapar(puestos.join("; ")) +
+        ' <button type="button" class="boton secundario" ' +
+        'data-quitar-filtros>Quitar filtros</button>' +
+        ' <button type="button" class="boton secundario" ' +
+        'data-entendido-filtros>Entendido</button></span>'
+      : "";
+    barra.innerHTML = "<strong>Filtros</strong>" + avisoPuestosHtml +
+      filtros.map((filtro) => {
       const datos = filtro.datos || {};
       // Filtro roto (p. ej. afectada inexistente): su aviso se ve
       // en la barra, nunca un «Sin filtrar» en silencio.
@@ -3054,7 +3181,51 @@ const PanelDashboard = (() => {
         destino.scrollIntoView({ block: "nearest", inline: "nearest" });
       }
     }
+    const botonQuitarFiltros = barra.querySelector("[data-quitar-filtros]");
+    if (botonQuitarFiltros) botonQuitarFiltros.addEventListener("click", () => {
+      aplicarInteraccion((def) => {
+        for (const filtro of def.filtros || []) {
+          const datos = filtro.datos || {};
+          if (datos.tipo_filtro === "periodo") {
+            datos.seleccion = (datos.opciones || []).some((o) =>
+              String(o.valor) === "ultimo") ? "ultimo" : null;
+          } else {
+            datos.seleccion = null;
+          }
+        }
+        if (def.arranque && def.arranque.interaccion) {
+          delete def.arranque.interaccion.cruce;
+          delete def.arranque.interaccion.comparacion;
+        }
+      }, afectadasArranque(null), "Filtros quitados: todo el dashboard");
+      const periodo = barra.querySelector("[data-filtro-panel]");
+      if (periodo) periodo.focus({ preventScroll: true });
+    });
+    const botonEntendido = barra.querySelector("[data-entendido-filtros]");
+    if (botonEntendido) botonEntendido.addEventListener("click", () => {
+      PD.avisoFiltrosVisto = clavePuestos;
+      pintarFiltros();
+      const periodo = barra.querySelector("[data-filtro-panel]");
+      if (periodo) periodo.focus({ preventScroll: true });
+    });
+    /* Objetivo y rangos seleccionan su contenido al enfocar: el
+       valor persistido no se concatena con lo tecleado (T4:
+       1.000 + 1000 = 10.001.000). */
+    barra.querySelectorAll(
+      "[data-comparar-objetivo],[data-filtro-rango-desde]," +
+      "[data-filtro-rango-hasta]").forEach((entrada) =>
+      entrada.addEventListener("focus", () => entrada.select()));
     restaurarFoco(barra, focoCapturado);
+    /* Al envolver a dos filas (objetivo, aviso de persistencia)
+       el lienzo baja: la celda se recalcula y el panel sigue
+       en una pantalla en vez de crecer por abajo (Extra). */
+    const altoBarra = barra.getBoundingClientRect().height;
+    if (PD.filtrosAltoPrevio !== undefined &&
+        Math.abs(altoBarra - PD.filtrosAltoPrevio) >= 10) {
+      requestAnimationFrame(() =>
+        ajustarCeldaLienzo($("dashboard-lienzo")));
+    }
+    PD.filtrosAltoPrevio = altoBarra;
   }
   function declararUnaPantalla(zona) {
     // Resumen y plantillas nacen en una pantalla; un panel libre
@@ -3866,27 +4037,31 @@ const PanelDashboard = (() => {
           agregacion: (columnasCat.find((c) => c.nombre === medidaCat) || {})
             .agregacion || "suma",
         };
-        let titulo = "Gráfico";
+        const llano = (nombre) => String(nombre || "").replaceAll("_", " ");
+        let titulo = "¿Qué dice el gráfico?";
         if (subtipo === "linea") {
-          titulo = "Cómo va en el tiempo";
+          titulo = "¿Cómo va " + llano(medidaCat) + " en el tiempo?";
         } else if (subtipo === "dispersion") {
           receta.medida = numericasCat[0].nombre;
           receta.columna = numericasCat[1].nombre;
-          titulo = numericasCat[0].nombre + " frente a " +
-            numericasCat[1].nombre;
+          titulo = "¿" + llano(numericasCat[0].nombre) + " frente a " +
+            llano(numericasCat[1].nombre) + "?";
         } else if (subtipo === "mapa") {
           receta.columna = geoCat.nombre;
-          titulo = "Dónde pasa: mapa de " + geoCat.nombre;
+          titulo = "¿Dónde pasa? Mapa por comunidades";
         } else if (subtipo === "anillo") {
           receta.columna = anilloCat.nombre;
-          titulo = "Parte del todo por " + anilloCat.nombre;
+          titulo = "¿Parte del todo por " + llano(anilloCat.nombre) + "?";
         } else {
           receta.columna = dimension;
-          titulo = "Reparto por " + dimension;
+          titulo = "¿Cómo se reparte por " + llano(dimension) + "?";
           if (["barras_apiladas", "mapa_calor"].includes(subtipo)) {
             receta.columna2 = segunda.nombre;
-            titulo = (subtipo === "mapa_calor" ? "Mapa de calor: " : "Composición de ") +
-              dimension + " por " + segunda.nombre;
+            titulo = subtipo === "mapa_calor"
+              ? "¿Cómo cruzan " + llano(dimension) + " y " +
+                llano(segunda.nombre) + "?"
+              : "¿Cómo se compone " + llano(dimension) + " por " +
+                llano(segunda.nombre) + "?";
           }
         }
         if (!PD.editando) entrarEdicion();
@@ -4602,16 +4777,52 @@ const PanelDashboard = (() => {
       "cambia las cifras con «Modificar» y la vista en la barra de " +
       "edición. Sin guardado automático: guarda con «Guardar y salir».");
   }
+  function confirmarSalirSinGuardar() {
+    /* Diálogo propio opaco, sin confirm() nativo (T4): el
+       nativo bloquea el renderer hasta responder y en
+       Chromium sin gestor de diálogos la página quedaba
+       muerta («cuelgue al salir sin guardar»). Esc o «Seguir
+       editando» no descarta nada; el foco vuelve al botón. */
+    return new Promise((resolver) => {
+      const dialogo = $("dialogo-salir-sin-guardar");
+      if (!dialogo) { resolver(true); return; }
+      const texto = $("salir-sin-guardar-texto");
+      if (texto) {
+        texto.textContent = PD.blancoSinGuardar
+          ? "Salir sin guardar retira este panel en blanco: nunca " +
+            "se creó en el servidor. ¿Retirarlo?"
+          : "Salir sin guardar descarta los cambios de esta " +
+            "sesión de edición. ¿Descartarlos?";
+      }
+      const botonDescartar = $("salir-sin-guardar-descartar");
+      const botonSeguir = $("salir-sin-guardar-seguir");
+      const focoPrevio = document.activeElement;
+      const terminar = (valor) => {
+        dialogo.removeEventListener("cancel", alCancelar);
+        if (dialogo.open) dialogo.close();
+        if (focoPrevio && focoPrevio.isConnected &&
+            typeof focoPrevio.focus === "function") {
+          focoPrevio.focus({ preventScroll: true });
+        }
+        resolver(valor);
+      };
+      const alCancelar = (evento) => {
+        evento.preventDefault();
+        terminar(false);
+      };
+      dialogo.addEventListener("cancel", alCancelar);
+      if (botonDescartar) botonDescartar.onclick = () => terminar(true);
+      if (botonSeguir) botonSeguir.onclick = () => terminar(false);
+      abrirDialogoDashboard(dialogo);
+      if (botonSeguir) botonSeguir.focus({ preventScroll: true });
+    });
+  }
   async function salirEdicion(guardar) {
     if (!PD.editando) return;
     if (guardar) {
       if (!await guardarSesion("Guardar al salir de editar")) return;
     } else if (PD.sucioSesion || PD.blancoSinGuardar) {
-      if (!confirm(PD.blancoSinGuardar
-          ? "Salir sin guardar retira este panel en blanco: nunca " +
-            "se creó en el servidor. ¿Retirarlo?"
-          : "Salir sin guardar descarta los cambios de esta " +
-            "sesión de edición. ¿Descartarlos?")) return;
+      if (!await confirmarSalirSinGuardar()) return;
       if (PD.blancoSinGuardar) {
         /* El blanco nunca llegó a la API: se retira y se vuelve
            al panel anterior (D1 grupo 5). */
@@ -4841,20 +5052,32 @@ const PanelDashboard = (() => {
     const estadoR = estadoRDashboard();
     const listo = estadoR && estadoR.disponible &&
       estadoR.estado === "listo";
+    const estabaOculta = zona.hidden;
     if (!estadoR || listo) {
       zona.hidden = true;
       zona.dataset.clave = "";
+      if (!estabaOculta && PD.panel) {
+        requestAnimationFrame(() => pintarLienzo());
+      }
       return;
     }
     const clave = "falta-r";
     if (zona.dataset.clave === clave && !zona.hidden) return;
     zona.dataset.clave = clave;
     zona.hidden = false;
-    zona.innerHTML = "<span>⏳ En espera: falta R. El resto " +
-      "del panel funciona perfecto sin él; las piezas de " +
-      "contraste estadístico esperan en ámbar, sin cifra " +
-      "inventada.</span>" +
-      '<span class="fila-botones">' + accionesRHtml() + "</span>";
+    if (estabaOculta && PD.panel) {
+      requestAnimationFrame(() => pintarLienzo());
+    }
+    zona.innerHTML = "<span>⏳ Falta R: el resto del panel " +
+      "funciona; el contraste estadístico espera en ámbar, " +
+      "sin cifra inventada.</span>" +
+      '<span class="fila-botones">' +
+      '<a class="boton secundario" href="https://cran.r-project.org/bin/windows/base/" ' +
+      'target="_blank" rel="noopener" ' +
+      'title="Descargar la última versión de R desde CRAN (sitio oficial)">' +
+      "Descargar R desde CRAN (oficial)</a>" +
+      '<button type="button" class="boton secundario" ' +
+      "data-comprobar-r>Comprobar R</button></span>";
   }
   function pintarContexto() {
     const zona = $("dashboard-contexto");

@@ -14,7 +14,7 @@ HTML = (RAIZ / "src/etlmaster/interfaz.html").read_text(encoding="utf-8")
 
 
 def test_version_parciales_grupo5():
-    assert __version__ == "0.11.97"
+    assert __version__ == "0.11.98"
 
 
 def test_d1_blanco_solo_local_hasta_guardar():
@@ -29,7 +29,11 @@ def test_d1_blanco_solo_local_hasta_guardar():
     salir = JS.split("async function salirEdicion(guardar)")[1].split(
         "function pintarBotonEjecutar()")[0]
     assert "PD.panel = PD.panelAnteriorBlanco" in salir
-    assert "nunca" in salir and "se creó en el servidor" in salir
+    # 0.11.98: el texto vive en el diálogo propio, sin confirm().
+    confirmar = JS.split("function confirmarSalirSinGuardar()")[1].split(
+        "async function salirEdicion(guardar)")[0]
+    assert "nunca" in confirmar and "se creó en el servidor" in confirmar
+    assert "confirm(" not in salir
     # Recargar informes no lo pisa en su sesión.
     assert "blancoVivo" in JS
 

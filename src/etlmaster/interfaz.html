@@ -3203,6 +3203,153 @@ button.desglose-fila:hover,button.anillo-fila:hover{
 .dashboard-lienzo.compacto .resumen-detalle{
   flex:1 1 220px;min-width:0;white-space:normal}
 .dashboard-lienzo.compacto .total-visible{flex:0 1 auto;min-width:0}
+/* Re-QA entera F2 0.11.98: recortes internos fuera. El resumen
+   visible nace corto del productor (resumen_corto) y la frase
+   entera vive en title/aria/procedencia/ampliada; ningún
+   max-height con scroll esconde texto en la tarjeta compacta.
+   El gráfico cede alto, el texto no se corta. */
+.dashboard-contexto{padding:.18rem .6rem;row-gap:.18rem}
+.dashboard-contexto #dashboard-contexto-texto{
+  font-size:.86rem;line-height:1.18;gap:.15rem .6rem}
+.dashboard-contexto #dashboard-contexto-texto .boton{
+  min-height:28px;padding:.08rem .5rem;font-size:.8rem}
+.dashboard-filtros{gap:.18rem .38rem;font-size:.88rem}
+.dashboard-filtros select,.dashboard-filtros input,
+.dashboard-filtros button{min-height:30px;font-size:.88rem}
+.dashboard-filtros select{max-width:12.5rem}
+.dashboard-filtros .filtro-rango input{width:5.4rem}
+.dashboard-filtros [data-comparar-objetivo]{width:5.8rem}
+.dashboard-filtros .comparar-ayuda{font-size:.8rem}
+.aviso-filtros-persistidos{display:inline-flex;flex-wrap:wrap;
+  align-items:center;gap:.25rem .45rem;background:var(--aviso-fondo);
+  color:var(--aviso-texto);border:1px solid var(--aviso-borde);
+  border-radius:999px;padding:.12rem .55rem;font-size:.84rem;
+  font-weight:600}
+.aviso-filtros-persistidos .boton{min-height:26px;
+  padding:.05rem .5rem;font-size:.8rem}
+.dashboard-lienzo.compacto .indicador-resumen,
+.dashboard-lienzo.compacto .resumen-grafico{
+  max-height:none;overflow:visible}
+.dashboard-lienzo.compacto .pieza-cuerpo{
+  display:flex;flex-direction:column;min-height:0;flex:1 1 auto}
+.dashboard-lienzo.compacto .pieza-cuerpo>.pieza-grafico{
+  flex:1 1 auto;min-height:28px}
+.dashboard-lienzo.compacto .anillo-envoltura{
+  flex:1 1 auto;min-height:0}
+.dashboard-lienzo.compacto .anillo-grafico{min-height:56px}
+.dashboard-lienzo.compacto .desglose-lista{
+  flex:1 1 auto;min-height:0;overflow:auto}
+.dashboard-lienzo.compacto .desglose-fila,
+.dashboard-lienzo.compacto .anillo-fila{
+  min-height:17px;padding:.02rem .28rem;line-height:1.08}
+.dashboard-lienzo.compacto .mapa-migas{flex:0 0 auto}
+.dashboard-lienzo.compacto .mapa-envoltura{
+  flex:1 1 auto;min-height:0;height:auto;display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:.4rem}
+.dashboard-lienzo.compacto .pieza-cuerpo>.mapa-envoltura>.mapa-geo{
+  min-height:84px;height:auto}
+.dashboard-lienzo.compacto .mapa-tabla{
+  min-height:0;overflow:auto;display:flex;flex-direction:column;
+  gap:.04rem}
+.dashboard-lienzo.compacto .desglose-fila.mapa-fila{
+  flex:0 0 auto;height:auto;min-height:23px;
+  grid-template-columns:minmax(0,1fr) auto auto auto;
+  grid-template-areas:"nombre valor ver filtrar"}
+.dashboard-lienzo.compacto .mapa-fila [data-geo-ver]{grid-area:ver}
+.dashboard-lienzo.compacto .mapa-fila [data-geo-filtrar]{
+  grid-area:filtrar}
+.dashboard-lienzo.compacto .mapa-fuente{
+  flex:0 0 auto;margin:.05rem 0 0;font-size:.72em;line-height:1.1}
+.dashboard-lienzo.compacto .detalle-herramientas{
+  flex:0 0 auto;flex-wrap:nowrap}
+.dashboard-lienzo.compacto .buscador-detalle input{
+  min-height:26px;font-size:.84rem}
+.dashboard-lienzo.compacto .tabla-envoltura{
+  flex:1 1 auto;min-height:0;overflow:auto}
+.dashboard-lienzo.compacto .pieza-dashboard:has(.tabla-envoltura) th,
+.dashboard-lienzo.compacto .pieza-dashboard:has(.tabla-envoltura) td{
+  padding:.06rem .32rem;line-height:1.06;font-size:.84rem}
+.dashboard-lienzo.compacto .pieza-alerta{overflow:visible}
+/* Contraste F2-22: marca y leyenda con variables del tema. */
+.marca-actualizando{background:var(--boton-fondo);
+  color:var(--boton-texto)}
+.anillo-punto.serie-0{background:var(--serie-0)}
+.anillo-punto.serie-1{background:var(--serie-1)}
+.anillo-punto.serie-2{background:var(--serie-2)}
+.anillo-punto.serie-3{background:var(--serie-3)}
+.anillo-punto.serie-4{background:var(--serie-4)}
+.anillo-punto.serie-5{background:var(--serie-5)}
+#dialogo-salir-sin-guardar{background:var(--superficie);
+  color:var(--tinta);max-width:min(92vw,440px)}
+#dialogo-salir-sin-guardar h2{margin:.1rem 0 .35rem;font-size:1.1rem}
+/* Segunda pasada visual 0.11.98 tras mirar capturas: banda R
+   fina, buscador bajo, top 10 en dos columnas, mapa sin fuente
+   repetida en compacto e indicador en dos líneas. */
+.dashboard-banda-r{display:flex;flex-wrap:wrap;align-items:center;
+  gap:.25rem .6rem;padding:.3rem .6rem;font-size:.86rem;
+  line-height:1.2;margin:.25rem 0}
+.dashboard-banda-r .fila-botones{display:inline-flex;flex-wrap:wrap;
+  gap:.35rem}
+.dashboard-banda-r .boton{min-height:30px;padding:.15rem .55rem;
+  font-size:.84rem}
+.dashboard-filtros select{max-width:11rem}
+.dashboard-filtros .filtro-rango input{width:4.6rem}
+.dashboard-filtros [data-comparar-objetivo]{width:5rem}
+.dashboard-lienzo.compacto .indicador-resumen{flex:1 1 100%}
+.dashboard-lienzo.compacto .desglose-lista.dos-columnas{
+  display:grid;grid-template-columns:1fr 1fr;gap:.04rem .7rem;
+  align-content:start}
+.dashboard-lienzo.compacto .mapa-fuente{display:none}
+.dashboard-lienzo.compacto .mapa-migas .boton{
+  min-height:22px;padding:.02rem .4rem;font-size:.76rem}
+.dashboard-lienzo.compacto .mapa-fila .boton{
+  min-height:21px;padding:.02rem .3rem;font-size:.72rem}
+.dashboard-lienzo.compacto .desglose-fila.mapa-fila{min-height:22px}
+.dashboard-lienzo.compacto .buscador-detalle input{
+  height:30px;min-height:30px}
+.dashboard-lienzo.compacto .detalle-herramientas{align-items:center}
+.dashboard-lienzo.compacto .pieza-detalle summary{
+  min-height:24px;display:inline-flex;align-items:center}
+/* Tercera pasada visual 0.11.98: indicador sin etiqueta
+   repetida en compacto y tabla densa para pocas filas. */
+.dashboard-lienzo.compacto .pieza-indicador>.suave{display:none}
+.dashboard-lienzo.compacto .pieza-dashboard:has(.tabla-envoltura) th,
+.dashboard-lienzo.compacto .pieza-dashboard:has(.tabla-envoltura) td{
+  padding:.03rem .3rem;line-height:1.05;font-size:.8rem}
+@media (max-height:820px){
+  #etapa-informes{padding-bottom:.25rem}
+  .dashboard-banda-r{flex-wrap:nowrap}
+  .dashboard-banda-r>span:first-child{min-width:0}
+}
+/* Cuarta pasada visual 0.11.98: migas sobre el mapa, lista
+   geo entera e indicador legible en su alto compacto. */
+.dashboard-lienzo.compacto .pieza-dashboard{padding:.2rem .5rem}
+.dashboard-lienzo.compacto .pieza-dashboard .pieza-cabecera h3{
+  font-size:.8rem;line-height:1.08}
+.dashboard-lienzo.compacto .pieza-dashboard .pieza-cabecera .boton-procedencia{
+  min-height:24px;padding:.02rem .35rem;font-size:.72rem}
+.dashboard-lienzo.compacto .pieza-dashboard .pieza-cabecera .boton-pieza-completa{
+  width:24px;height:24px;min-width:24px;min-height:24px}
+.dashboard-lienzo.compacto .pieza-dashboard .indicador-valor{
+  font-size:1rem;line-height:1.02}
+.dashboard-lienzo.compacto .indicador-comparacion,
+.dashboard-lienzo.compacto .indicador-resumen{
+  font-size:.68em;line-height:1.06}
+.dashboard-lienzo.compacto .mapa-migas{
+  position:absolute;top:2.15rem;left:.5rem;z-index:3;margin:0}
+.dashboard-lienzo.compacto .mapa-envoltura{min-height:0}
+.dashboard-lienzo.compacto .mapa-envoltura>*{min-height:0}
+.dashboard-lienzo.compacto .desglose-fila.mapa-fila{
+  min-height:20px;padding:.01rem .28rem}
+.dashboard-lienzo.compacto .mapa-fila .boton{
+  min-height:19px;padding:.01rem .28rem;font-size:.7rem}
+@media (max-height:820px){
+  #etapa-informes{padding-bottom:.25rem!important;margin-bottom:0}
+}
+.dashboard-lienzo.compacto .boton-cifras-exactas{
+  min-height:18px;padding:.02rem .2rem}
+.dashboard-lienzo.compacto .desglose-fila.mapa-fila{min-height:19px}
+.dashboard-lienzo.compacto .mapa-fila .boton{min-height:18px}
 </style>
 </head>
 <body>
@@ -4295,6 +4442,14 @@ button.desglose-fila:hover,button.anillo-fila:hover{
       <p class="suave">Cada vez que guardas, la composición anterior queda aquí para poder volver a ella.</p>
       <ul class="limpia" id="historial-panel-lista"></ul>
       <form method="dialog"><button type="submit" class="boton secundario">Cerrar</button></form>
+    </dialog>
+    <dialog id="dialogo-salir-sin-guardar" aria-labelledby="salir-sin-guardar-titulo">
+      <h2 id="salir-sin-guardar-titulo">Salir sin guardar</h2>
+      <p id="salir-sin-guardar-texto">Salir sin guardar descarta los cambios de esta sesión de edición. ¿Descartarlos?</p>
+      <span class="fila-botones">
+        <button type="button" class="boton secundario" id="salir-sin-guardar-seguir">Seguir editando</button>
+        <button type="button" class="boton peligro" id="salir-sin-guardar-descartar">Descartar y salir</button>
+      </span>
     </dialog>
     <dialog id="dialogo-detalle-cifra" aria-labelledby="detalle-cifra-titulo">
       <h2 id="detalle-cifra-titulo">Filas detrás de la cifra</h2>
@@ -21996,6 +22151,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.97"></script>
+<script src="/activos/dashboard.js?v=0.11.98"></script>
 </body>
 </html>

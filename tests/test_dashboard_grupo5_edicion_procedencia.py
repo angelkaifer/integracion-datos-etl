@@ -60,17 +60,17 @@ def pieza(rol, tipo="indicador", **receta):
 
 
 def test_version_grupo5():
-    assert __version__ == "0.11.97"
+    assert __version__ == "0.11.98"
 
 
 @pytest.mark.parametrize(
     ("agregacion", "esperado", "titulo"),
     [
-        ("suma", 5928.0, "Total de importe"),
-        ("media", 123.5, "Media de importe"),
-        ("conteo", 48.0, "Filas con importe"),
-        ("maximo", 147.0, "Mayor de importe"),
-        ("minimo", 100.0, "Menor de importe"),
+        ("suma", 5928.0, "¿Cuánto importe en total?"),
+        ("media", 123.5, "¿Media de importe?"),
+        ("conteo", 48.0, "¿Cuántas filas con importe?"),
+        ("maximo", 147.0, "¿Mayor importe?"),
+        ("minimo", 100.0, "¿Menor importe?"),
     ],
 )
 def test_t2_agregaciones_indicador_y_titulo_automatico(agregacion, esperado, titulo):
@@ -130,10 +130,10 @@ def test_t2_titulo_manual_se_respeta_y_automatico_se_actualiza():
                    agregacion="media", titulo_manual=True)
     datos = calcular_pieza_arranque(manual, salida, perfil, "todo")
     assert "titulo_visible" not in datos["extras"]
-    assert titulo_automatico_pieza(manual, perfil) == "Media de unidades"
+    assert titulo_automatico_pieza(manual, perfil) == "¿Media de unidades?"
     auto = pieza("indicador_medida", medida="unidades", agregacion="media")
     datos = calcular_pieza_arranque(auto, salida, perfil, "todo")
-    assert datos["extras"]["titulo_visible"] == "Media de unidades"
+    assert datos["extras"]["titulo_visible"] == "¿Media de unidades?"
 
 
 def test_t2_graficos_agregan_como_manda_la_receta():

@@ -5,6 +5,31 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.98] - 2026-12-17
+
+### Corregido
+
+- Dashboard F2, 15 parciales de la re-QA entera sobre la
+  0.11.97: los resúmenes visibles nacen cortos del productor
+  (la frase entera sigue en aria, procedencia y vista
+  ampliada) y ningún max-height recorta comparación, resumen,
+  mapa, alerta ni top 10 en la tarjeta compacta; la celda de
+  la rejilla se recalcula con el alto real al asentarse
+  contexto, filtros y banda de falta de R, que ahora va en
+  una fila; el mapa crece, su lista de territorios enseña
+  Ver/Filtrar sin recorte y el top 10 enseña sus 11 filas en
+  dos columnas; con 5 filas la tabla se ve entera; el orden
+  y el buscador del detalle sobreviven a aplicar filtros y a
+  volver; un solo nombre para el mapa («¿Dónde pasa? Mapa
+  por comunidades») en pieza, propuestas, guía y catálogo, y
+  títulos-pregunta en todas las piezas; la columna rota ya
+  no es medida ni se suma en el detalle; contraste AA en
+  marca de actualización, leyenda y paleta de gráficos en
+  claro y oscuro; al volver se anuncian los filtros de la
+  vez anterior con «Quitar filtros» y el objetivo se
+  selecciona al enfocar para no concatenarse; salir sin
+  guardar confirma en diálogo propio sin bloquear la página.
+
 ## [0.11.97] - 2026-12-17
 
 ### Corregido

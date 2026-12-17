@@ -141,7 +141,7 @@ def test_d5_nota_pct_y_anio_no_se_suman():
     assert perfil["medida_principal"] is None
     arranque = componer_arranque(salida)
     principal = _pieza(arranque, "arranque-medida")
-    assert principal["titulo"] == "Media de nota"
+    assert principal["titulo"] == "¿Media de nota?"
     datos = _datos(arranque, salida, "arranque-medida")
     assert datos["valor"] == 4  # media, no suma de 4 notas
     titulos = [p["titulo"] for p in arranque["propuestas"]]
@@ -161,7 +161,7 @@ def test_d5_solo_pct_media_en_porcentaje():
         filas,
     )
     arranque = componer_arranque(salida)
-    assert _pieza(arranque, "arranque-medida")["titulo"] == "Media de % de descuento"
+    assert _pieza(arranque, "arranque-medida")["titulo"] == "¿Media de % de descuento?"
     datos = _datos(arranque, salida, "arranque-medida")
     assert datos["valor"] == 20
     assert datos["valor_formateado"] == "20,0 %"
@@ -343,7 +343,7 @@ def test_d12_lenguaje_sin_columnas_crudas_ni_vs():
     salida = _ventas_base()
     arranque = componer_arranque(salida)
     titulos = [p["titulo"] for p in arranque["definicion"]["piezas"]]
-    assert "Filas" in titulos
+    assert "¿Cuántas filas?" in titulos
     assert "Registros" not in titulos
     filtro = arranque["definicion"]["filtros"][0]
     etiquetas = [o["etiqueta"] for o in filtro["datos"]["opciones"]]

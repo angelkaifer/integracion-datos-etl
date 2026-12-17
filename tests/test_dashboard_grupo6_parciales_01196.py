@@ -21,8 +21,8 @@ HTML = (RAIZ / "src/etlmaster/interfaz.html").read_text(encoding="utf-8")
 
 
 def test_version_parciales_grupo6_01196():
-    assert __version__ == "0.11.97"
-    assert "dashboard.js?v=0.11.97" in HTML
+    assert __version__ == "0.11.98"
+    assert "dashboard.js?v=0.11.98" in HTML
 
 
 def _salida_geo():
@@ -56,7 +56,7 @@ def test_no_media_de_latitud_tercer_indicador():
     assert "Media de latitud" not in titulos
     assert "Media de longitud" not in titulos
     # El tercer indicador vuelve a la medida que manda.
-    assert titulos[2] == "Media de importe"
+    assert titulos[2] == "¿Media de importe?"
     propuestas = [p["titulo"] for p in arranque["propuestas"]]
     assert not any("latitud" in t or "longitud" in t
                    for t in propuestas if t.startswith("Media"))
@@ -90,8 +90,12 @@ def test_calor_visualmap_tramo_real_y_escala_sin_tapar():
 def test_banda_falta_r_en_dashboard_y_cabecera():
     assert 'id="dashboard-banda-r"' in HTML
     assert "function pintarBandaR" in JS
-    assert "En espera: falta R. El resto" in JS
-    assert "accionesRHtml()" in JS.split("function pintarBandaR")[1][:1200]
+    assert "En espera: falta R." in JS
+    # Banda compacta en una fila (0.11.98): enlace oficial + Comprobar R
+    # sin la ayuda larga de accionesRHtml, que empujaba el lienzo.
+    cuerpo = JS.split("function pintarBandaR")[1][:1600]
+    assert "Descargar R desde CRAN (oficial)" in cuerpo
+    assert "data-comprobar-r" in cuerpo
     assert "pintarBandaR();" in JS
     assert "PanelDashboard.pintarBandaR" in HTML
     # La cabecera no dice «Sin avisos» a secas si falta R.

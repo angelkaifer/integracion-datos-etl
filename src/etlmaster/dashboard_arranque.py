@@ -777,6 +777,14 @@ def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
                 buenas = sum(1 for v in presentes if _numero(v, "numero") is not None)
                 rol = "numerica"
                 imposibles = len(presentes) - buenas
+        sana = bool(presentes) and (
+            rol == "texto"
+            or (
+                vacios * 2 < len(valores)
+                if rol in ("categorica", "geografica")
+                else vacios * 2 <= len(valores)
+            )
+        ) and imposibles == 0
         perfil: dict[str, Any] = {
             "nombre": nombre,
             "tipo": tipo,
@@ -793,16 +801,7 @@ def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
             # cuando el último periodo viene vacío.
             # Texto libre opcional vacío no es columna rota: va a
             # detalle y no manda ninguna pieza (F2-8/F2-12).
-            "sana": bool(presentes)
-            and (
-                rol == "texto"
-                or (
-                    vacios * 2 < len(valores)
-                    if rol in ("categorica", "geografica")
-                    else vacios * 2 <= len(valores)
-                )
-            )
-            and imposibles == 0,
+            "sana": sana,
             "extremos": {"cuantos": 0, "ejemplos": [], "imposibles": 0,
                          "valores": [], "valores_imposibles": []},
             # Dinero/volumen solo si es medida numérica: id_venta
@@ -812,7 +811,11 @@ def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
             "es_volumen": rol == "numerica" and _contiene(norm, _VOLUMEN),
             # Medida que se puede sumar (D3): un porcentaje se
             # promedia, no se suma; id y año ya no son numéricas.
-            "es_medida": rol == "numerica" and _agregacion_columna(norm, tipo, rol) == "suma",
+            # Medida de verdad solo si además es sana: la rota
+            # (80 % huecos) no se marca medida ni se suma
+            # (re-QA entera F2-16).
+            "es_medida": sana and rol == "numerica"
+            and _agregacion_columna(norm, tipo, rol) == "suma",
             "agregacion": _agregacion_columna(norm, tipo, rol),
             "es_parte_fecha": _es_parte_fecha(norm),
             "coordenada": None,
@@ -1752,7 +1755,8 @@ def detalle_registros(
     cache_detalle = _cache_de(perfil)
     sumas_busqueda: dict[str, float] = {}
     for columna_perfil in perfil["columnas"]:
-        if columna_perfil.get("agregacion") != "suma":
+        # Solo medidas sanas: la rota no se suma (F2-16).
+        if not columna_perfil.get("es_medida"):
             continue
         numeros_col = cache_detalle.get("numeros", {}).get(columna_perfil["nombre"])
         if numeros_col is not None:
@@ -1791,6 +1795,7 @@ def detalle_registros(
                 "agregacion": c.get("agregacion"),
                 "rol": c.get("rol"),
                 "es_dinero": bool(c.get("es_dinero")),
+                "es_medida": bool(c.get("es_medida")),
                 "escala_porcentaje": c.get("escala_porcentaje") or 1,
                 "nombre_llano": c.get("nombre_llano") or _nombre_llano(c["nombre"]),
             }
@@ -1907,6 +1912,36 @@ def _nombre_agregado(medida: str | None, agregacion: str) -> str:
         if agregacion != "conteo" else f"Filas con {_nombre_llano(medida)}"
 
 
+def _titulo_pregunta_medida(medida: str | None, agregacion: str) -> str:
+    """Título-pregunta del indicador (F2-20): la pieza responde
+    una pregunta en llano, no etiqueta un cálculo."""
+    if not medida:
+        return "¿Cuántas filas?"
+    llano = _nombre_llano(medida)
+    if agregacion == "suma":
+        return f"¿Cuánto {llano} en total?"
+    if agregacion in ("media", "porcentaje"):
+        return f"¿Media de {llano}?"
+    if agregacion == "maximo":
+        return f"¿Mayor {llano}?"
+    if agregacion == "minimo":
+        return f"¿Menor {llano}?"
+    if agregacion == "conteo":
+        return f"¿Cuántas filas con {llano}?"
+    return f"¿Cuánto {llano}?"
+
+
+def _titulo_pregunta_reparto(columna: str, cardinalidad: int = 0,
+                             geografica: bool = False) -> str:
+    if geografica:
+        # Un solo nombre: la pieza nace mirando comunidades y
+        # propuesta, guía y pieza dicen lo mismo (F2-9/F2-18).
+        return "¿Dónde pasa? Mapa por comunidades"
+    if cardinalidad > 20:
+        return f"¿Top 10 de {_nombre_llano(columna)} y otros?"
+    return f"¿Cómo se reparte por {_nombre_llano(columna)}?"
+
+
 def titulo_automatico_pieza(pieza: dict, perfil: dict) -> str | None:
     """Título que dice lo que la pieza calcula hoy (grupo 5, T2).
 
@@ -1922,43 +1957,42 @@ def titulo_automatico_pieza(pieza: dict, perfil: dict) -> str | None:
     columna = receta.get("columna")
     agregacion = _agregacion_efectiva(perfil, medida, receta)
     if rol in ("indicador_medida", "indicador_media", "indicador_maximo"):
-        if not medida:
-            return "Filas"
-        if agregacion == "suma":
-            return f"Total de {_nombre_llano(medida)}"
-        return _nombre_agregado(medida, agregacion)
+        return _titulo_pregunta_medida(medida, agregacion)
     if rol == "indicador_registros":
-        return "Filas"
+        return "¿Cuántas filas?"
     if rol == "indicador_booleana" and columna:
-        return f"% {_nombre_llano(columna)}"
+        return f"¿% {_nombre_llano(columna)}?"
     if rol == "indicador_distintos" and columna:
-        return f"Valores distintos de {_nombre_llano(columna)}"
+        return f"¿Valores distintos de {_nombre_llano(columna)}?"
     if rol == "indicador_anio":
         nombre = columna or medida
-        return f"{_nombre_llano(nombre).capitalize()} más reciente" if nombre else None
+        return f"¿{_nombre_llano(nombre).capitalize()} más reciente?" if nombre else None
     if rol == "tendencia":
-        return ("Cómo va " + (_nombre_llano(medida) if medida else "el volumen")
-                + " en el tiempo")
+        return ("¿Cómo va " + (_nombre_llano(medida) if medida else "el volumen")
+                + " en el tiempo?")
     if rol in ("desglose", "segunda_dimension", "booleana_grafico") and columna:
         if receta.get("subtipo") == "anillo":
-            return f"Parte del todo por {_nombre_llano(columna)}"
-        return f"Reparto por {_nombre_llano(columna)}"
+            return f"¿Parte del todo por {_nombre_llano(columna)}?"
+        cardinalidad = next(
+            (c["cardinalidad"] for c in perfil["columnas"]
+             if c["nombre"] == columna), 0)
+        return _titulo_pregunta_reparto(columna, cardinalidad)
     if rol == "geo" and columna:
-        return f"Dónde pasa: mapa de {_nombre_llano(columna)}"
+        return _titulo_pregunta_reparto(columna, geografica=True)
     if rol == "barras_apiladas" and columna and receta.get("columna2"):
-        return (f"Composición de {_nombre_llano(columna)} por "
-                f"{_nombre_llano(receta['columna2'])}")
+        return (f"¿Cómo se compone {_nombre_llano(columna)} por "
+                f"{_nombre_llano(receta['columna2'])}?")
     if rol == "mapa_calor" and columna and receta.get("columna2"):
-        return (f"Mapa de calor: {_nombre_llano(columna)} por "
-                f"{_nombre_llano(receta['columna2'])}")
+        return (f"¿Cómo cruzan {_nombre_llano(columna)} y "
+                f"{_nombre_llano(receta['columna2'])}?")
     if rol == "mapa_puntos":
-        return "Dónde pasa: mapa de puntos"
+        return "¿Dónde pasa? Mapa de puntos"
     if rol == "dispersion" and medida and columna:
-        return f"{_nombre_llano(medida)} frente a {_nombre_llano(columna)}"
+        return f"¿{_nombre_llano(medida).capitalize()} frente a {_nombre_llano(columna)}?"
     if rol == "detalle":
-        return "Detalle para comprobar"
+        return "¿Qué filas lo forman?"
     if rol == "alertas":
-        return "Que me avise"
+        return "¿Algo que avisar?"
     return None
 
 
@@ -2242,6 +2276,7 @@ def _calcular_pieza_arranque(
                     "resto_filtros": resto_filtros,
                 }
         denominador: str | None = None
+        denominador_corto: str | None = None
         umbrales: tuple[float, float] | None = None
         direccion_semaforo = "mayor_mejor"
         titulo_visible: str | None = None
@@ -2290,6 +2325,10 @@ def _calcular_pieza_arranque(
                         f"{_plural(len(filas), 'fila', 'filas')} con valor; "
                         "huecos no son cero."
                     )
+                    denominador_corto = (
+                        f"Entre {len(presentes)} de "
+                        f"{_plural(len(filas), 'fila', 'filas')} con valor."
+                    )
                 if valor is None:
                     sin_datos = (
                         f"sin valores de «{medida}» en el periodo: no es un cero"
@@ -2334,6 +2373,12 @@ def _calcular_pieza_arranque(
                 denominador = (
                     f"{sum(booleanos)} de {_plural(len(booleanos), 'fila', 'filas')} "
                     f"en sí · {texto_umbrales}."
+                )
+                denominador_corto = (
+                    f"{sum(booleanos)}/{len(booleanos)} en sí · "
+                    + ("verde hasta 20 %, ámbar hasta 50 %."
+                       if direccion_semaforo == "menor_mejor"
+                       else "verde ≥80 %, ámbar ≥50 %.")
                 )
             if valor is None:
                 sin_datos = f"sin valores de «{columna}» en el periodo: no es un cero"
@@ -2458,6 +2503,9 @@ def _calcular_pieza_arranque(
             # sin esto «Total de importe» parecía el total entero.
             nota_actual = f"Cifra de {comp_categoria['actual']}."
             denominador = f"{nota_actual} {denominador}" if denominador else nota_actual
+            denominador_corto = (
+                f"{nota_actual} {denominador_corto}" if denominador_corto else nota_actual
+            )
         hay_comparacion = anterior is not None
         producida = producir_indicador(
             pieza["id"],
@@ -2488,10 +2536,19 @@ def _calcular_pieza_arranque(
             # cobertura para poder leerse; el corto truncado con
             # ellipsis no dejaba verificar la concordancia.
             denominador = f"{denominador} {parcial}" if denominador else parcial
+            parcial_corto = _aviso_periodo_parcial_corto(perfil, seleccion_periodo)
+            denominador_corto = (
+                f"{denominador_corto} {parcial_corto}"
+                if denominador_corto and parcial_corto else parcial_corto or denominador_corto
+            )
             producida["datos"]["avisos"] = [parcial]
         if anterior is not None and anterior <= 0 and valor != anterior:
             nota_signo = "Sin % de variación: el valor anterior era cero o negativo."
             denominador = f"{denominador} {nota_signo}" if denominador else nota_signo
+            denominador_corto = (
+                f"{denominador_corto} Sin %: el anterior era cero o negativo."
+                if denominador_corto else "Sin %: el anterior era cero o negativo."
+            )
         # Extremo acotado: solo indicadores que agregan la medida
         # y solo si el extremo está en el periodo mirado; el
         # % pagado no hereda el aviso de importe (F2-8).
@@ -2502,9 +2559,18 @@ def _calcular_pieza_arranque(
         )
         if texto_ext_ind:
             denominador = f"{texto_ext_ind} {denominador}" if denominador else texto_ext_ind
+            extremo_corto = _extremo_corto(texto_ext_ind)
+            denominador_corto = (
+                f"{extremo_corto} {denominador_corto}"
+                if denominador_corto else extremo_corto
+            )
             producida["datos"]["avisos"] = [texto_ext_ind, *(producida["datos"].get("avisos") or [])]
         if denominador:
             producida["datos"]["resumen"] = denominador
+            if denominador_corto and denominador_corto != denominador:
+                producida["datos"].setdefault("extras", {})["resumen_corto"] = (
+                    denominador_corto
+                )
         if titulo_visible:
             producida["datos"].setdefault("extras", {})["titulo_visible"] = titulo_visible
         if rol == "indicador_anio":
@@ -2658,6 +2724,13 @@ def _calcular_pieza_arranque(
             datos["resumen"] += f" {parcial_tend}"
             if parcial_tend not in (datos.get("avisos") or []):
                 datos["avisos"] = [*(datos.get("avisos") or []), parcial_tend]
+        corto_tend = [
+            _extremo_corto(texto_ext_tend),
+            "Todo el rango"
+            + (" con los filtros puestos" if filtros_extra else "")
+            + "; el periodo no la recorta.",
+            _aviso_periodo_parcial_corto(perfil, seleccion_periodo),
+        ]
         huecos = [etiqueta_p for etiqueta_p, valor in ordenados if valor is None]
         if huecos:
             # Aviso con nombre (D4): qué periodo falta y que la
@@ -2671,6 +2744,10 @@ def _calcular_pieza_arranque(
             )
             datos["avisos"] = [datos["resumen"]]
             datos.setdefault("extras", {})["huecos"] = huecos
+            corto_tend.append(f"Hueco en {nombrados}: no es cero.")
+        datos.setdefault("extras", {})["resumen_corto"] = " ".join(
+            parte for parte in corto_tend if parte
+        )
         return datos
     if rol in ("barras_apiladas", "mapa_calor"):
         columna = receta.get("columna")
@@ -2973,23 +3050,23 @@ def _calcular_pieza_arranque(
             # hay 5 valores con nombre, no se dice «Top 10» con 5
             # barras; el lienzo pinta extras.titulo_visible en la pieza.
             cuantos = min(10, len(nombrados))
-            datos["extras"] = {
+            datos.setdefault("extras", {}).update({
                 "top10_otros": hay_otros,
                 "categorias": cardinalidad_total,
                 "nombrados": cuantos,
-            }
+            })
             if hay_otros:
                 datos["extras"]["titulo_visible"] = (
-                    f"Top 10 de {_nombre_llano(columna)}"
+                    f"¿Top 10 de {_nombre_llano(columna)}"
                     + (f", «{etiqueta_sin}»" if cubo_sin else "")
-                    + " y otros"
+                    + " y otros?"
                 )
                 cabecera = f"Top 10 de {_nombre_llano(columna)} y «Otros»"
             else:
                 datos["extras"]["titulo_visible"] = (
-                    f"Los {cuantos} valores de {_nombre_llano(columna)} en este periodo"
+                    f"¿Los {cuantos} valores de {_nombre_llano(columna)} en este periodo?"
                     if cuantos != 1
-                    else f"El único valor de {_nombre_llano(columna)} en este periodo"
+                    else f"¿El único valor de {_nombre_llano(columna)} en este periodo?"
                 )
                 cabecera = datos["extras"]["titulo_visible"]
             datos["resumen"] = (
@@ -3056,6 +3133,27 @@ def _calcular_pieza_arranque(
             datos["resumen"] = "Periodo elegido caducado: se enseña todo." + (
                 f" {datos['resumen']}" if datos.get("resumen") else ""
             )
+        # Resumen visible corto (re-QA F2-6/F2-13/Extra): la frase
+        # entera sigue en datos.resumen (aria, procedencia, ampliada).
+        periodo_corto = (
+            "Periodo caducado: se enseña todo."
+            if sin_comparacion and "ya no existe" in sin_comparacion
+            else periodo_txt.replace(" (filtro de periodo)", "")
+        )
+        partes_cortas = [_extremo_corto(texto_ext_des)]
+        if top10_otros:
+            partes_cortas.append(f"{cardinalidad_total} valores en total.")
+        if cardinalidad == 1 and ordenado and cardinalidad_total > 1:
+            partes_cortas.append(f"Solo queda «{ordenado[0][0]}» con el filtro.")
+        if filas_sin:
+            partes_cortas.append(f"Incluye «{etiqueta_sin}».")
+        # En el mapa el periodo ya lo dicen contexto y filtro; repetirlo
+        # empujaba la última fila de territorios fuera (F2-6).
+        if rol != "geo":
+            partes_cortas.append(periodo_corto)
+        datos.setdefault("extras", {})["resumen_corto"] = " ".join(
+            parte for parte in partes_cortas if parte
+        )
         return datos
     if rol == "mapa_puntos":
         col_lon = receta.get("columna")
@@ -3195,7 +3293,7 @@ def _calcular_pieza_arranque(
         # caben en pantalla: es la pieza de cuadrar las cifras.
         sumas_filtrado: dict[str, float] = {}
         for columna_perfil in perfil["columnas"]:
-            if columna_perfil.get("agregacion") != "suma":
+            if not columna_perfil.get("es_medida"):
                 continue
             numeros_col = cache.get("numeros", {}).get(columna_perfil["nombre"])
             if numeros_col is None:
@@ -3256,11 +3354,7 @@ def _calcular_pieza_arranque(
             and perfil.get("temporal")
             and seleccion_periodo in (None, "todo", "")
         ):
-            resumen = (
-                f"{_miles(total_periodo)} filas {donde}, todas en la tabla "
-                "(pocas filas: se enseña todo el periodo; elige "
-                "«Último» en Periodo para comparar con el anterior)."
-            )
+            resumen = f"{_miles(total_periodo)} filas {donde}, todas en la tabla."
         else:
             resumen = f"{_miles(total_periodo)} filas {donde}, todas en la tabla."
         if caducado:
@@ -3287,6 +3381,7 @@ def _calcular_pieza_arranque(
                         "agregacion": c.get("agregacion"),
                         "rol": c.get("rol"),
                         "es_dinero": bool(c.get("es_dinero")),
+                        "es_medida": bool(c.get("es_medida")),
                         "escala_porcentaje": c.get("escala_porcentaje") or 1,
                         "nombre_llano": c.get("nombre_llano") or _nombre_llano(c["nombre"]),
                     }
@@ -3305,12 +3400,22 @@ def _calcular_pieza_arranque(
         }
     if rol == "alertas":
         avisos = _avisos_salud(salida, perfil, seleccion_periodo, filtros_extra)
+        detalle_corto = None
         if avisos:
             nivel, mensaje, detalle = avisos[0]
+            # Visible corto, entero en title/ampliada (F2-8): la
+            # primera frase basta para decidir; el «Además» entero
+            # se queda porque nombra cada aviso restante.
+            primera = detalle.split(". ")[0].rstrip(".") + "."
+            if primera.startswith("No se propone ninguna pieza sobre ella"):
+                primera = "No se propone ninguna pieza sobre ella."
+            detalle_corto = primera
             if len(avisos) > 1:
-                detalle += " Además: " + "; ".join(
+                ademas = " Además: " + "; ".join(
                     otro[1].split(":")[0].lower() for otro in avisos[1:]
                 ) + "."
+                detalle += ademas
+                detalle_corto += ademas
         else:
             # Verde veraz y corto: solo se nombra lo que existe; sin
             # medida no se dice que la medida está completa.
@@ -3327,7 +3432,7 @@ def _calcular_pieza_arranque(
             # La alerta no calla el caducado: sin esto el verde
             # parecería decir que el periodo elegido sigue vivo.
             detalle = f"{detalle} Periodo caducado: se enseña todo."
-        return producir_alerta(
+        datos_alerta = producir_alerta(
             pieza["id"],
             pieza["titulo"],
             nivel,
@@ -3336,6 +3441,9 @@ def _calcular_pieza_arranque(
             posicion=pieza["posicion"],
             opciones=pieza.get("opciones") or {},
         )["datos"]
+        if detalle_corto and detalle_corto != detalle:
+            datos_alerta.setdefault("extras", {})["detalle_corto"] = detalle_corto
+        return datos_alerta
     if rol == "contexto":
         return {
             "avisos": [],
@@ -3476,6 +3584,24 @@ def _aviso_periodo_parcial(perfil: dict, seleccion: Any) -> str | None:
         f"{fin.strftime('%d/%m/%Y')}. Su comparación con el periodo "
         "anterior completo no es una caída ni una subida todavía."
     )
+
+
+def _aviso_periodo_parcial_corto(perfil: dict, seleccion: Any) -> str | None:
+    """Versión visible en tarjeta del periodo incompleto: la frase
+    entera sigue en avisos, procedencia y vista ampliada; en la
+    tarjeta compacta se recortaba (re-QA entera F2-4/F2-5)."""
+    if not _aviso_periodo_parcial(perfil, seleccion):
+        return None
+    rango = perfil.get("rango_tiempo") or {}
+    hasta = str(rango.get("hasta") or "")[:10]
+    fecha = f"{hasta[8:]}/{hasta[5:7]}/{hasta[:4]}" if len(hasta) == 10 else hasta
+    return f"Incompleto hasta {fecha}."
+
+
+def _extremo_corto(texto: str | None) -> str | None:
+    if not texto:
+        return None
+    return texto.replace(": incluido tal cual.", " incluido.")
 
 
 def _avisos_negocio(
@@ -3901,7 +4027,7 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
             _pieza(
                 "arranque-registros",
                 "indicador",
-                "Filas en la salida",
+                "¿Cuántas filas en la salida?",
                 {"x": 0, "y": 0, "ancho": 4, "alto": 2},
                 {"rol": "indicador_registros", "salida_id": perfil["salida_id"]},
                 _procedencia(salida, perfil, "conteo exacto de filas de la salida"),
@@ -3909,7 +4035,7 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
             _pieza(
                 "arranque-alertas",
                 "alerta",
-                "Que me avise",
+                "¿Algo que avisar?",
                 {"x": 4, "y": 0, "ancho": 8, "alto": 2},
                 {"rol": "alertas", "salida_id": perfil["salida_id"]},
                 _procedencia(salida, perfil, "salud mínima de la salida"),
@@ -3917,7 +4043,7 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
             _pieza(
                 "arranque-detalle",
                 "tabla",
-                "Detalle (muestra guardada)",
+                "¿Qué filas hay? (muestra guardada)",
                 {"x": 0, "y": 2, "ancho": 12, "alto": 4},
                 {"rol": "detalle", "salida_id": perfil["salida_id"]},
                 _procedencia(salida, perfil, "muestra guardada, no el total de filas"),
@@ -3939,9 +4065,12 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
         return "geo" if roles_columna.get(columna) == "geografica" else rol_base
 
     def titulo_dimension(columna: str) -> str:
-        if roles_columna.get(columna) == "geografica":
-            return f"Dónde pasa: mapa de {_nombre_llano(columna)}"
-        return f"Reparto por {_nombre_llano(columna)}"
+        cardinalidad = next(
+            (c["cardinalidad"] for c in perfil["columnas"]
+             if c["nombre"] == columna), 0)
+        return _titulo_pregunta_reparto(
+            columna, cardinalidad,
+            geografica=roles_columna.get(columna) == "geografica")
 
     piezas: list[dict[str, Any]] = []
     # Fila de indicadores con comparación.
@@ -3951,9 +4080,7 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
             _pieza(
                 "arranque-medida",
                 "indicador",
-                f"Media de {_nombre_llano(medida_efectiva)}"
-                if es_media
-                else f"Total de {_nombre_llano(medida_efectiva)}",
+                _titulo_pregunta_medida(medida_efectiva, agregacion_efectiva),
                 {"x": 0, "y": 0, "ancho": 4, "alto": 2},
                 {
                     "rol": "indicador_media" if es_media else "indicador_medida",
@@ -3974,7 +4101,7 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
         _pieza(
             "arranque-registros",
             "indicador",
-            "Filas",
+            "¿Cuántas filas?",
             {"x": 4 if medida_efectiva else 0, "y": 0, "ancho": 4, "alto": 2},
             {"rol": "indicador_registros", "salida_id": perfil["salida_id"]},
             _procedencia(salida, perfil, "conteo de filas del periodo"),
@@ -4009,9 +4136,9 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
             _pieza(
                 "arranque-tendencia",
                 "grafico",
-                "Cómo va "
+                "¿Cómo va "
                 + (_nombre_llano(medida_efectiva) if medida_efectiva else "el volumen")
-                + " en el tiempo",
+                + " en el tiempo?",
                 {
                     "x": 0,
                     "y": 2,
@@ -4137,7 +4264,7 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
         _pieza(
             "arranque-detalle",
             "tabla",
-            "Detalle para comprobar",
+            "¿Qué filas lo forman?",
             # Alto 4 (D1): buscador de 44 + cabecera + filas
             # legibles enteras; con desglose top 10 cede a 3
             # para que las 12 barras no queden diminutas.
@@ -4150,7 +4277,7 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
         _pieza(
             "arranque-alertas",
             "alerta",
-            "Que me avise",
+            "¿Algo que avisar?",
             {"x": 8, "y": y_detalle, "ancho": 4, "alto": alto_detalle},
             {"rol": "alertas", "salida_id": perfil["salida_id"]},
             _procedencia(salida, perfil, "salud mínima y frescura de la salida"),
@@ -4166,7 +4293,7 @@ def _tercer_indicador(salida: dict, perfil: dict, medida: str | None) -> dict | 
         return _pieza(
             "arranque-proporcion",
             "indicador",
-            f"% {_nombre_llano(booleana['nombre'])}",
+            f"¿% {_nombre_llano(booleana['nombre'])}?",
             {"x": 8, "y": 0, "ancho": 4, "alto": 2},
             {
                 "rol": "indicador_booleana",
@@ -4182,7 +4309,7 @@ def _tercer_indicador(salida: dict, perfil: dict, medida: str | None) -> dict | 
         return _pieza(
             "arranque-distintos",
             "indicador",
-            f"Valores distintos de {_nombre_llano(identificador['nombre'])}",
+            f"¿Valores distintos de {_nombre_llano(identificador['nombre'])}?",
             {"x": 8, "y": 0, "ancho": 4, "alto": 2},
             {
                 "rol": "indicador_distintos",
@@ -4214,7 +4341,7 @@ def _tercer_indicador(salida: dict, perfil: dict, medida: str | None) -> dict | 
         return _pieza(
             "arranque-media",
             "indicador",
-            f"Media de {_nombre_llano(porcentaje['nombre'])}",
+            f"¿Media de {_nombre_llano(porcentaje['nombre'])}?",
             {"x": 8, "y": 0, "ancho": 4, "alto": 2},
             {
                 "rol": "indicador_media",
@@ -4234,7 +4361,7 @@ def _tercer_indicador(salida: dict, perfil: dict, medida: str | None) -> dict | 
         return _pieza(
             "arranque-anio",
             "indicador",
-            f"{_nombre_llano(anio['nombre']).capitalize()} más reciente",
+            f"¿{_nombre_llano(anio['nombre']).capitalize()} más reciente?",
             {"x": 8, "y": 0, "ancho": 4, "alto": 2},
             {
                 "rol": "indicador_anio",
@@ -4253,7 +4380,7 @@ def _tercer_indicador(salida: dict, perfil: dict, medida: str | None) -> dict | 
         return _pieza(
             "arranque-media",
             "indicador",
-            f"Media de {_nombre_llano(medida)}",
+            f"¿Media de {_nombre_llano(medida)}?",
             {"x": 8, "y": 0, "ancho": 4, "alto": 2},
             {"rol": "indicador_media", "salida_id": perfil["salida_id"], "medida": medida},
             _procedencia(salida, perfil, f"media de «{medida}» por fila"),
@@ -4289,11 +4416,9 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
         )
 
     def titulo_reparto(columna: str) -> str:
-        if perfiles[columna]["cardinalidad"] > 20:
-            return f"Top 10 de {_nombre_llano(columna)} y otros"
-        if perfiles[columna]["rol"] == "geografica":
-            return f"Dónde pasa: mapa de {_nombre_llano(columna)}"
-        return f"Reparto por {_nombre_llano(columna)}"
+        return _titulo_pregunta_reparto(
+            columna, perfiles[columna]["cardinalidad"],
+            geografica=perfiles[columna]["rol"] == "geografica")
 
     def posicion_reparto(columna: str) -> dict:
         # Top 10 con etiquetas enteras (D2/D9): ancho y alto de
@@ -4312,7 +4437,7 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
                 "clave": f"segunda-{_normalizar(segunda)}",
                 "titulo": titulo_reparto(segunda),
                 "motivo": (
-                    "Mapa de dónde pasa."
+                    "Mapa por comunidades: dónde pasa."
                     if es_geo
                     else "Segunda dimensión que más reparte."
                     + (
@@ -4358,12 +4483,12 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
         )
         propuesta_geo: dict[str, Any] = {
             "clave": f"geo-{_normalizar(geo['nombre'])}",
-            "titulo": f"Dónde pasa: mapa de {_nombre_llano(geo['nombre'])}",
-            "motivo": "Mapa de dónde pasa.",
+            "titulo": _titulo_pregunta_reparto(geo["nombre"], geografica=True),
+            "motivo": "Mapa por comunidades: dónde pasa.",
             "pieza": _pieza(
                 pieza_actual or "arranque-geo",
                 "grafico",
-                f"Dónde pasa: mapa de {_nombre_llano(geo['nombre'])}",
+                _titulo_pregunta_reparto(geo["nombre"], geografica=True),
                 {"x": 0, "y": 8, "ancho": 6, "alto": 4},
                 {
                     "rol": "geo",
@@ -4386,11 +4511,11 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
     if lat_col and lon_col and "arranque-mapa-puntos" not in en_panel:
         propuestas.append({
             "clave": "mapa-puntos",
-            "titulo": "Dónde pasa: mapa de puntos",
+            "titulo": "¿Dónde pasa? Mapa de puntos",
             "motivo": "Cada fila en su sitio, por su latitud y longitud.",
             "pieza": _pieza(
                 "arranque-mapa-puntos", "grafico",
-                "Dónde pasa: mapa de puntos",
+                "¿Dónde pasa? Mapa de puntos",
                 {"x": 0, "y": 8, "ancho": 6, "alto": 5},
                 {"rol": "mapa_puntos", "salida_id": perfil["salida_id"],
                  "medida": None, "columna": lon_col["nombre"],
@@ -4415,11 +4540,11 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
         c2 = next(d for d in dims_calor if d != c1)
         propuestas.append({
             "clave": f"mapa-calor-{_normalizar(c1)}-{_normalizar(c2)}",
-            "titulo": f"Mapa de calor: {_nombre_llano(c1)} por {_nombre_llano(c2)}",
+            "titulo": f"¿Cómo cruzan {_nombre_llano(c1)} y {_nombre_llano(c2)}?",
             "motivo": "Dónde se concentra: el color es la cifra.",
             "pieza": _pieza(
                 "arranque-mapa-calor", "grafico",
-                f"Mapa de calor: {_nombre_llano(c1)} por {_nombre_llano(c2)}",
+                f"¿Cómo cruzan {_nombre_llano(c1)} y {_nombre_llano(c2)}?",
                 {"x": 0, "y": 8, "ancho": 6, "alto": 5},
                 {"rol": "mapa_calor", "salida_id": perfil["salida_id"],
                  "medida": medida, "agregacion": agregacion,
@@ -4438,14 +4563,14 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
             propuestas.append(
                 {
                     "clave": f"top10-{_normalizar(dimension)}",
-                    "titulo": f"Top 10 de {_nombre_llano(dimension)} y otros",
+                    "titulo": f"¿Top 10 de {_nombre_llano(dimension)} y otros?",
                     "motivo": f"{perfiles[dimension]['cardinalidad']} valores en total: "
                     "10 que más pesan y «otros» con todo el periodo; "
                     "si el filtro deja menos, el título dirá cuántos quedan.",
                     "pieza": _pieza(
                         f"arranque-top10-{_normalizar(dimension)}",
                         "grafico",
-                        f"Top 10 de {_nombre_llano(dimension)} y otros",
+                        f"¿Top 10 de {_nombre_llano(dimension)} y otros?",
                         posicion_reparto(dimension),
                         {
                             "rol": "desglose",
@@ -4465,12 +4590,12 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
         propuestas.append(
             {
                 "clave": f"booleana-{_normalizar(booleana['nombre'])}",
-                "titulo": f"% {_nombre_llano(booleana['nombre'])}",
+                "titulo": f"¿% {_nombre_llano(booleana['nombre'])}?",
                 "motivo": "Proporción sí/no comparada.",
                 "pieza": _pieza(
                     "arranque-proporcion",
                     "indicador",
-                    f"% {_nombre_llano(booleana['nombre'])}",
+                    f"¿% {_nombre_llano(booleana['nombre'])}?",
                     {"x": 0, "y": 8, "ancho": 4, "alto": 2},
                     {
                         "rol": "indicador_booleana",
@@ -4490,12 +4615,12 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
         propuestas.append(
             {
                 "clave": f"distintos-{_normalizar(identificador['nombre'])}",
-                "titulo": f"Valores distintos de {_nombre_llano(identificador['nombre'])}",
+                "titulo": f"¿Valores distintos de {_nombre_llano(identificador['nombre'])}?",
                 "motivo": "Contar distintos y bajar al detalle.",
                 "pieza": _pieza(
                     "arranque-distintos",
                     "indicador",
-                    f"Valores distintos de {_nombre_llano(identificador['nombre'])}",
+                    f"¿Valores distintos de {_nombre_llano(identificador['nombre'])}?",
                     {"x": 0, "y": 8, "ancho": 4, "alto": 2},
                     {
                         "rol": "indicador_distintos",
@@ -4521,12 +4646,12 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
         propuestas.append(
             {
                 "clave": f"dispersion-{_normalizar(otra)}",
-                "titulo": f"{_nombre_llano(medida).capitalize()} frente a {_nombre_llano(otra)}",
+                "titulo": f"¿{_nombre_llano(medida).capitalize()} frente a {_nombre_llano(otra)}?",
                 "motivo": "Relación entre dos cifras.",
                 "pieza": _pieza(
                     "arranque-dispersion",
                     "grafico",
-                    f"{_nombre_llano(medida).capitalize()} frente a {_nombre_llano(otra)}",
+                    f"¿{_nombre_llano(medida).capitalize()} frente a {_nombre_llano(otra)}?",
                     {"x": 0, "y": 8, "ancho": 6, "alto": 3},
                     {
                         "rol": "dispersion",
@@ -4549,7 +4674,7 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
             propuestas.append(
                 {
                     "clave": f"cambiar-desglose-{_normalizar(dimension)}",
-                    "titulo": f"Cambiar el desglose a {_nombre_llano(dimension)}",
+                    "titulo": f"¿Y si se reparte por {_nombre_llano(dimension)}?",
                     "motivo": "Mismo hueco, otra dimensión.",
                     "cambia": "arranque-desglose",
                     "pieza": _pieza(
@@ -4592,12 +4717,12 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
             propuestas.append(
                 {
                     "clave": f"media-{_normalizar(nombre_col)}",
-                    "titulo": f"Media de {_nombre_llano(nombre_col)}",
+                    "titulo": f"¿Media de {_nombre_llano(nombre_col)}?",
                     "motivo": "Nota o porcentaje: se promedia por fila, nunca se suma.",
                     "pieza": _pieza(
                         f"arranque-media-{_normalizar(nombre_col)}",
                         "indicador",
-                        f"Media de {_nombre_llano(nombre_col)}",
+                        f"¿Media de {_nombre_llano(nombre_col)}?",
                         {"x": 0, "y": 8, "ancho": 4, "alto": 2},
                         {
                             "rol": "indicador_media",
@@ -4618,12 +4743,12 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
             propuestas.append(
                 {
                     "clave": f"anio-{_normalizar(nombre_col)}",
-                    "titulo": f"{_nombre_llano(nombre_col).capitalize()} más reciente",
+                    "titulo": f"¿{_nombre_llano(nombre_col).capitalize()} más reciente?",
                     "motivo": "Un año no se suma: se enseña el más reciente.",
                     "pieza": _pieza(
                         f"arranque-anio-{_normalizar(nombre_col)}",
                         "indicador",
-                        f"{_nombre_llano(nombre_col).capitalize()} más reciente",
+                        f"¿{_nombre_llano(nombre_col).capitalize()} más reciente?",
                         {"x": 0, "y": 8, "ancho": 4, "alto": 2},
                         {
                             "rol": "indicador_anio",
@@ -4647,12 +4772,12 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
             propuestas.append(
                 {
                     "clave": f"maximo-{_normalizar(medida)}",
-                    "titulo": f"Mayor {_nombre_llano(medida)}",
+                    "titulo": f"¿Mayor {_nombre_llano(medida)}?",
                     "motivo": "El valor más alto de una fila, comparado.",
                     "pieza": _pieza(
                         "arranque-maximo",
                         "indicador",
-                        f"Mayor {_nombre_llano(medida)}",
+                        f"¿Mayor {_nombre_llano(medida)}?",
                         {"x": 0, "y": 8, "ancho": 4, "alto": 2},
                         {
                             "rol": "indicador_maximo",
@@ -4674,12 +4799,12 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
             propuestas.append(
                 {
                     "clave": f"media-{_normalizar(medida)}",
-                    "titulo": f"Media de {_nombre_llano(medida)}",
+                    "titulo": f"¿Media de {_nombre_llano(medida)}?",
                     "motivo": "Por fila, con su comparación.",
                     "pieza": _pieza(
                         "arranque-media",
                         "indicador",
-                        f"Media de {_nombre_llano(medida)}",
+                        f"¿Media de {_nombre_llano(medida)}?",
                         {"x": 0, "y": 8, "ancho": 4, "alto": 2},
                         {
                             "rol": "indicador_media",
@@ -4695,12 +4820,12 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
             propuestas.append(
                 {
                     "clave": f"maximo-{_normalizar(medida)}",
-                    "titulo": f"Mayor {_nombre_llano(medida)}",
+                    "titulo": f"¿Mayor {_nombre_llano(medida)}?",
                     "motivo": "La fila más grande del periodo, comparada.",
                     "pieza": _pieza(
                         "arranque-maximo",
                         "indicador",
-                        f"Mayor {_nombre_llano(medida)}",
+                        f"¿Mayor {_nombre_llano(medida)}?",
                         {"x": 0, "y": 8, "ancho": 4, "alto": 2},
                         {
                             "rol": "indicador_maximo",

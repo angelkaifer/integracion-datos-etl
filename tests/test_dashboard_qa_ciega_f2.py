@@ -185,7 +185,7 @@ def test_d5_propuestas_sin_duplicar_geo_top10_id():
     assert not any(c.startswith("geo-") for c in claves)
     assert not any(c.startswith("cambiar-desglose") for c in claves)
     segunda = arranque["propuestas"][0]
-    assert "mapa de provincia" in segunda["titulo"]
+    assert "Mapa por comunidades" in segunda["titulo"]
     datos = calcular_pieza_arranque(segunda["pieza"], salida, arranque["perfil"], "ultimo")
     assert datos["tipo_grafico"] == "mapa"
     # Identificador con propuesta de distintos.
@@ -218,7 +218,7 @@ def test_d5_propuestas_sin_duplicar_geo_top10_id():
     roles = {c["nombre"]: c["rol"] for c in arranque_stock["perfil"]["columnas"]}
     assert roles["producto"] == "categorica"  # 25 valores no es identificador
     titulos = [p["titulo"] for p in arranque_stock["propuestas"]]
-    assert "Top 10 de producto y otros" in titulos
+    assert "¿Top 10 de producto y otros?" in titulos
     # Ciudad ya es la segunda pieza del panel: no se propone otra
     # vez como mapa (QA última vuelta F2-9, propuesta duplicada).
     assert "Dónde pasa: mapa de ciudad" not in titulos

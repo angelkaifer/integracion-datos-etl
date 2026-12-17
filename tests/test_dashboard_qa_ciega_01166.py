@@ -41,7 +41,7 @@ def _datos(arranque, salida, rol, seleccion="ultimo"):
 
 
 def test_version_01167():
-    assert __version__ == "0.11.97"
+    assert __version__ == "0.11.98"
 
 
 def test_f2_2_y_18_texto_con_sitio_reservado():
@@ -194,7 +194,7 @@ def test_f2_11_ciudad_es_mapa_no_anillo():
     )
     arranque = componer_arranque(salida)
     geo = _pieza(arranque, "geo")
-    assert "mapa de ciudad" in geo["titulo"]
+    assert "Mapa por comunidades" in geo["titulo"]
     datos = _datos(arranque, salida, "geo")
     assert datos["tipo_grafico"] == "mapa"
 

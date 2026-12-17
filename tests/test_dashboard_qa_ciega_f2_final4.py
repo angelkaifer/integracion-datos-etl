@@ -49,9 +49,9 @@ def _pieza(rol, columna=None):
 
 
 def test_version_01163():
-    assert __version__ == "0.11.97"
-    assert 'version = "0.11.97"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.97" in INTERFAZ
+    assert __version__ == "0.11.98"
+    assert 'version = "0.11.98"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.98" in INTERFAZ
 
 
 def test_d3_top10_con_sin_valor_nombra_diez():
@@ -67,7 +67,7 @@ def test_d3_top10_con_sin_valor_nombra_diez():
     assert len(nombrados) == 10
     assert "sin producto" in nombres and "Otros" in nombres
     assert sum(p["y"] for p in datos["puntos"]) == sum(f["importe"] for f in filas)
-    assert datos["extras"]["titulo_visible"] == "Top 10 de producto, «sin producto» y otros"
+    assert datos["extras"]["titulo_visible"] == "¿Top 10 de producto, «sin producto» y otros?"
     assert datos["extras"]["nombrados"] == 10
 
 
@@ -83,7 +83,7 @@ def test_d3_top10_periodo_corto_titulo_veraz():
         _pieza("desglose", "producto"), salida, arranque["perfil"], "ultimo"
     )
     assert len(datos["puntos"]) == 5
-    assert datos["extras"]["titulo_visible"] == ("Los 5 valores de producto en este periodo")
+    assert datos["extras"]["titulo_visible"] == ("¿Los 5 valores de producto en este periodo?")
     assert "Top 10" not in datos["resumen"]
     assert "en este periodo, 5 con nombre" in datos["resumen"]
 
