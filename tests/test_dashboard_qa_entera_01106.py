@@ -223,6 +223,6 @@ def test_d10_1024_navegacion_y_filtros_alcanzables():
 
 
 def test_version_01106():
-    assert 'version = "0.11.118"' in (
+    assert 'version = "0.11.119"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.118" in HTML
+    assert "dashboard.js?v=0.11.119" in HTML

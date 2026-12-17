@@ -5,6 +5,25 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.119] - 2026-12-17
+
+### Corregido
+
+- Dashboard F3, corrección 7 del Grupo 1 tras la re-QA acotada 6
+  de 0.11.118 (5 puntos: 4 cumple + 1 parcial), solo la pieza del
+  parcial 15. En modo edición, el asa de redimensión de la pieza
+  de tendencia tapaba la franja central de «Siguiente» y
+  «Minimizar» de la visita guiada en los pasos 2-3 y el clic
+  central con ratón no avanzaba: GridStack crea cada asa con
+  z-index 100 en línea, por encima de la guía (z 90), y la regla
+  propia del asa perdía contra el estilo en línea. Ahora el asa
+  en edición queda a z 20 con `!important`, sobre su pieza y bajo
+  la guía, los desplegables y las ventanas de pieza, sin mover la
+  guía, sin minimizarla sola y sin tocar barra ni avisos. Que la
+  guía tape un momento en la primera visita sigue siendo la
+  excepción decidida; lo contrario, un control tapando la guía,
+  ya no pasa.
+
 ## [0.11.118] - 2026-12-17
 
 ### Corregido

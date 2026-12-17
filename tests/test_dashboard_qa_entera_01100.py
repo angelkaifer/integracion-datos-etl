@@ -108,10 +108,10 @@ def test_extra_banda_persistencia_ultima_fila_a_todo_ancho():
 
 
 def test_version_0_11_100():
-    assert 'version = "0.11.118"' in (
+    assert 'version = "0.11.119"' in (
         RAIZ / "pyproject.toml"
     ).read_text(encoding="utf-8")
-    assert '__version__ = "0.11.118"' in (
+    assert '__version__ = "0.11.119"' in (
         RAIZ / "src/etlmaster/__init__.py"
     ).read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.118" in HTML
+    assert "dashboard.js?v=0.11.119" in HTML

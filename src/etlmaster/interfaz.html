@@ -2232,9 +2232,17 @@ main:has(#etapa-informes.visible){padding-top:.3rem}
 .total-visible,.detalle-herramientas .resumen-detalle{min-width:0}
 .dashboard-lienzo .pieza-dashboard:has(.detalle-herramientas){
   padding-bottom:.35rem}
-/* Asa de redimensionar visible y agarrrable editando. */
+/* Asa de redimensionar visible y agarrrable editando. El
+   z-index lleva !important porque GridStack crea cada asa con
+   z-index:100 en línea, por encima de la guía de primera visita
+   (z 90): en edición el asa de la tendencia tapaba la franja
+   central de «Siguiente»/«Minimizar» (pasos 2-3) y el clic
+   central no avanzaba (re-QA acotada 6, parcial 15). La guía
+   tapando un momento es la excepción decidida; un control de
+   pieza tapando la guía, no. A 20 el asa sigue sobre su pieza
+   y bajo guía (90), desplegables (92) y ventanas (96). */
 .dashboard-lienzo.editando .grid-stack-item>.ui-resizable-handle{
-  display:block!important;z-index:20}
+  display:block!important;z-index:20!important}
 .dashboard-lienzo.editando .grid-stack-item>.ui-resizable-se{
   width:26px;height:26px;cursor:nwse-resize;
   background:color-mix(in srgb,var(--flujo) 55%,transparent);
@@ -22824,6 +22832,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.118"></script>
+<script src="/activos/dashboard.js?v=0.11.119"></script>
 </body>
 </html>
