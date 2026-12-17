@@ -5,6 +5,27 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.101] - 2026-12-17
+
+### Corregido
+
+- Dashboard F2, parciales F2-4 y Extra de la QA entera sobre
+  la 0.11.100: con la banda de persistencia larga en 2 líneas
+  (periodo Todo; categoria = Hogar; importe desde 150;
+  buscador del detalle «Sevilla»; comparar con Alimentación)
+  la tarjeta ¿% pagado? medía 70 px de alto útil frente a 76
+  de contenido y la segunda línea de la nota se cortaba. El
+  texto de la banda era texto suelto en el flex y «Entendido»
+  envolvía a una segunda fila de botones (banda de 58 px);
+  ahora el texto envuelve en su hueco flexible y los botones
+  quedan en su fila sea cual sea el largo de la banda (36 px
+  en el caso QA, panel en una pantalla a 1366×768). La nota
+  compacta lleva su propio tamaño e interlineado en vez de
+  heredar los 16 px del cuerpo. Y como red para cualquier
+  banda o combinación de filtros: si una tarjeta compacta
+  recorta su contenido, la celda sube lo justo y el panel
+  crece declarado largo en vez de esconder texto.
+
 ## [0.11.100] - 2026-12-17
 
 ### Corregido

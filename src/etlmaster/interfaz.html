@@ -3416,6 +3416,35 @@ button.desglose-fila:hover,button.anillo-fila:hover{
 .pieza-dashboard:fullscreen .indicador-resumen,
 .pieza-dashboard.vista-ampliada .indicador-resumen{display:block;
   font-size:1.05rem;margin:0;padding-right:0!important}
+/* F2-4/Extra QA entera 0.11.100: banda de persistencia larga
+   (2 líneas, con buscador) recortaba el % pagado (70 < 76).
+   Tres capas, ninguna esconde texto ni baja de 24 px:
+   1) La nota compacta lleva su propio tamaño: heredaba el
+      interlineado de 16 px del cuerpo y cada línea de nota
+      medía ~17 px en vez de ~12.
+   2) La banda no envuelve los botones a una segunda fila: el
+      texto (aviso-filtros-texto) envuelve en su hueco flexible
+      y Quitar/Entendido quedan en la fila, sea cual sea el
+      largo de la banda. En pantalla estrecha sí envuelven,
+      para no aplastar el texto en una columna.
+   3) En dashboard.js, si aun así una tarjeta compacta recorta
+      (cualquier banda/filtros), la celda sube lo justo y el
+      panel crece declarado largo en vez de cortar. */
+.dashboard-lienzo.compacto .indicador-nota{
+  font-size:.68em;line-height:1.12}
+.dashboard-lienzo.compacto .indicador-comparacion,
+.dashboard-lienzo.compacto .indicador-resumen{font-size:1em}
+.dashboard-contexto .dashboard-filtros .aviso-filtros-persistidos{
+  flex-wrap:nowrap;line-height:1.18}
+.dashboard-lienzo.ajustando-celda .grid-stack-item{
+  transition:none!important}
+.aviso-filtros-texto{flex:1 1 auto;min-width:0;
+  overflow-wrap:anywhere}
+@media (max-width:700px){
+  .dashboard-contexto .dashboard-filtros .aviso-filtros-persistidos{
+    flex-wrap:wrap}
+  .aviso-filtros-texto{flex:1 1 100%}
+}
 </style>
 </head>
 <body>
@@ -22224,6 +22253,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.100"></script>
+<script src="/activos/dashboard.js?v=0.11.101"></script>
 </body>
 </html>

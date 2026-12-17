@@ -2035,6 +2035,26 @@ const PanelDashboard = (() => {
   function celdaEsCompacta(celda) {
     return celda < techoCeldaLienzo() || celda <= 56;
   }
+  /* Cuánto hay que subir la celda para que ninguna tarjeta
+     compacta recorte su contenido (scrollHeight > clientHeight
+     con overflow hidden). Las piezas con scroll interno propio
+     (tabla, desglose) miden sh == ch: su contenido se alcanza
+     dentro y no fuerzan la subida. */
+  function subidaPorRecorte(zona) {
+    let subida = 0;
+    zona.querySelectorAll(".pieza-dashboard").forEach((pieza) => {
+      if (pieza.classList.contains("vista-ampliada")) return;
+      const deficit = pieza.scrollHeight - pieza.clientHeight;
+      if (deficit <= 1) return;
+      const item = pieza.closest(".grid-stack-item");
+      const nodo = item && item.gridstackNode;
+      const alto = Math.max(1,
+        (nodo && nodo.h) ||
+        parseInt((item && item.getAttribute("gs-h")) || "2", 10) || 2);
+      subida = Math.max(subida, Math.ceil((deficit + 2) / alto));
+    });
+    return subida;
+  }
   function ajustarCeldaLienzo(zona) {
     if (!PD.rejilla || PD.editando || !PD.filasRejilla || !zona) return;
     /* Top absoluto: con la página desplazada (salir de edición
@@ -2044,19 +2064,52 @@ const PanelDashboard = (() => {
       (zona.getBoundingClientRect().top + window.scrollY) -
       RESERVA_PIE_LIENZO;
     const techo = techoCeldaLienzo();
-    const nueva = Math.max(38,
+    let celda = Math.max(38,
       Math.min(techo, Math.floor(disponible / PD.filasRejilla)));
-    if (Math.abs(nueva - (PD.celdaActual || 0)) >= 3 ||
-        zona.classList.contains("compacto") !== celdaEsCompacta(nueva)) {
-      PD.celdaActual = nueva;
-      zona.classList.toggle("compacto", celdaEsCompacta(nueva));
-      try { PD.rejilla.cellHeight(nueva); } catch (e) { /* sin rejilla */ }
+    const compacto = celdaEsCompacta(celda);
+    /* Una pantalla manda hasta donde el contenido cabe: con
+       banda de persistencia larga (2 líneas) o muchos filtros
+       la celda de una pantalla recortaba la nota del % pagado
+       (70 < 76, F2-4/Extra QA entera 0.11.100). Sea cual sea la
+       banda o los filtros, si una tarjeta compacta recorta, la
+       celda sube lo justo y el panel crece declarado largo en
+       vez de esconder texto. Compacto se mantiene al subir:
+       el contenido no compacto es más alto y nunca ayuda. */
+    const celdaMaxima = Math.max(techo,
+      Math.round(160 * (definicion().zoom || 1)));
+    const claseCambia =
+      zona.classList.contains("compacto") !== compacto;
+    let aplicada = claseCambia ? null : PD.celdaActual;
+    /* Sin transición durante el ajuste: GridStack anima el
+       alto y medir el recorte a mitad de animación sumaba el
+       mismo déficit en cada vuelta (celda 44 → 114). */
+    zona.classList.add("ajustando-celda");
+    void zona.offsetHeight;
+    for (let intento = 0; intento < 8; intento++) {
+      if (aplicada !== celda ||
+          zona.classList.contains("compacto") !== compacto) {
+        zona.classList.toggle("compacto", compacto);
+        try { PD.rejilla.cellHeight(celda); } catch (e) { /* sin rejilla */ }
+        aplicada = celda;
+      }
+      if (!compacto || celda >= celdaMaxima) break;
+      const subida = subidaPorRecorte(zona);
+      if (!subida) break;
+      celda = Math.min(celdaMaxima, celda + subida);
+    }
+    zona.classList.remove("ajustando-celda");
+    if (aplicada !== null &&
+        (aplicada !== PD.celdaActual || claseCambia)) {
+      PD.celdaActual = aplicada;
       for (const grafico of PD.graficos) {
         try { grafico.resize(); } catch (e) { /* ya fuera */ }
       }
       ajustarTotalesVisibles();
-      declararUnaPantalla(zona);
     }
+    declararUnaPantalla(zona);
+    /* Y otra vez asentado el alto: el aviso «Panel largo» no
+       queda heredado de un ajuste intermedio. */
+    requestAnimationFrame(() => declararUnaPantalla(zona));
   }
   function pintarLienzo() {
     const zona = $("dashboard-lienzo");
@@ -2725,8 +2778,15 @@ const PanelDashboard = (() => {
     }
     const avisoPuestosHtml = mostrarAvisoPuestos
       ? '<span class="aviso-filtros-persistidos" role="status">' +
+        /* Texto en su propio span flexible: como texto suelto
+           en el flex, una banda larga envolvía «Entendido» a
+           una segunda fila de botones y robaba ~28 px al
+           lienzo hasta recortar el % pagado (F2-4/Extra QA
+           entera 0.11.100). Ahora el texto envuelve dentro de
+           su hueco y los botones no bajan de fila. */
+        '<span class="aviso-filtros-texto">' +
         "De la vez anterior (guardado automático): " +
-        escapar(puestos.join("; ")) +
+        escapar(puestos.join("; ")) + "</span>" +
         ' <button type="button" class="boton secundario" ' +
         'data-quitar-filtros>Quitar filtros</button>' +
         ' <button type="button" class="boton secundario" ' +
@@ -3297,7 +3357,7 @@ const PanelDashboard = (() => {
        en una pantalla en vez de crecer por abajo (Extra). */
     const altoBarra = barra.getBoundingClientRect().height;
     if (PD.filtrosAltoPrevio !== undefined &&
-        Math.abs(altoBarra - PD.filtrosAltoPrevio) >= 10) {
+        Math.abs(altoBarra - PD.filtrosAltoPrevio) >= 4) {
       requestAnimationFrame(() =>
         ajustarCeldaLienzo($("dashboard-lienzo")));
     }
