@@ -191,7 +191,7 @@ def test_salud_huecos_duplicados_negativos_y_sin_maximo():
     )
     perfil = perfilar_salida(salida)
     mensajes = [m for _n, m, _d in _avisos_salud(salida, perfil)]
-    assert any("categoria" in m and "25 %" in m for m in mensajes)
+    assert any("categoría" in m and "25 %" in m for m in mensajes)
     assert any("importe" in m and "hueco" in m for m in mensajes)
     assert any("negativos" in m for m in mensajes)
     assert any("repetidas exactas" in m for m in mensajes)
@@ -239,10 +239,10 @@ def test_velocidad_vias_rapidas_sin_cambiar_cifras():
 
 
 def test_version_0_11_102():
-    assert 'version = "0.11.106"' in (RAIZ / "pyproject.toml").read_text(
+    assert 'version = "0.11.107"' in (RAIZ / "pyproject.toml").read_text(
         encoding="utf-8"
     )
-    assert '__version__ = "0.11.106"' in (
+    assert '__version__ = "0.11.107"' in (
         RAIZ / "src/etlmaster/__init__.py"
     ).read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.106" in HTML
+    assert "dashboard.js?v=0.11.107" in HTML

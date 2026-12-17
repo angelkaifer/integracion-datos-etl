@@ -130,7 +130,7 @@ def test_d3_salud_datos_rotos_alerta_y_contexto():
     )
     assert alerta["nivel"] == "rojo"
     assert "descartadas" in alerta["mensaje"]
-    assert "importe_roto" in alerta["detalle"]  # la columna rota también consta
+    assert "importe roto" in alerta["detalle"]  # la columna rota también consta
     # Tendencia de un punto no se pinta; sin gráfico no queda hueco.
     ids = [p["id"] for p in arranque["definicion"]["piezas"]]
     assert "arranque-tendencia" not in ids

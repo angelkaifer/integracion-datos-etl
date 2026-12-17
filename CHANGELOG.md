@@ -5,6 +5,28 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.107] - 2026-12-17
+
+### Corregido
+
+- Dashboard F2, 9 parciales de la re-QA entera sobre la 0.11.106
+  (30 puntos = 21 cumple + 9 parcial + 0 no cumple). Un día con
+  horas y su última hora presente (00-23) ya no se declara
+  incompleto ni se compara como tramo equivalente. «Otros» del
+  top 10 se ve siempre en fila fija con su barra y las barras
+  nombradas escalan entre ellas. El menú de categoría usa
+  casillas proporcionadas y no tapa media pantalla. Sin columna
+  temporal, Comparar ya no ofrece «periodo anterior». La guía C
+  sigue opaca y sin salida antes de Terminar (decisión de Angel)
+  y tapa menos lo no enseñado. En edición la comparación se lee
+  entera y el rombo no pisa el texto. Con extremos y nombres
+  largos el desglose enseña sus categorías y el detalle varias
+  filas, con el nombre entero en title y tabla exacta. Los
+  menús se reanclan a su botón tras el pintado. Cabeceras y
+  alertas nombran en lenguaje de negocio («importe», no
+  «importe_eur»), el anuncio ya no dice «.:» y los resúmenes de
+  gráfico se leen a tamaño legible también en compacto.
+
 ## [0.11.106] - 2026-12-17
 
 ### Corregido

@@ -38,9 +38,9 @@ def _salida(columnas, filas, nombre="Resultado"):
 
 
 def test_version_01162():
-    assert __version__ == "0.11.106"
-    assert 'version = "0.11.106"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.106" in INTERFAZ
+    assert __version__ == "0.11.107"
+    assert 'version = "0.11.107"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.107" in INTERFAZ
 
 
 def test_p7_p14_categoria_unica_mas_de_20_desglose_top10():
@@ -69,7 +69,7 @@ def test_p7_p14_categoria_unica_mas_de_20_desglose_top10():
     assert datos["puntos"][-1]["x"] == "Otros"
     assert datos["puntos"][-1]["y"] == 1200.0
     assert sum(p["y"] for p in datos["puntos"]) == 3250
-    assert "Top 10 de categoria" in datos["resumen"]
+    assert "Top 10 de categoría" in datos["resumen"]
 
 
 def test_p7_producto_unico_y_nota_larga_sigue_texto():

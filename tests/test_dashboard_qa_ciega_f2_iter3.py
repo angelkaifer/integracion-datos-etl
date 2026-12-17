@@ -45,8 +45,8 @@ def _pieza(arranque, id_):
 
 
 def test_version_01157():
-    assert __version__ == "0.11.106"
-    assert 'version = "0.11.106"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert __version__ == "0.11.107"
+    assert 'version = "0.11.107"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 @pytest.fixture()
@@ -166,7 +166,7 @@ def test_d3_texto_30_valores_top10_otros_no_identificador():
     arranque = componer_arranque(salida)
     roles = {c["nombre"]: c["rol"] for c in arranque["perfil"]["columnas"]}
     assert roles["categoria"] == "categorica"
-    top = next(p for p in arranque["propuestas"] if "Top 10 de categoria" in p["titulo"])
+    top = next(p for p in arranque["propuestas"] if "Top 10 de categoría" in p["titulo"])
     datos = calcular_pieza_arranque(top["pieza"], salida, arranque["perfil"], "todo")
     assert len(datos["puntos"]) == 11
     # «Otros» al final aunque mande (QA 0.11.66, F2-5).
@@ -174,7 +174,7 @@ def test_d3_texto_30_valores_top10_otros_no_identificador():
     assert [p["y"] for p in datos["puntos"][:-1]] == sorted(
         (p["y"] for p in datos["puntos"][:-1]), reverse=True)
     assert sum(p["y"] for p in datos["puntos"]) == sum(f["importe"] for f in filas)
-    assert "Top 10 de categoria" in datos["resumen"]
+    assert "Top 10 de categoría" in datos["resumen"]
 
 
 def test_d4_deshacer_visible_en_lectura():

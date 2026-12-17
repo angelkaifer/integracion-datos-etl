@@ -371,6 +371,10 @@ def _nombre_llano(nombre: str) -> str:
         "direccion": "dirección",
         "poblacion": "población",
         "region": "región",
+        "categoria": "categoría",
+        "cliente": "cliente",
+        "numero": "número",
+        "codigo": "código",
     }
     if partes and partes[0] == "pct":
         resto = " ".join(acentos.get(parte, parte) for parte in partes[1:])
@@ -684,7 +688,7 @@ def _texto_extremos(perfil_columna: dict) -> str | None:
     clase = "imposible" if extremos.get("imposibles") else "extremo"
     return (
         f"{_plural(cuantos, 'valor', 'valores')} {clase}"
-        f"{'s' if cuantos != 1 else ''} en «{perfil_columna['nombre']}»"
+        f"{'s' if cuantos != 1 else ''} en «{_nombre_llano(perfil_columna['nombre'])}»"
         + (f" ({ejemplos})" if ejemplos else "")
         + ": incluido tal cual."
     )
@@ -715,7 +719,7 @@ def _texto_extremos_en(perfil_columna: dict, valores_presentes) -> str | None:
     cuantos = len(presentes)
     return (
         f"{_plural(cuantos, 'valor', 'valores')} {clase}"
-        f"{'s' if cuantos != 1 else ''} en «{perfil_columna['nombre']}»"
+        f"{'s' if cuantos != 1 else ''} en «{_nombre_llano(perfil_columna['nombre'])}»"
         f" ({ejemplos}): incluido tal cual."
     )
 
@@ -1426,7 +1430,13 @@ def _filas_periodo(
         incompleto = es_ultimo and hasta_datos < fin and not (
             granularidad != "dia"
             and hasta_datos.date() >= (fin - timedelta(days=1)).date()
-        ) and not (granularidad == "dia" and tipo == "fecha")
+        ) and not (granularidad == "dia" and tipo == "fecha") and not (
+            # Día con horas y su última hora presente (00-23):
+            # el día está cubierto aunque el último dato sea de
+            # las 23:15 y no de las 23:59 (D1 re-QA 0.11.106).
+            granularidad == "dia" and hasta_datos.hour == 23
+            and hasta_datos.date() == inicio.date()
+        )
         if incompleto:
             if desde_datos > inicio_anterior:
                 return [], (
@@ -3883,7 +3893,7 @@ def _calcular_pieza_arranque(
             # Declarada, no escondida (D15′): la columna viene así
             # en las filas que miras y se enseña tal cual.
             resumen += (
-                f" «{vacia['nombre']}» viene vacía en las "
+                f" «{_nombre_llano(vacia['nombre'])}» viene vacía en las "
                 f"{_miles(vacia['filas'])} filas que miras: se enseña "
                 "declarada, no se esconde."
             )
@@ -3942,9 +3952,9 @@ def _calcular_pieza_arranque(
             # medida no se dice que la medida está completa.
             partes = []
             if perfil.get("medida_principal"):
-                partes.append(f"«{perfil['medida_principal']}» completa")
+                partes.append(f"«{_nombre_llano(perfil['medida_principal'])}» completa")
             if perfil.get("dimension_explica"):
-                partes.append(f"«{perfil['dimension_explica']}» completa")
+                partes.append(f"«{_nombre_llano(perfil['dimension_explica'])}» completa")
             detalle = (
                 " y ".join(partes) + "; salida al día." if partes else "La salida está al día."
             )
@@ -4101,6 +4111,11 @@ def _aviso_periodo_parcial(perfil: dict, seleccion: Any) -> str | None:
         # Día con horas: incompleto si aún no llega a su última
         # hora; sin hora en los datos, el día está cerrado.
         if rango.get("tipo_temporal") != "fecha_hora":
+            return None
+        if hasta.hour == 23:
+            # La última hora del día está en los datos (00-23):
+            # no se declara incompleto un día cubierto porque
+            # el último dato sea de las 23:15 (D1 re-QA 0.11.106).
             return None
         if hasta.time() >= datetime.max.time().replace(microsecond=0):
             return None
@@ -4362,7 +4377,7 @@ def _avisos_salud(
             # no figuran sanas en el perfil.
             detalle_descartes = (
                 "Columnas con filas descartadas: " + ", ".join(
-                    f"«{c['nombre']}» ({_miles(c['descartadas'])})"
+                    f"«{_nombre_llano(c['nombre'])}» ({_miles(c['descartadas'])})"
                     for c in con_descartes) + ". " + detalle_descartes)
         avisos.append(
             (
@@ -4383,7 +4398,7 @@ def _avisos_salud(
             perfil.get("segunda_dimension"),
         ):
             return (
-                f"En el reparto entran como «sin {columna['nombre']}» "
+                f"En el reparto entran como «sin {_nombre_llano(columna['nombre'])}» "
                 "para que el total cuadre; no se reparten entre las "
                 "categorías con valor."
             )
@@ -4419,7 +4434,7 @@ def _avisos_salud(
             if es_medida_que_manda(columna) and not alimenta:
                 detalle = (
                     f"Es la medida que debería mandar y con más de la mitad "
-                    f"de huecos no se propone el total de «{columna['nombre']}»: "
+                    f"de huecos no se propone el total de «{_nombre_llano(columna['nombre'])}»: "
                     "sumaría solo una parte y parecería el total. "
                     "Corrige en «3 · Trabajo»."
                 )
@@ -4443,7 +4458,7 @@ def _avisos_salud(
                 (
                     0 if manda else 1 if columna["pct_vacios"] >= 75 else 2,
                     "rojo" if columna["pct_vacios"] >= 75 or manda else "ambar",
-                    f"«{columna['nombre']}» está vacía en el "
+                    f"«{_nombre_llano(columna['nombre'])}» está vacía en el "
                     f"{columna['pct_vacios']:.0f} % de las filas",
                     detalle,
                 )
@@ -4456,7 +4471,7 @@ def _avisos_salud(
                 (
                     1 if columna["pct_vacios"] >= 25 else 2,
                     "ambar",
-                    f"«{columna['nombre']}» falta en el {columna['pct_vacios']:.0f} % de las filas",
+                    f"«{_nombre_llano(columna['nombre'])}» falta en el {columna['pct_vacios']:.0f} % de las filas",
                     f"{_plural(columna['vacios'], 'fila', 'filas')} sin fecha quedan "
                     "fuera del filtro de periodo y de la tendencia: las cifras "
                     "del periodo no incluyen esas filas.",
@@ -4470,7 +4485,7 @@ def _avisos_salud(
                 (
                     2,
                     "ambar",
-                    f"«{columna['nombre']}» tiene {_plural(columna['vacios'], 'hueco', 'huecos')}",
+                    f"«{_nombre_llano(columna['nombre'])}» tiene {_plural(columna['vacios'], 'hueco', 'huecos')}",
                     texto_huecos(columna),
                 )
             )
@@ -4489,13 +4504,13 @@ def _avisos_salud(
                 (
                     2,
                     "ambar",
-                    f"«{columna['nombre']}» está vacía en el "
+                    f"«{_nombre_llano(columna['nombre'])}» está vacía en el "
                     f"{columna['pct_vacios']:.0f} % de las filas",
                     texto_huecos(columna)
                     if columna["nombre"]
                     in (perfil.get("dimension_explica"), perfil.get("segunda_dimension"))
                     else "Si se propone su reparto, los huecos entran "
-                    f"como «sin {columna['nombre']}» para que el total cuadre."
+                    f"como «sin {_nombre_llano(columna['nombre'])}» para que el total cuadre."
                     if columna["rol"] in ("geografica", "categorica")
                     else "Las cifras suman solo las filas con valor; "
                     "los huecos no cuentan como cero.",
@@ -4520,7 +4535,7 @@ def _avisos_salud(
                     (
                         3,
                         "ambar",
-                        f"«{columna['nombre']}» trae "
+                        f"«{_nombre_llano(columna['nombre'])}» trae "
                         f"{_plural(negativos_mirados, 'valor negativo', 'valores negativos')}",
                         "Cuentan tal cual en las cifras que miras (pueden ser "
                         "devoluciones o ajustes); si no esperabas negativos, "
@@ -4530,18 +4545,18 @@ def _avisos_salud(
         if columna["imposibles"]:
             if es_medida_que_manda(columna):
                 mensaje = (
-                    f"«{columna['nombre']}» está roto: "
+                    f"«{_nombre_llano(columna['nombre'])}» está roto: "
                     f"{_plural(columna['imposibles'], 'valor imposible', 'valores imposibles')}"
                 )
                 detalle = (
                     "Es la medida que debería mandar y esos valores no "
-                    f"encajan: no hay total de «{columna['nombre']}» en esta "
+                    f"encajan: no hay total de «{_nombre_llano(columna['nombre'])}» en esta "
                     "pantalla y quedan fuera de las cifras; corrige en "
                     "«3 · Trabajo»."
                 )
             elif columna["rol"] == "temporal":
                 mensaje = (
-                    f"«{columna['nombre']}» está rota: "
+                    f"«{_nombre_llano(columna['nombre'])}» está rota: "
                     f"{_plural(columna['imposibles'], 'valor imposible', 'valores imposibles')}"
                 )
                 detalle = (
@@ -4551,7 +4566,7 @@ def _avisos_salud(
                 )
             else:
                 mensaje = (
-                    f"«{columna['nombre']}» trae "
+                    f"«{_nombre_llano(columna['nombre'])}» trae "
                     f"{_plural(columna['imposibles'], 'valor imposible', 'valores imposibles')}"
                 )
                 detalle = (

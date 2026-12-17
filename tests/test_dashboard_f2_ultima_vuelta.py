@@ -42,9 +42,9 @@ def _columna(perfil, nombre):
 
 
 def test_version_01165():
-    assert __version__ == "0.11.106"
-    assert 'version = "0.11.106"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.106" in INTERFAZ
+    assert __version__ == "0.11.107"
+    assert 'version = "0.11.107"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.107" in INTERFAZ
 
 
 def test_f2_10_nota_libre_un_valor_no_es_categorica():
@@ -130,7 +130,7 @@ def test_f2_11_categoria_mitad_vacia_no_sana_ni_manda():
     assert perfil["dimension_explica"] == "canal"
     resultado = componer_arranque(salida)
     alerta = resultado["contexto"]["alerta"]
-    assert "categoria" in alerta["mensaje"] and "50 %" in alerta["mensaje"]
+    assert "categoría" in alerta["mensaje"] and "50 %" in alerta["mensaje"]
 
 
 def test_f2_11_importe_roto_encabeza_alerta_y_cabecera():

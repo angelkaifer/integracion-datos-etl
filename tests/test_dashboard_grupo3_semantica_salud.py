@@ -201,7 +201,7 @@ def test_una_sola_categoria_explicada_por_filtro():
 
 
 def test_version_01171():
-    assert __version__ == "0.11.106"
+    assert __version__ == "0.11.107"
 
 
 def test_mapa_geo_niveles_codigos_ine_y_no_reconocidos():

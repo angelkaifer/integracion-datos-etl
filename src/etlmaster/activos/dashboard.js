@@ -109,6 +109,39 @@ const PanelDashboard = (() => {
       }
     }
   }
+  function nombreLegible(nombre) {
+    /* Nombre de columna en lenguaje de negocio (D9 re-QA
+       0.11.106): la cabecera del detalle decía «importe_eur» y
+       «categoria_con_nombre_muy_largo». El crudo sigue en
+       procedencia y en el title de la cabecera. */
+    let partes = String(nombre || "").toLowerCase()
+      .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+      .split("_").filter(Boolean);
+    if (partes.length > 1 && ["id", "cod", "codigo"].includes(partes[0])) {
+      partes = partes.slice(1);
+    }
+    if (partes.length > 1 &&
+        ["id", "cod", "codigo", "eur", "euro", "euros"]
+          .includes(partes[partes.length - 1])) {
+      partes = partes.slice(0, -1);
+    }
+    const acentos = { anio: "año", ano: "año", categoria: "categoría",
+      region: "región", telefono: "teléfono", direccion: "dirección",
+      poblacion: "población", numero: "número", codigo: "código" };
+    if (partes.length && partes[partes.length - 1] === "pct") {
+      const resto = partes.slice(0, -1)
+        .map((parte) => acentos[parte] || parte).join(" ");
+      return resto ? resto + " (%)" : "%";
+    }
+    if (partes.length && partes[0] === "pct") {
+      const resto = partes.slice(1)
+        .map((parte) => acentos[parte] || parte).join(" ");
+      return resto ? "% de " + resto : "%";
+    }
+    const llano = partes.map((parte) => acentos[parte] || parte).join(" ");
+    return llano ? llano[0].toUpperCase() + llano.slice(1)
+      : String(nombre || "");
+  }
   function definicion() { return PD.panel.definicion; }
   function piezas() { return definicion().piezas || []; }
   function piezaPorId(id) { return piezas().find((p) => p.id === id) || null; }
@@ -952,7 +985,13 @@ const PanelDashboard = (() => {
       const esOrdenada = orden && orden.columna === columna.nombre;
       const vacia = sem[columna.nombre] &&
         sem[columna.nombre].vacia_en_detalle;
-      const etiquetaCol = escapar(columna.nombre) +
+      const nombreCol = (sem[columna.nombre] &&
+          sem[columna.nombre].nombre_llano)
+        ? sem[columna.nombre].nombre_llano[0].toUpperCase() +
+          sem[columna.nombre].nombre_llano.slice(1)
+        : nombreLegible(columna.nombre);
+      const etiquetaCol = '<span title="' + escapar(columna.nombre) +
+        '">' + escapar(nombreCol) + "</span>" +
         /* Vacía declarada en la propia cabecera (D15′), no solo
            en un title: «vacio · vacía». */
         (vacia ? " · vacía" : "") +
@@ -971,7 +1010,7 @@ const PanelDashboard = (() => {
             : "") + '><button type="button" class="orden-detalle" ' +
           'data-orden-detalle="' + escapar(ordenable.piezaId) +
           '" data-orden-columna="' + escapar(columna.nombre) +
-          '" aria-label="Ordenar por ' + escapar(columna.nombre) +
+          '" aria-label="Ordenar por ' + escapar(nombreCol) +
           " " + siguiente + '">' + etiquetaCol +
           (esOrdenada
             ? ' <span aria-hidden="true">' +
@@ -995,9 +1034,15 @@ const PanelDashboard = (() => {
         const textoCelda = formatear(columna, fila[columna.nombre]);
         /* D9: nota larga truncada en la fila con acceso al texto
            completo (title), sin esconderlo. */
+        /* D7: en compacto la celda larga se lee en 2 líneas con
+           «…» (entera en title y en «Ver todas»): una categoría
+           de 6 líneas dejaba 1 sola fila visible. */
+        const interiorCelda = compacta
+          ? '<span class="celda-detalle">' + escapar(textoCelda) + "</span>"
+          : escapar(textoCelda);
         return "<td" + (String(textoCelda).length > 40
           ? ' title="' + escapar(textoCelda) + '"' : "") + ">" +
-          escapar(textoCelda) + "</td>";
+          interiorCelda + "</td>";
       }).join("") + "</tr>";
     }
     return html + "</tbody></table>";
@@ -1265,9 +1310,18 @@ const PanelDashboard = (() => {
         const totalAnillo = datos.tipo_grafico === "anillo"
           ? puntos.reduce((suma, punto) => suma + (Number(punto.y) || 0), 0)
           : 0;
-        const mayor = Math.max(0, ...puntos.map((punto) =>
+        /* «Otros» no manda en la escala ni se esconde bajo el
+           scroll (D2 re-QA 0.11.106): con 6.750 € las barras de
+           600-825 € se leían como un punto. Las nombradas escalan
+           entre ellas y «Otros» va en fila fija visible debajo,
+           declarada como suma de las restantes. */
+        const otrosPunto = puntos.find((punto) =>
+          String(punto.x) === "Otros");
+        const nombrados = otrosPunto
+          ? puntos.filter((punto) => punto !== otrosPunto) : puntos;
+        const mayor = Math.max(0, ...nombrados.map((punto) =>
           Math.abs(Number(punto.y) || 0)));
-        const filas = puntos.map((punto) => {
+        const filas = nombrados.map((punto) => {
           const valor = Number(punto.y);
           const ancho = mayor && Number.isFinite(valor)
             ? Math.max(1, Math.round(100 * Math.abs(valor) / mayor)) : 0;
@@ -1289,12 +1343,22 @@ const PanelDashboard = (() => {
               '">' + interior + "</button>"
             : '<div class="desglose-fila">' + interior + "</div>";
         }).join("");
+        const filaOtros = otrosPunto
+          ? '<div class="desglose-otros" title="Suma de las ' +
+            'categorías que no entran en el top 10">' +
+            '<span class="desglose-nombre">Otros (suma de las ' +
+            'restantes)</span>' +
+            '<span class="desglose-pista"><span class="desglose-barra' +
+            ' otros" style="width:100%"></span></span>' +
+            '<span class="desglose-valor">' +
+            escapar(cifra(otrosPunto.y)) + "</span></div>"
+          : "";
         return '<div class="desglose-lista' +
-          (puntos.length > 6 ? " dos-columnas" : "") +
+          (nombrados.length > 6 ? " dos-columnas" : "") +
           '" tabindex="0" role="region" ' +
           'aria-label="Reparto «' + escapar(pieza.titulo) + "»: " +
-          puntos.length + ' categorías, desplaza para verlas todas">' +
-          filas + "</div>" +
+          puntos.length + ' categorías">' +
+          filas + "</div>" + filaOtros +
           resumenGraficoHtml(pieza, datos, cifra, nota) +
           (puntos.length > 11
             ? '<p class="suave desglose-ayuda">Desplaza la lista para ver ' +
@@ -2650,7 +2714,8 @@ const PanelDashboard = (() => {
       pintarContexto();
       const noRecalculables = respuesta.no_recalculables || [];
       const cuantasRecalculadas = (respuesta.piezas || []).length;
-      anunciar((motivo || "Filtro aplicado") + ": " +
+      anunciar(String(motivo || "Filtro aplicado")
+        .replace(/\.+\s*$/, "") + ": " +
         cuantasRecalculadas +
         (cuantasRecalculadas === 1
           ? " pieza recalculada" : " piezas recalculadas") +
@@ -2840,11 +2905,26 @@ const PanelDashboard = (() => {
     const filtroCategoria = filtros.find((f) =>
       f.opciones && f.opciones.arranque &&
       f.opciones.arranque.rol === "filtro_categoria");
+    /* Sin columna temporal no hay periodo anterior que ofrecer
+       (D4 re-QA 0.11.106): comparar sigue siendo objetivo u
+       otra categoría, y un modo guardado «periodo» se lee como
+       la primera comparación posible sin aplicar nada solo. */
+    const perfilComparar = (arranqueActual() || {}).perfil || {};
+    const hayTemporalComparar = Boolean(perfilComparar.temporal) ||
+      filtros.some((f) => f.opciones && f.opciones.arranque &&
+        f.opciones.arranque.rol === "filtro_periodo");
+    if (!hayTemporalComparar && comparacion.modo === "periodo") {
+      comparacion.modo = filtroCategoria ? "categoria" : "objetivo";
+    }
+    const modosComparar = hayTemporalComparar
+      ? [["periodo", "periodo anterior"],
+         ["objetivo", "un objetivo"],
+         ["categoria", "otra categoría"]]
+      : [["objetivo", "un objetivo"],
+         ["categoria", "otra categoría"]];
     html += '<span class="comparar-dashboard"><label>Comparar ' +
       '<select data-comparar-modo aria-label="Comparar contra">' +
-      [["periodo", "periodo anterior"],
-       ["objetivo", "un objetivo"],
-       ["categoria", "otra categoría"]].map(([valor, etiqueta]) =>
+      modosComparar.map(([valor, etiqueta]) =>
         '<option value="' + valor + '"' +
         (comparacion.modo === valor ? " selected" : "") + ">" +
         etiqueta + "</option>").join("") + "</select></label>" +
@@ -5955,7 +6035,7 @@ const PanelDashboard = (() => {
     /* Tarjeta más estrecha (D7 QA ciega 0.11.105): en una
        pantalla llena la guía opaca C siempre tapa algo; en lo
        posible tapa menos área de piezas no enseñadas. */
-    zona.style.width = "min(" + (texto > 420 ? 340 : texto > 300 ? 320 : 300) +
+    zona.style.width = "min(" + (texto > 420 ? 308 : texto > 300 ? 292 : 276) +
       "px, 94vw)";
     if (!destacada) {
       zona.dataset.lado = "centro";
@@ -5999,13 +6079,18 @@ const PanelDashboard = (() => {
         const rol = pieza && pieza.opciones && pieza.opciones.arranque
           ? pieza.opciones.arranque.rol : null;
         if (rol === "alertas" || (pieza && pieza.tipo === "alerta")) return 12;
-        if (pieza && pieza.tipo === "indicador") return 6;
-        if (pieza && pieza.tipo === "grafico") return 8;
+        if (pieza && pieza.tipo === "indicador") return 9;
+        if (pieza && pieza.tipo === "grafico") return 9;
         /* El detalle también es pieza no enseñada: ya no es «lo
            menos crítico» por defecto (D7 QA ciega 0.11.105). */
         return 5;
       }
-      return 4;
+      /* Barra (propuestas/Editar), filtros y banda R pesan como
+         una pieza: taparlas es tapar lo no enseñado (D5). */
+      if (tarjeta.classList.contains("barra-dashboard") ||
+          tarjeta.id === "dashboard-contexto" ||
+          tarjeta.id === "dashboard-banda-r") return 11;
+      return 6;
     };
     const tarjetas = [...document.querySelectorAll(
       "#dashboard-lienzo .pieza-dashboard, header, " +
@@ -6250,6 +6335,19 @@ const PanelDashboard = (() => {
     PD.menuAbiertoPor = boton;
     PD.menuAbiertoId = nombre;
     posicionarMenuDashboard(menu, boton);
+    /* Reanclaje tras el pintado (D8 re-QA 0.11.106): si la barra
+       se mueve al abrir (texto de guardado, panel largo), el
+       menú fijo quedaba desplazado ~un botón de su botón. */
+    requestAnimationFrame(() => {
+      if (!menu.hidden && PD.menuAbiertoId === nombre) {
+        posicionarMenuDashboard(menu, boton);
+      }
+    });
+    setTimeout(() => {
+      if (!menu.hidden && PD.menuAbiertoId === nombre) {
+        posicionarMenuDashboard(menu, boton);
+      }
+    }, 120);
     const botonMenu = document.querySelector(
       '[data-menu-dashboard="' + nombre + '"]');
     if (botonMenu) botonMenu.setAttribute("aria-expanded", "true");
@@ -6260,11 +6358,13 @@ const PanelDashboard = (() => {
     const alDesplazar = () => {
       if (menu.hidden || PD.menuAbiertoId !== nombre) {
         window.removeEventListener("scroll", alDesplazar, true);
+        window.removeEventListener("resize", alDesplazar);
         return;
       }
       posicionarMenuDashboard(menu, boton);
     };
     window.addEventListener("scroll", alDesplazar, true);
+    window.addEventListener("resize", alDesplazar);
     return true;
   }
 

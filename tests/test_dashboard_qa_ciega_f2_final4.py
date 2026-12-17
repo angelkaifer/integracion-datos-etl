@@ -49,9 +49,9 @@ def _pieza(rol, columna=None):
 
 
 def test_version_01163():
-    assert __version__ == "0.11.106"
-    assert 'version = "0.11.106"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.106" in INTERFAZ
+    assert __version__ == "0.11.107"
+    assert 'version = "0.11.107"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.107" in INTERFAZ
 
 
 def test_d3_top10_con_sin_valor_nombra_diez():
@@ -151,7 +151,7 @@ def test_d7_alerta_coherente_con_sin_valor():
     arranque = componer_arranque(salida)
     alerta = next(p for p in arranque["definicion"]["piezas"] if p["id"] == "arranque-alertas")
     datos = calcular_pieza_arranque(alerta, salida, arranque["perfil"], "todo")
-    assert "«sin categoria»" in datos["detalle"]
+    assert "«sin categoría»" in datos["detalle"]
     assert "suman solo las filas con valor" not in datos["detalle"]
     assert "para que el total cuadre" in datos["detalle"]
 

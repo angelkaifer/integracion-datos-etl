@@ -170,7 +170,7 @@ def test_d7_guia_tapa_menos_lo_no_ensenado_en_lo_posible_c():
     # detalle ya no es «lo menos crítico» por defecto. Guía
     # opaca sin «Saltar»: decisión de Angel intacta.
     assert "Rejilla fina de candidatos" in JS
-    assert "texto > 420 ? 340" in JS
+    assert "texto > 420 ? 308" in JS
     assert "solape(x, y, rect) * 50" in JS
     assert "areaTapada" in JS
     assert "Saltar" not in JS.split("dashboard-guia")[1].split(
@@ -223,6 +223,6 @@ def test_d10_1024_navegacion_y_filtros_alcanzables():
 
 
 def test_version_01106():
-    assert 'version = "0.11.106"' in (
+    assert 'version = "0.11.107"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.106" in HTML
+    assert "dashboard.js?v=0.11.107" in HTML
