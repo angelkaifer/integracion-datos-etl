@@ -94,7 +94,7 @@ def test_d7_notas_sin_scroll_horizontal_en_el_lienzo():
     assert "table.datos.detalle-compacta td:last-child" in HTML
     # Orden de nacimiento declarado en cabecera y total.
     assert "orden_defecto" in JS
-    assert '" · por " + pieza.datos.extras.orden_defecto.columna' in JS
+    assert '" · por " + nombreOrdenLlano(' in JS  # en llano desde 0.11.108
     assert "aria-sort" in JS
 
 
@@ -223,8 +223,8 @@ def test_dt7_banda_sin_r_no_empuja_el_detalle():
 
 
 def test_version_01105():
-    assert 'version = "0.11.107"' in (RAIZ / "pyproject.toml").read_text(
+    assert 'version = "0.11.108"' in (RAIZ / "pyproject.toml").read_text(
         encoding="utf-8")
-    assert '__version__ = "0.11.107"' in (
+    assert '__version__ = "0.11.108"' in (
         RAIZ / "src/etlmaster/__init__.py").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.107" in HTML
+    assert "dashboard.js?v=0.11.108" in HTML

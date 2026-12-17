@@ -132,10 +132,10 @@ def test_d4_sin_temporal_sin_periodo_anterior():
 
 
 def test_d5_guia_tapa_menos_sin_salida_antes_de_terminar():
-    # Tarjeta más pequeña y barra/filtros/banda pesan como pieza.
-    assert "texto > 420 ? 308" in JS
+    # Desde 0.11.108: ancha y baja sobre el contexto, piezas no
+    # enseñadas con peso alto (ver test_dashboard_qa_entera_01108).
+    assert 'zona.style.width = "min(560px, 94vw)"' in JS
     assert 'tarjeta.id === "dashboard-contexto"' in JS
-    assert "return 11;" in JS
     assert ".dashboard-guia{padding:.55rem .7rem" in HTML
     # Decisión de Angel intacta: sin «Saltar», Terminar al final.
     guia = JS.split("function pintarGuia")[1].split("function terminarGuia")[0]

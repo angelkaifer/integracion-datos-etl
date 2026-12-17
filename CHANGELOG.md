@@ -5,6 +5,26 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.108] - 2026-12-17
+
+### Corregido
+
+- Dashboard F2, 4 parciales de la re-QA entera sobre la 0.11.107
+  (30 puntos = 26 cumple + 4 parcial + 0 no cumple). La guía C
+  sigue opaca y sin salida antes de Terminar (decisión de
+  Angel), pero ya no tapa piezas no enseñadas: tarjeta ancha y
+  baja sobre la zona de contexto y botón «Minimizar» que la deja
+  en pastilla sobre el contexto sin salir de la guía («Mostrar»
+  vuelve al mismo paso). Los nombres largos se acortan por el
+  medio conservando el final que los distingue («Categoría
+  extraordin… número 3» frente a «… número 1») en desglose,
+  resumen y detalle, con el nombre entero en title y tabla
+  exacta; el resumen del gráfico se lee entero, sin scroll
+  interno que lo corte. El menú Traer nace anclado a su botón
+  (340 px; solo Calcular conserva el ancho de propuestas). Al
+  ordenar, el detalle y el anuncio dicen «ordenado por importe»,
+  nunca el nombre crudo de la columna.
+
 ## [0.11.107] - 2026-12-17
 
 ### Corregido

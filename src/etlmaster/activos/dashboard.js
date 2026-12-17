@@ -33,6 +33,7 @@ const PanelDashboard = (() => {
     guiaPaso: 0,
     guiaPara: null,       // panel cuya guía se está enseñando
     guiaManual: false,    // pedida con «Repetir la visita guiada»
+    guiaMinimizada: false, // pastilla sobre el contexto, mismo paso
     detalleEstado: new Map(), // filas pintadas + buscador/orden por pieza
     geoEstado: new Map(), // nivel y territorio elegido por pieza mapa
     geoFilas: new Map(), // agregación visible del mapa por pieza
@@ -141,6 +142,34 @@ const PanelDashboard = (() => {
     const llano = partes.map((parte) => acentos[parte] || parte).join(" ");
     return llano ? llano[0].toUpperCase() + llano.slice(1)
       : String(nombre || "");
+  }
+  function nombreOrdenLlano(nombre) {
+    /* «ordenado por importe», nunca «importe_eur» (D4 re-QA
+       0.11.107): el crudo sigue en title y procedencia. */
+    const llano = nombreLegible(nombre);
+    return llano ? llano[0].toLowerCase() + llano.slice(1) : llano;
+  }
+  function nombreDistinguible(texto, maximo) {
+    /* Nombre largo acortado por el medio (D2 re-QA 0.11.107):
+       truncar por la derecha dejaba dos categorías idénticas
+       («Categoría extraordinariamente…») sin el número final que
+       las distingue. Se conserva la cola de palabras finales y
+       el nombre entero sigue en title/aria/tabla exacta. */
+    const limpio = String(texto ?? "");
+    const tope = maximo || 36;
+    if (limpio.length <= tope) return limpio;
+    const palabras = limpio.split(/\s+/).filter(Boolean);
+    let cola = "";
+    for (let i = palabras.length - 1; i >= 0; i -= 1) {
+      const candidata = palabras[i] + (cola ? " " + cola : "");
+      if (candidata.length > 16) break;
+      cola = candidata;
+    }
+    if (!cola || cola.length >= tope - 8) {
+      return limpio.slice(0, tope - 1).trimEnd() + "…";
+    }
+    const cabeza = limpio.slice(0, tope - cola.length - 2).trimEnd();
+    return cabeza + "… " + cola;
   }
   function definicion() { return PD.panel.definicion; }
   function piezas() { return definicion().piezas || []; }
@@ -662,8 +691,8 @@ const PanelDashboard = (() => {
     /* Resumen visible con nombres muy largos acortados (D3 QA
        ciega 0.11.105): el nombre entero sigue en el aria-label,
        la leyenda/lista, la procedencia y la tabla exacta. */
-    const acorta = (texto) => corta && String(texto).length > 38
-      ? String(texto).slice(0, 35).trimEnd() + "…" : String(texto);
+    const acorta = (texto) => corta
+      ? nombreDistinguible(texto, 30) : String(texto);
     /* G6A (F2-22): conclusión en llano desde los mismos puntos
        exactos que pinta el gráfico y que lleva su tabla; nunca
        una cifra nueva ni un total donde la agregación no suma. */
@@ -1038,7 +1067,8 @@ const PanelDashboard = (() => {
            «…» (entera en title y en «Ver todas»): una categoría
            de 6 líneas dejaba 1 sola fila visible. */
         const interiorCelda = compacta
-          ? '<span class="celda-detalle">' + escapar(textoCelda) + "</span>"
+          ? '<span class="celda-detalle">' +
+            escapar(nombreDistinguible(textoCelda, 26)) + "</span>"
           : escapar(textoCelda);
         return "<td" + (String(textoCelda).length > 40
           ? ' title="' + escapar(textoCelda) + '"' : "") + ">" +
@@ -1110,11 +1140,12 @@ const PanelDashboard = (() => {
               " de " + Number(estado.coincidencias).toLocaleString("es-ES")
             : "") + ")"
         : "") + (estado.orden
-          ? " · ordenado por " + estado.orden.columna + " " +
+          ? " · ordenado por " + nombreOrdenLlano(estado.orden.columna) + " " +
             (estado.orden.direccion === "desc" ? "de mayor a menor" : "de menor a mayor")
           : (pieza.datos.extras && pieza.datos.extras.orden_defecto
             /* Orden de nacimiento declarado en corto (D7′). */
-            ? " · por " + pieza.datos.extras.orden_defecto.columna + " ↑"
+            ? " · por " + nombreOrdenLlano(
+              pieza.datos.extras.orden_defecto.columna) + " ↑"
             : ""));
       const texto = totalVisibleDetalle(pieza) + sufijo;
       if (total.textContent !== texto) total.textContent = texto;
@@ -1327,7 +1358,7 @@ const PanelDashboard = (() => {
             ? Math.max(1, Math.round(100 * Math.abs(valor) / mayor)) : 0;
           const interior = '<span class="desglose-nombre" title="' +
             escapar(String(punto.x)) + '">' +
-            escapar(String(punto.x)) + '</span>' +
+            escapar(nombreDistinguible(punto.x, 30)) + '</span>' +
             '<span class="desglose-pista"><span class="desglose-barra' +
             (valor < 0 ? " negativa" : "") + '" style="width:' + ancho +
             '%"></span></span>' +
@@ -1377,7 +1408,8 @@ const PanelDashboard = (() => {
           const interior = '<span class="anillo-punto serie-' + (indice % 6) +
             '" aria-hidden="true"></span><span class="desglose-nombre" title="' +
             escapar(String(punto.x)) + '">' +
-            escapar(String(punto.x)) + '</span><span class="desglose-valor">' +
+            escapar(nombreDistinguible(punto.x, 30)) +
+            '</span><span class="desglose-valor">' +
             escapar(cifra(punto.y)) + " (" + pct + " %)</span>";
           return pulsable
             ? '<button type="button" class="anillo-fila" data-cruce-valor="' +
@@ -3023,7 +3055,8 @@ const PanelDashboard = (() => {
         puestos.push("buscador del detalle «" + estadoDetalle.buscado + "»");
       }
       if (estadoDetalle.orden) {
-        puestos.push("detalle ordenado por " + estadoDetalle.orden.columna);
+        puestos.push("detalle ordenado por " +
+          nombreOrdenLlano(estadoDetalle.orden.columna));
       }
     }
     const comparacion = interaccion.comparacion || {};
@@ -4055,7 +4088,7 @@ const PanelDashboard = (() => {
         anunciar(detalle.total_filas +
           (detalle.total_filas === 1 ? " fila coincide" : " filas coinciden") +
           (buscado ? " con «" + buscado + "»" : "") +
-          (orden ? "; ordenado por " + orden.columna + " " +
+          (orden ? "; ordenado por " + nombreOrdenLlano(orden.columna) + " " +
             (orden.direccion === "desc" ? "de mayor a menor" : "de menor a mayor") : "") +
           ".");
       } catch (error) {
@@ -6031,12 +6064,27 @@ const PanelDashboard = (() => {
     zona.style.transform = "none";
     zona.style.margin = "0";
     zona.style.zIndex = "90";
-    const texto = (zona.textContent || "").length;
-    /* Tarjeta más estrecha (D7 QA ciega 0.11.105): en una
-       pantalla llena la guía opaca C siempre tapa algo; en lo
-       posible tapa menos área de piezas no enseñadas. */
-    zona.style.width = "min(" + (texto > 420 ? 308 : texto > 300 ? 292 : 276) +
-      "px, 94vw)";
+    /* D1 re-QA 0.11.107: tarjeta ancha y baja sobre la zona de
+       contexto (barra/banda/contexto no son piezas del lienzo)
+       en vez de alta sobre piezas no enseñadas; y minimizable a
+       pastilla sobre el contexto sin salir de la guía. */
+    if (PD.guiaMinimizada) {
+      zona.classList.add("guia-minimizada");
+      zona.style.width = "auto";
+      zona.style.left = "auto";
+      zona.style.right = "12px";
+      zona.style.bottom = "auto";
+      const contexto = $("dashboard-contexto");
+      const cajaContexto = contexto && !contexto.hidden
+        ? contexto.getBoundingClientRect() : null;
+      zona.style.top = Math.max(8,
+        cajaContexto ? cajaContexto.top : 64) + "px";
+      zona.dataset.lado = "contexto";
+      zona.dataset.areaTapada = "0";
+      return;
+    }
+    zona.classList.remove("guia-minimizada");
+    zona.style.width = "min(560px, 94vw)";
     if (!destacada) {
       zona.dataset.lado = "centro";
       zona.style.left = "50%";
@@ -6078,19 +6126,24 @@ const PanelDashboard = (() => {
         const pieza = piezaPorId(tarjeta.dataset.pieza);
         const rol = pieza && pieza.opciones && pieza.opciones.arranque
           ? pieza.opciones.arranque.rol : null;
-        if (rol === "alertas" || (pieza && pieza.tipo === "alerta")) return 12;
-        if (pieza && pieza.tipo === "indicador") return 9;
-        if (pieza && pieza.tipo === "grafico") return 9;
-        /* El detalle también es pieza no enseñada: ya no es «lo
-           menos crítico» por defecto (D7 QA ciega 0.11.105). */
-        return 5;
+        if (rol === "alertas" || (pieza && pieza.tipo === "alerta")) return 14;
+        if (pieza && pieza.tipo === "indicador") return 11;
+        if (pieza && pieza.tipo === "grafico") return 11;
+        /* Toda pieza no enseñada pesa mucho (D1 re-QA 0.11.107):
+           la guía vive sobre el contexto, no sobre el lienzo. */
+        return 10;
       }
-      /* Barra (propuestas/Editar), filtros y banda R pesan como
-         una pieza: taparlas es tapar lo no enseñado (D5). */
+      /* Barra, banda R y contexto no son piezas: ahí vive la
+         guía. En el paso 3 los filtros se enseñan y el contexto
+         pesa como pieza; en el 1 el contexto se nombra. */
+      if (tarjeta.id === "dashboard-contexto") {
+        return PD.guiaPaso === 2 ? 12 : PD.guiaPaso === 0 ? 5 : 2;
+      }
       if (tarjeta.classList.contains("barra-dashboard") ||
-          tarjeta.id === "dashboard-contexto" ||
-          tarjeta.id === "dashboard-banda-r") return 11;
-      return 6;
+          tarjeta.id === "dashboard-banda-r") return 2;
+      /* La cabecera de la app no es contexto del panel. */
+      if (tarjeta.tagName === "HEADER") return 8;
+      return 3;
     };
     const tarjetas = [...document.querySelectorAll(
       "#dashboard-lienzo .pieza-dashboard, header, " +
@@ -6098,6 +6151,8 @@ const PanelDashboard = (() => {
       .map((tarjeta) => ({
         caja: tarjeta.getBoundingClientRect(),
         peso: pesoTarjeta(tarjeta),
+        esPieza: tarjeta.classList.contains("pieza-dashboard"),
+        esDestacada: tarjeta === destacada,
       }))
       .filter(({ caja }) => caja.width && caja.height);
     const solape = (x, y, caja) => {
@@ -6120,8 +6175,9 @@ const PanelDashboard = (() => {
     }
     zona.dataset.lado = mejor.lado;
     /* Evidencia medible de cuánto tapa de lo no enseñado. */
-    zona.dataset.areaTapada = String(Math.round(tarjetas.reduce(
-      (suma, { caja }) => suma + solape(mejor.x, mejor.y, caja), 0)));
+    zona.dataset.areaTapada = String(Math.round(tarjetas
+      .filter(({ esPieza, esDestacada }) => esPieza && !esDestacada)
+      .reduce((suma, { caja }) => suma + solape(mejor.x, mejor.y, caja), 0)));
     zona.style.right = "auto";
     zona.style.bottom = "auto";
     zona.style.left = mejor.x + "px";
@@ -6142,6 +6198,27 @@ const PanelDashboard = (() => {
     const ultima = PD.guiaPaso === pasos.length - 1;
     const propuesta = propuestasVisibles()[0];
     zona.hidden = false;
+    if (PD.guiaMinimizada) {
+      /* Pastilla sobre el contexto (D1): se ve la pantalla entera
+         sin salir de la guía ni saltarla; «Mostrar» vuelve al
+         mismo paso. */
+      zona.innerHTML =
+        '<span class="guia-pastilla">Visita guiada · Paso ' +
+        (PD.guiaPaso + 1) + " de " + pasos.length + "</span>" +
+        '<button type="button" class="boton secundario" ' +
+        'data-guia-mostrar="1">Mostrar</button>';
+      destacarGuia(paso[2], false);
+      posicionarGuia(null);
+      const mostrar = zona.querySelector("[data-guia-mostrar]");
+      if (mostrar) {
+        mostrar.focus({ preventScroll: true });
+        mostrar.addEventListener("click", () => {
+          PD.guiaMinimizada = false;
+          pintarGuia();
+        });
+      }
+      return;
+    }
     /* Overlay claro, sin fondo atenuado: la pantalla compuesta se
        sigue viendo entera detrás de la tarjeta (puntos 12/T2). */
     if (fondo) fondo.hidden = true;
@@ -6170,6 +6247,8 @@ const PanelDashboard = (() => {
       (ultima
         ? '<button type="button" class="boton" data-guia-fin="1">Terminar</button>'
         : '<button type="button" class="boton" data-guia-siguiente="1">Siguiente</button>') +
+      '<button type="button" class="boton secundario" ' +
+      'data-guia-minimizar="1">Minimizar</button>' +
       "</div>";
     const destacadaGuia = destacarGuia(paso[2]);
     /* Al nacer el panel la pieza puede no estar pintada aún:
@@ -6220,6 +6299,10 @@ const PanelDashboard = (() => {
     });
     zona.querySelectorAll("[data-guia-fin]").forEach((boton) =>
       conTeclado(boton, terminarGuia));
+    conTeclado(zona.querySelector("[data-guia-minimizar]"), () => {
+      PD.guiaMinimizada = true;
+      pintarGuia();
+    });
   }
   function terminarGuia() {
     const zona = $("dashboard-guia");
@@ -6233,6 +6316,7 @@ const PanelDashboard = (() => {
     destacarGuia(null);
     PD.guiaPara = null;
     PD.guiaManual = false;
+    PD.guiaMinimizada = false;
     if (definicion().arranque && !definicion().arranque.primera_visita_hecha) {
       /* Se recuerda en silencio: nada de «Guardando…/Guardado»
          al abrir o saltar la guía sin guardar nada (Extra QA). */
@@ -6248,6 +6332,7 @@ const PanelDashboard = (() => {
     PD.guiaPaso = 0;
     PD.guiaPara = claveGuia();
     PD.guiaManual = Boolean(manual);
+    PD.guiaMinimizada = false;
     pintarGuia();
   }
   function quizaPrimeraVisita() {
@@ -6305,11 +6390,19 @@ const PanelDashboard = (() => {
        en x=-20 porque seguía anclado a Calcular con 500 px. */
     menu.style.position = "fixed";
     menu.style.right = "auto";
+    /* D3 re-QA 0.11.107: Traer/Editar son menús de acciones
+       (340 px); solo Calcular necesita 500 para propuestas.
+       Traer heredaba 500 y nacía ~135 px a la izquierda de su
+       botón, bajo Calcular. Ancho fijado antes de medir. */
+    const anchoMenu = menu.id === "menu-dashboard-calcular" ? 540 : 340;
+    menu.style.width =
+      Math.min(anchoMenu, window.innerWidth - 16) + "px";
+    menu.style.minWidth = "0";
     menu.style.maxWidth =
-      Math.min(540, window.innerWidth - 16) + "px";
+      Math.min(anchoMenu, window.innerWidth - 16) + "px";
     const cajaBoton = boton.getBoundingClientRect();
     const ancho = menu.getBoundingClientRect().width ||
-      Math.min(500, window.innerWidth - 16);
+      Math.min(anchoMenu, window.innerWidth - 16);
     const izquierda = Math.max(8, Math.min(cajaBoton.left,
       window.innerWidth - ancho - 8));
     const arriba = cajaBoton.bottom + 6;
