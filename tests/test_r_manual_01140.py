@@ -6,7 +6,7 @@ import pytest
 
 from etlmaster.aplicacion import Servicio
 from etlmaster.persistencia import crear_repositorio
-from etlmaster.r_externo import ENLACE_OFICIAL_R, MotorRscript
+from etlmaster.r_externo import ENLACE_OFICIAL_R, MotorRscript, enlace_oficial_r
 
 RAIZ = Path(__file__).resolve().parents[1]
 INTERFAZ = (RAIZ / "src/etlmaster/interfaz.html").read_text(encoding="utf-8")
@@ -26,8 +26,10 @@ def test_estado_r_no_ofrece_automatica_y_enlace_es_ultima_version(tmp_path, monk
     monkeypatch.setenv("PATH", str(tmp_path / "sin-r"))
     motor = MotorRscript(datos_dir=tmp_path, plataforma="win32", contenedor=False)
     estado = motor.estado()
-    assert ENLACE_OFICIAL_R == "https://cran.r-project.org/bin/windows/base/"
-    assert estado["enlace_oficial"] == ENLACE_OFICIAL_R
+    # D8 re-QA 0.11.102: enlace del sistema del servidor
+    assert ENLACE_OFICIAL_R == enlace_oficial_r()
+    assert enlace_oficial_r("win32") == "https://cran.r-project.org/bin/windows/base/"
+    assert estado["enlace_oficial"] == enlace_oficial_r("win32")
     assert estado["instalacion_automatica"] is False
     assert estado["arreglo"] != "instalar_r"
     assert "Instalación automática de R" not in estado["mensaje"]

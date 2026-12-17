@@ -5,6 +5,39 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.103] - 2026-12-17
+
+### Corregido
+
+- Dashboard F2, defectos D1-D10 de la re-QA entera sobre la
+  0.11.102. La propuesta «¿Mayor importe?» nace con agregación
+  máximo: en la constante de 40 filas de 100 enseña 100, no la
+  suma de 4.000. «Borrar todo», panel blanco con cambios,
+  cambiar de pestaña editando, borrar panel y restaurar versión
+  confirman con diálogo propio opaco, sin `confirm()` nativo,
+  que bloqueaba el hilo principal en Chromium sin gestor de
+  diálogos. El anuncio de aplicar ya no dice «comparando» con
+  «Todo (sin comparación)» y concuerda «1 pieza recalculada».
+  El resumen del reparto cuenta también las categorías sin
+  datos («20 categorías (1 sin datos)») y una sola comunidad se
+  declara única, no mayor y menor a la vez. «De dónde sale»
+  declara las filas de la cifra («La cifra sale de 23 filas de
+  las 283 de la salida»). El icono de pantalla completa entra
+  y sale sin cambiar de pieza. La guía elige el sitio que
+  menos tapa —la destacada pesa diez veces— sin cubrir la
+  tendencia, y los títulos compactos ya no se recortan por
+  arriba. La banda sin R cabe en una pantalla a 1366×768
+  también con 100.000 filas, su enlace oficial CRAN sigue el
+  sistema del servidor (Windows, macOS o Linux) y «Comprobar
+  R» avisa una sola vez junto al botón. En oscuro «Oscuro» se
+  lee entero y el texto inferior de indicador y alerta no se
+  corta; las notas largas del detalle llevan su texto completo
+  en el título de la celda. El perfil separa utilizable de
+  sana: una columna con filas descartadas al ejecutar ya no
+  figura sana —la alerta nombra «fecha» (13) e «importe» (13)
+  en la rota de 26 de 80—, pero sus cifras del resto se
+  siguen enseñando declaradas en rojo.
+
 ## [0.11.102] - 2026-12-17
 
 ### Corregido

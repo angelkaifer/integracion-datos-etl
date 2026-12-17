@@ -13888,6 +13888,31 @@ class Servicio:
             proyecto_id, nodos, conexiones, resultados
         )
         visibles = self._nombres_visibles_salidas(proyecto_id, salidas, nodos, conexiones)
+        # D10 re-QA 0.11.102: descartes atribuidos por columna
+        # desde las filas de error guardadas de los pasos vigentes
+        # (columnas_malas). Sin esto el perfil declaraba sanas
+        # fecha/importe con 26/80 filas descartadas por ellas.
+        # Solo se cargan los pasos con errores propios.
+        columnas_con_descartes: dict[str, int] = {}
+        # La salida hereda las filas de error de su paso anterior:
+        # contarlas en los dos duplicaba la atribución (26 por
+        # columna en vez de 13). Manda el paso que las apartó.
+        tipos_nodo = {nodo.id: nodo.tipo for nodo in nodos}
+        pasos_con_errores = [
+            paso for paso in completados.values()
+            if tipos_nodo.get(paso.nodo_id) != "salida"
+        ] or list(completados.values())
+        for paso in pasos_con_errores:
+            if not paso.total_filas_error:
+                continue
+            con_errores = paso
+            if not paso.filas_error:
+                con_errores = self.repo.resultado_por_huella(
+                    proyecto_id, paso.nodo_id, paso.huella) or paso
+            for error in con_errores.filas_error:
+                for columna_mala in error.get("columnas_malas") or ():
+                    columnas_con_descartes[str(columna_mala)] = (
+                        columnas_con_descartes.get(str(columna_mala), 0) + 1)
         finales = []
         for salida in salidas:
             guardado = completados.get(salida.nodo_id)
@@ -13929,6 +13954,7 @@ class Servicio:
                         if guardado
                         else 0
                     ),
+                    "columnas_con_descartes": dict(columnas_con_descartes),
                     "completo": bool(guardado.completo) if guardado else False,
                     "estado_datos": {
                         clave: estado[clave]

@@ -3279,9 +3279,9 @@ button.desglose-fila:hover,button.anillo-fila:hover{
 .anillo-punto.serie-3{background:var(--serie-3)}
 .anillo-punto.serie-4{background:var(--serie-4)}
 .anillo-punto.serie-5{background:var(--serie-5)}
-#dialogo-salir-sin-guardar{background:var(--superficie);
+#dialogo-salir-sin-guardar,#dialogo-confirmar-dashboard{background:var(--superficie);
   color:var(--tinta);max-width:min(92vw,440px)}
-#dialogo-salir-sin-guardar h2{margin:.1rem 0 .35rem;font-size:1.1rem}
+#dialogo-salir-sin-guardar h2,#dialogo-confirmar-dashboard h2{margin:.1rem 0 .35rem;font-size:1.1rem}
 /* Segunda pasada visual 0.11.98 tras mirar capturas: banda R
    fina, buscador bajo, top 10 en dos columnas, mapa sin fuente
    repetida en compacto e indicador en dos líneas. */
@@ -3473,6 +3473,26 @@ button.desglose-fila:hover,button.anillo-fila:hover{
   .dashboard-lienzo.compacto .pieza-dashboard .indicador-valor{
     font-size:.98rem}
   .dashboard-lienzo.compacto .indicador-nota{font-size:.66em}
+}
+/* Re-QA entera F2 0.11.102 (D7/D8/D9): título de pieza entera,
+   selector de tema legible, banda sin R en una línea y detalle
+   sin truncar. Sin bajar controles de 24 px. */
+.dashboard-lienzo.compacto .pieza-dashboard{
+  padding-top:.22rem;padding-bottom:.18rem}
+.dashboard-lienzo.compacto .pieza-dashboard .pieza-cabecera h3{
+  line-height:1.22;padding-top:.06rem}
+body:has(#etapa-informes.visible) .selector-tema select{
+  max-width:118px;min-width:104px}
+.dashboard-banda-r{flex-wrap:nowrap}
+.dashboard-banda-r>span:first-child{min-width:0}
+.dashboard-banda-r .estado-comprobar-r{white-space:nowrap;
+  font-weight:600}
+.dashboard-lienzo .pieza-cuerpo>.tabla-envoltura td{
+  white-space:normal;overflow-wrap:anywhere}
+.dashboard-lienzo.compacto .pieza-alerta p,
+.dashboard-lienzo.compacto .indicador-nota{overflow:visible}
+@media (max-width:900px){
+  .dashboard-banda-r{flex-wrap:wrap}
 }
 </style>
 </head>
@@ -4574,6 +4594,14 @@ button.desglose-fila:hover,button.anillo-fila:hover{
       <span class="fila-botones">
         <button type="button" class="boton secundario" id="salir-sin-guardar-seguir">Seguir editando</button>
         <button type="button" class="boton peligro" id="salir-sin-guardar-descartar">Descartar y salir</button>
+      </span>
+    </dialog>
+    <dialog id="dialogo-confirmar-dashboard" aria-labelledby="confirmar-dashboard-titulo">
+      <h2 id="confirmar-dashboard-titulo">Confirmar</h2>
+      <p id="confirmar-dashboard-texto"></p>
+      <span class="fila-botones">
+        <button type="button" class="boton secundario" id="confirmar-dashboard-cancelar">Cancelar</button>
+        <button type="button" class="boton peligro" id="confirmar-dashboard-aceptar">Confirmar</button>
       </span>
     </dialog>
     <dialog id="dialogo-detalle-cifra" aria-labelledby="detalle-cifra-titulo">
@@ -5915,10 +5943,25 @@ function esAvisoFaltaR(texto) {
   return /(?:falta R\b|R no encontrado|sin contraste: falta R|sin contraste de R|sin intervalo: falta R|en espera: falta R|sin R no hay contraste|sin R no se puede ejecutar|necesita R,)/i
     .test(String(texto || ""));
 }
-const ENLACE_R_OFICIAL = "https://cran.r-project.org/bin/windows/base/";
+/* D8 re-QA 0.11.102: enlace oficial según el sistema del
+   servidor (lo dice el estado R); antes de comprobarlo, una
+   estimación por el navegador, nunca Windows por defecto en
+   Linux. */
+function enlaceROficial() {
+  const delServidor = document.documentElement.dataset.enlaceR;
+  if (delServidor) return delServidor;
+  const plataforma = String(navigator.platform || navigator.userAgent || "");
+  if (/Win/i.test(plataforma)) {
+    return "https://cran.r-project.org/bin/windows/base/";
+  }
+  if (/Mac/i.test(plataforma)) {
+    return "https://cran.r-project.org/bin/macosx/";
+  }
+  return "https://cran.r-project.org/bin/linux/";
+}
 function accionesRHtml(clase) {
   return '<a class="boton ' + (clase || "secundario") + '" href="' +
-    ENLACE_R_OFICIAL + '" target="_blank" rel="noopener">' +
+    enlaceROficial() + '" target="_blank" rel="noopener">' +
     'Descargar la última versión de R desde CRAN (sitio oficial)</a>' +
     '<button type="button" class="boton ' + (clase || "secundario") +
     '" data-comprobar-r>Comprobar R</button>';
@@ -6457,7 +6500,7 @@ function avisoRCabeceraHtml() {
   const breve = "R es el programa estadístico gratuito del bloque " +
     "estadístico (banco de construcción): sin él, esas piezas " +
     "esperan en ámbar y el resto funciona igual.";
-  const acciones = '<a href="' + ENLACE_R_OFICIAL +
+  const acciones = '<a href="' + enlaceROficial() +
     '" target="_blank" rel="noopener" title="' + escapar(breve) +
     '">Descargar la última versión de R</a>' +
     '<button type="button" data-comprobar-r title="' +
@@ -21682,6 +21725,12 @@ function pintarAvisoPermanenteR(estadoR, error) {
   if (error && yaListo) { estadoR = ultimoEstadoR; error = null; }
   estadoRCabecera = error
     ? { disponible: false, estado: "sin_comprobar" } : estadoR;
+  if (estadoR && estadoR.enlace_oficial &&
+      String(estadoR.enlace_oficial).startsWith("https://cran.r-project.org/")) {
+    document.documentElement.dataset.enlaceR = estadoR.enlace_oficial;
+    document.querySelectorAll("a[href^='https://cran.r-project.org/']")
+      .forEach((enlace) => { enlace.href = estadoR.enlace_oficial; });
+  }
   pintarFranja();
   if (window.PanelDashboard && PanelDashboard.pintarBandaR) {
     PanelDashboard.pintarBandaR();
@@ -21904,6 +21953,17 @@ function feedbackComprobarR(boton, texto) {
   const juntoAlBoton = boton && boton.isConnected &&
     boton.offsetParent !== null;
   if (juntoAlBoton) {
+    /* En la banda del Dashboard el aviso largo la hacía crecer
+       y rompía una pantalla (D8): ahí, corto y en la misma línea;
+       el texto completo va en title y role=status lo anuncia. */
+    if (boton.closest("#dashboard-banda-r")) {
+      aviso.title = texto;
+      aviso.textContent = texto.startsWith("Comprobando")
+        ? "Comprobando R…"
+        : texto.startsWith("✓") ? "✓ R listo"
+        : texto.startsWith("⏳") ? "⏳ Todavía falta R"
+        : "No se ha podido comprobar R";
+    }
     if (aviso.parentElement !== boton.parentElement)
       boton.after(aviso);
     return aviso;
@@ -21936,8 +21996,9 @@ async function comprobarRDesdeAviso(boton) {
       : "⏳ Todavía falta R: descarga la última versión desde el " +
         "enlace oficial de CRAN, instálala y pulsa «Comprobar R». " +
         "El resto funciona perfecto sin R.";
-    mensaje(MENSAJE_DE_ETAPA[estado.etapa] || "mensaje-r",
-      textoFinal, listo ? "exito" : "fallo");
+    /* D8: un solo aviso. El feedback junto al botón ya lo dice;
+       el mensaje de etapa lo duplicaba y la banda crecía hasta
+       romper una pantalla. */
     if (listo) await refrescarTrasComprobarR();
   } catch (error) {
     if (turno !== secuenciaComprobacionR) return;
@@ -21945,8 +22006,7 @@ async function comprobarRDesdeAviso(boton) {
     textoFinal = "No se ha podido comprobar R: " + error.message +
       " Descarga la última versión desde el enlace oficial de CRAN " +
       "y pulsa «Comprobar R».";
-    mensaje(MENSAJE_DE_ETAPA[estado.etapa] || "mensaje-r",
-      textoFinal, "fallo");
+    /* D8: sin duplicado en el mensaje de etapa. */
   } finally {
     if (boton && boton.isConnected) boton.disabled = false;
     if (textoFinal) feedbackComprobarR(boton, textoFinal);
@@ -22282,6 +22342,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.102"></script>
+<script src="/activos/dashboard.js?v=0.11.103"></script>
 </body>
 </html>

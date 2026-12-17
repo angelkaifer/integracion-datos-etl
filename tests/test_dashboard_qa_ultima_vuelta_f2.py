@@ -394,7 +394,8 @@ def test_f2_14_t1_guia_en_flujo_y_foco_entra():
     assert ".dashboard-guia{position:static" in INTERFAZ
     assert "data-guia-titulo" in JS
     assert "tituloGuia.focus" in JS
-    assert "esquinas" not in JS.split("function posicionarGuia")[1].split("function pintarGuia")[0]
+    # D7 re-QA 0.11.102: candidatos puntuados por solape, sin tapar la destacada
+    assert "solape(x, y, rect) * 10" in JS.split("function posicionarGuia")[1].split("function pintarGuia")[0]
 
 
 def test_extra_modal_cierra_menus():

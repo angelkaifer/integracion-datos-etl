@@ -795,7 +795,13 @@ def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
                 buenas = sum(1 for v in presentes if _numero(v, "numero") is not None)
                 rol = "numerica"
                 imposibles = len(presentes) - buenas
-        sana = bool(presentes) and (
+        # Utilizable != sana (D10 re-QA 0.11.102): utilizable es
+        # «se puede calcular sobre las filas que llegaron» y decide
+        # medida/temporal/propuestas; sana es salud completa y cae
+        # si la columna trae filas descartadas atribuidas, aunque
+        # las que llegaron estén limpias (fecha/importe con 26/80
+        # descartadas figuraban sanas).
+        utilizable = bool(presentes) and (
             rol == "texto"
             or (
                 vacios * 2 < len(valores)
@@ -803,6 +809,8 @@ def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
                 else vacios * 2 <= len(valores)
             )
         ) and imposibles == 0
+        descartadas_columna = int(
+            (salida.get("columnas_con_descartes") or {}).get(nombre) or 0)
         perfil: dict[str, Any] = {
             "nombre": nombre,
             "tipo": tipo,
@@ -819,7 +827,9 @@ def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
             # cuando el último periodo viene vacío.
             # Texto libre opcional vacío no es columna rota: va a
             # detalle y no manda ninguna pieza (F2-8/F2-12).
-            "sana": sana,
+            "utilizable": utilizable,
+            "sana": utilizable and not descartadas_columna,
+            "descartadas": descartadas_columna,
             "extremos": {"cuantos": 0, "ejemplos": [], "imposibles": 0,
                          "valores": [], "valores_imposibles": []},
             # Dinero/volumen solo si es medida numérica: id_venta
@@ -832,7 +842,7 @@ def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
             # Medida de verdad solo si además es sana: la rota
             # (80 % huecos) no se marca medida ni se suma
             # (re-QA entera F2-16).
-            "es_medida": sana and rol == "numerica"
+            "es_medida": utilizable and rol == "numerica"
             and _agregacion_columna(norm, tipo, rol) == "suma",
             "agregacion": _agregacion_columna(norm, tipo, rol),
             "es_parte_fecha": _es_parte_fecha(norm),
@@ -972,7 +982,7 @@ def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
         perfiles.append(perfil)
     # Par latitud/longitud sano: es geografía, no medida que se
     # suma ni dispersión contra importe (parcial QA grupo 6).
-    _coords = {p["coordenada"] for p in perfiles if p.get("coordenada") and p["sana"]}
+    _coords = {p["coordenada"] for p in perfiles if p.get("coordenada") and p.get("utilizable", p["sana"])}
     if {"latitud", "longitud"} <= _coords:
         for _p in perfiles:
             if _p.get("coordenada"):
@@ -998,7 +1008,7 @@ def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
     duplicadas = sum(cuantas - 1 for cuantas in claves_fila.values() if cuantas > 1)
     medida = _medida_principal(perfiles)
     dimensiones = _dimensiones_que_explican(perfiles, filas, medida, cache)
-    temporal = next((p for p in perfiles if p["rol"] == "temporal" and p["sana"]), None)
+    temporal = next((p for p in perfiles if p["rol"] == "temporal" and p.get("utilizable", p["sana"])), None)
     # Temporal presente pero enferma (D6): se declara rota con su
     # motivo; sin filtro ni tendencia, pero nunca «sin columna».
     temporal_rota = None
@@ -1026,7 +1036,7 @@ def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
             p["nombre"]
             for p in perfiles
             if p["rol"] == "numerica" and p["agregacion"] in ("media", "porcentaje")
-            and p["sana"] and not p.get("coordenada_par")
+            and p.get("utilizable", p["sana"]) and not p.get("coordenada_par")
         ),
         None,
     )
@@ -1214,7 +1224,7 @@ def _rol_columna(norm: str, tipo: str, distintos: int, presentes: int,
 def _medida_principal(perfiles: list[dict[str, Any]]) -> str | None:
     # Solo medidas sumables (D3): porcentaje, id y año nunca mandan
     # como «Total de …»; el porcentaje entra como media.
-    candidatas = [p for p in perfiles if p.get("es_medida") and p["sana"]]
+    candidatas = [p for p in perfiles if p.get("es_medida") and p.get("utilizable", p["sana"])]
     if not candidatas:
         return None
 
@@ -1245,7 +1255,7 @@ def _dimensiones_que_explican(
     """
     tipo_medida = next((p["tipo"] for p in perfiles if p["nombre"] == medida), "numero")
     pesos = (cache or {}).get("numeros", {}).get(medida) if medida else None
-    hay_dimension = any(p["rol"] in ("categorica", "geografica") and p["sana"] for p in perfiles)
+    hay_dimension = any(p["rol"] in ("categorica", "geografica") and p.get("utilizable", p["sana"]) for p in perfiles)
     puntuadas: list[tuple[float, int, str]] = []
     for perfil in perfiles:
         if perfil["rol"] not in ("categorica", "geografica", "booleana"):
@@ -1254,7 +1264,7 @@ def _dimensiones_que_explican(
             continue
         if perfil["rol"] == "booleana" and hay_dimension:
             continue
-        if not perfil["sana"] or not 2 <= perfil["cardinalidad"] <= 200:
+        if not perfil.get("utilizable", perfil["sana"]) or not 2 <= perfil["cardinalidad"] <= 200:
             continue
         reparto: Counter = Counter()
         grupos: dict[str, list[float]] = {}
@@ -2256,6 +2266,34 @@ def _procedencia_receta(pieza: dict, salida: dict, perfil: dict,
         elif filtro.get("hasta") is not None:
             texto += (f" Filtro puesto: {_nombre_llano(columna_f)} hasta "
                       f"{_cifra_llana(filtro['hasta'])}.")
+    # D5 re-QA 0.11.102: las filas que forman la cifra, no solo
+    # las de la salida (282) cuando el periodo mira 22. Mismo
+    # universo que calcula la pieza: periodo + filtros extra.
+    if rol not in ("alertas", "contexto"):
+        _filas_p, _ant, _sin, indices_p, _indices_ant = _filas_periodo(
+            salida, perfil, seleccion_periodo)
+        todas_p = salida.get("filas") or []
+        if filtros_extra:
+            indices_p = [
+                i for i in indices_p
+                if _pasa_filtros(todas_p[i], filtros_extra, perfil)]
+        total_salida = int(perfil.get("num_filas") or len(todas_p))
+        if rol == "tendencia":
+            texto += (
+                f" La línea enseña las {_plural(len(todas_p), 'fila', 'filas')} "
+                f"de todo el rango; el resumen mira "
+                f"{_plural(len(indices_p), 'fila', 'filas')} del periodo puesto."
+            )
+        elif len(indices_p) == len(todas_p):
+            texto += (
+                f" La cifra sale de las {_plural(len(indices_p), 'fila', 'filas')} "
+                "de la salida."
+            )
+        else:
+            texto += (
+                f" La cifra sale de {_plural(len(indices_p), 'fila', 'filas')} "
+                f"de las {_miles(total_salida)} de la salida, con el filtro puesto."
+            )
     return texto
 
 
@@ -3414,10 +3452,10 @@ def _calcular_pieza_arranque(
             )
             + ". "
             + (
-                "De todo el periodo."
+                "De toda la salida: sin columna temporal no hay periodo."
                 if not perfil.get("temporal")
-                or not seleccion_periodo
-                or seleccion_periodo == "todo"
+                else "De todo el periodo."
+                if not seleccion_periodo or seleccion_periodo == "todo"
                 else "Del periodo elegido en el filtro."
             )
         )
@@ -3896,7 +3934,7 @@ def _avisos_negocio(
                     )
                 )
     for columna in perfil["columnas"]:
-        if columna["rol"] != "booleana" or not columna["sana"]:
+        if columna["rol"] != "booleana" or not columna.get("utilizable", columna["sana"]):
             continue
         booleanos_cache = cache.get("booleanos", {}).get(columna["nombre"])
         if booleanos_cache is None:
@@ -3965,13 +4003,26 @@ def _avisos_salud(
     if descartadas:
         entrada = int(perfil.get("filas_entrada") or perfil["num_filas"] + descartadas)
         rojo = bool(entrada and descartadas * 4 >= entrada)
+        con_descartes = [
+            c for c in perfil["columnas"] if c.get("descartadas")]
+        detalle_descartes = (
+            "Esas filas no están en ninguna cifra de esta pantalla; "
+            "revisa en «3 · Trabajo» por qué quedaron fuera."
+        )
+        if con_descartes:
+            # D10: la alerta nombra las columnas que traen los
+            # descartes en la primera frase (la visible corta);
+            # no figuran sanas en el perfil.
+            detalle_descartes = (
+                "Columnas con filas descartadas: " + ", ".join(
+                    f"«{c['nombre']}» ({_miles(c['descartadas'])})"
+                    for c in con_descartes) + ". " + detalle_descartes)
         avisos.append(
             (
                 0 if rojo else 2,
                 "rojo" if rojo else "ambar",
                 f"{_miles(descartadas)} de {_plural(entrada, 'fila', 'filas')} descartadas al ejecutar",
-                "Esas filas no están en ninguna cifra de esta pantalla; "
-                "revisa en «3 · Trabajo» por qué quedaron fuera.",
+                detalle_descartes,
             )
         )
 
@@ -4521,7 +4572,7 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
 
 
 def _tercer_indicador(salida: dict, perfil: dict, medida: str | None) -> dict | None:
-    booleana = next((p for p in perfil["columnas"] if p["rol"] == "booleana" and p["sana"]), None)
+    booleana = next((p for p in perfil["columnas"] if p["rol"] == "booleana" and p.get("utilizable", p["sana"])), None)
     if booleana:
         return _pieza(
             "arranque-proporcion",
@@ -4536,7 +4587,7 @@ def _tercer_indicador(salida: dict, perfil: dict, medida: str | None) -> dict | 
             _procedencia(salida, perfil, f"porcentaje de filas con «{booleana['nombre']}» en sí"),
         )
     identificador = next(
-        (p for p in perfil["columnas"] if p["rol"] == "identificador" and p["sana"]), None
+        (p for p in perfil["columnas"] if p["rol"] == "identificador" and p.get("utilizable", p["sana"])), None
     )
     if identificador:
         return _pieza(
@@ -4559,7 +4610,7 @@ def _tercer_indicador(salida: dict, perfil: dict, medida: str | None) -> dict | 
             for p in perfil["columnas"]
             if p["rol"] == "numerica"
             and p.get("agregacion") in ("media", "porcentaje")
-            and p["sana"]
+            and p.get("utilizable", p["sana"])
             and p["nombre"] != medida
             # Una coordenada del par latitud/longitud lleva
             # agregación «media» solo para no sumarse: nunca es
@@ -4587,7 +4638,7 @@ def _tercer_indicador(salida: dict, perfil: dict, medida: str | None) -> dict | 
             ),
         )
     anio = next(
-        (p for p in perfil["columnas"] if p.get("agregacion") == "anio" and p["sana"]),
+        (p for p in perfil["columnas"] if p.get("agregacion") == "anio" and p.get("utilizable", p["sana"])),
         None,
     )
     if anio:
@@ -4697,13 +4748,11 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
         )
         columnas_propuestas.add(segunda)
     geo = next(
-        (p for p in perfil["columnas"] if p["rol"] == "geografica" and p["sana"]),
+        (p for p in perfil["columnas"] if p["rol"] == "geografica" and p.get("utilizable", p["sana"])),
         None,
     )
     geo_ya_en_panel = any(
         (pieza.get("opciones") or {}).get("arranque", {}).get("rol") == "geo"
-        and (pieza.get("opciones") or {}).get("arranque", {}).get("columna")
-        == (geo["nombre"] if geo else None)
         for pieza in piezas_panel
     )
     if geo and not geo_ya_en_panel and geo["nombre"] not in columnas_propuestas:
@@ -4739,8 +4788,8 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
         columnas_propuestas.add(geo["nombre"])
     # Latitud/longitud: mapa de puntos propuesto (parcial QA
     # grupo 6: antes no aparecía ni propuesta ni pieza).
-    lat_col = next((p for p in perfil["columnas"] if p.get("coordenada") == "latitud" and p["sana"]), None)
-    lon_col = next((p for p in perfil["columnas"] if p.get("coordenada") == "longitud" and p["sana"]), None)
+    lat_col = next((p for p in perfil["columnas"] if p.get("coordenada") == "latitud" and p.get("utilizable", p["sana"])), None)
+    lon_col = next((p for p in perfil["columnas"] if p.get("coordenada") == "longitud" and p.get("utilizable", p["sana"])), None)
     if lat_col and lon_col and "arranque-mapa-puntos" not in en_panel:
         propuestas.append({
             "clave": "mapa-puntos",
@@ -4763,7 +4812,7 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
     # (parcial QA grupo 6: existía al editar, nunca se proponía).
     dims_calor = [d for d in perfil["dimensiones"]
                   if perfiles[d]["rol"] in ("categorica", "geografica")
-                  and perfiles[d]["sana"] and 2 <= perfiles[d]["cardinalidad"] <= 12]
+                  and perfiles[d].get("utilizable", perfiles[d]["sana"]) and 2 <= perfiles[d]["cardinalidad"] <= 12]
     # Cruzar dos dimensiones ya visibles es la gracia del calor:
     # exigir una fuera del panel hacía que añadir el mapa
     # consumiera también la propuesta de calor (QA entera F2-9).
@@ -4818,7 +4867,7 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
             )
             columnas_propuestas.add(dimension)
             break
-    booleana = next((p for p in perfil["columnas"] if p["rol"] == "booleana" and p["sana"]), None)
+    booleana = next((p for p in perfil["columnas"] if p["rol"] == "booleana" and p.get("utilizable", p["sana"])), None)
     if booleana and "arranque-proporcion" not in en_panel:
         propuestas.append(
             {
@@ -4842,7 +4891,7 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
             }
         )
     identificador = next(
-        (p for p in perfil["columnas"] if p["rol"] == "identificador" and p["sana"]), None
+        (p for p in perfil["columnas"] if p["rol"] == "identificador" and p.get("utilizable", p["sana"])), None
     )
     if identificador and "arranque-distintos" not in en_panel:
         propuestas.append(
@@ -4871,7 +4920,7 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
     numericas = [
         p["nombre"]
         for p in perfil["columnas"]
-        if p.get("es_medida") and p["sana"] and p["nombre"] != medida
+        if p.get("es_medida") and p.get("utilizable", p["sana"]) and p["nombre"] != medida
         and p["cardinalidad"] >= 5 and not p.get("coordenada")
     ]
     if medida and _agregacion_de(perfil, medida) == "suma" and numericas:
@@ -4940,7 +4989,7 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
     }
     for columna_perfil in perfil["columnas"]:
         nombre_col = columna_perfil["nombre"]
-        if not columna_perfil["sana"] or nombre_col in columnas_vistas:
+        if not columna_perfil.get("utilizable", columna_perfil.get("sana")) or nombre_col in columnas_vistas:
             continue
         if nombre_col in columnas_propuestas or nombre_col == medida:
             continue
@@ -5027,7 +5076,11 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
                             "rol": "indicador_maximo",
                             "salida_id": perfil["salida_id"],
                             "medida": medida,
-                            "agregacion": agregacion,
+                            # Mayor es mayor (D1 re-QA 0.11.102): la
+                            # agregación heredada de la medida
+                            # (suma/media) hacía que «¿Mayor
+                            # importe?» enseñara la suma.
+                            "agregacion": "maximo",
                         },
                         _procedencia(
                             salida,
@@ -5075,7 +5128,11 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
                             "rol": "indicador_maximo",
                             "salida_id": perfil["salida_id"],
                             "medida": medida,
-                            "agregacion": agregacion,
+                            # Mayor es mayor (D1 re-QA 0.11.102): la
+                            # agregación heredada de la medida
+                            # (suma/media) hacía que «¿Mayor
+                            # importe?» enseñara la suma.
+                            "agregacion": "maximo",
                         },
                         _procedencia(
                             salida, perfil, f"mayor valor de «{medida}» en una fila del periodo"

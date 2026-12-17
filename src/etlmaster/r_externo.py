@@ -64,10 +64,25 @@ def _tipo_numerico_r(tabla: Tabla, campo: str) -> str:
     return "numero"
 
 
-ENLACE_OFICIAL_R = "https://cran.r-project.org/bin/windows/base/"
+def enlace_oficial_r(plataforma: str | None = None) -> str:
+    """Enlace oficial de CRAN para el sistema del servidor.
+
+    D8 re-QA 0.11.102: en Linux se enseñaba el instalador de
+    Windows. R se instala donde corre ETLMaster, así que manda
+    ``sys.platform`` del servidor, no el navegador.
+    """
+    sistema = plataforma if plataforma is not None else sys.platform
+    if sistema.startswith("win"):
+        return "https://cran.r-project.org/bin/windows/base/"
+    if sistema == "darwin":
+        return "https://cran.r-project.org/bin/macosx/"
+    return "https://cran.r-project.org/bin/linux/"
 
 
-def verificacion_descarga_r() -> dict:
+ENLACE_OFICIAL_R = enlace_oficial_r()
+
+
+def verificacion_descarga_r(plataforma: str | None = None) -> dict:
     """Cómo se instala R: a mano desde el enlace oficial, sin automática.
 
     ETLMaster no descarga ni ejecuta ningún instalador de R: enseña el
@@ -75,7 +90,7 @@ def verificacion_descarga_r() -> dict:
     R» para verificar después que quedó bien instalado.
     """
     return {
-        "enlace_oficial": ENLACE_OFICIAL_R,
+        "enlace_oficial": enlace_oficial_r(plataforma),
         "instalacion_automatica": False,
         "opciones_guiadas": [
             "Descargar la última versión de R desde el enlace oficial "
@@ -1607,7 +1622,7 @@ class MotorRscript:
             "modo_servidor": self.modo_servidor,
             "instalacion_automatica": False,
             "instalacion_guiada_posible": False,
-            "verificacion_descarga": verificacion_descarga_r(),
+            "verificacion_descarga": verificacion_descarga_r(self.plataforma),
         }
 
     def estado(self) -> dict:
@@ -1663,7 +1678,7 @@ class MotorRscript:
                     "paquetes_faltantes": [],
                     "paquetes_detalle": [],
                     "arreglo": "descargar_r",
-                    "enlace_oficial": ENLACE_OFICIAL_R,
+                    "enlace_oficial": enlace_oficial_r(self.plataforma),
                     "pasos": pasos,
                 }
             )
@@ -1728,7 +1743,7 @@ class MotorRscript:
                         "paquetes_faltantes": faltantes,
                         "paquetes_detalle": detalle,
                         "arreglo": "instalar_paquetes",
-                        "enlace_oficial": ENLACE_OFICIAL_R,
+                        "enlace_oficial": enlace_oficial_r(self.plataforma),
                     }
                 )
             return self._con_entorno(
@@ -1745,7 +1760,7 @@ class MotorRscript:
                     "paquetes_faltantes": [],
                     "paquetes_detalle": detalle,
                     "arreglo": None,
-                    "enlace_oficial": ENLACE_OFICIAL_R,
+                    "enlace_oficial": enlace_oficial_r(self.plataforma),
                 }
             )
         mensaje = (
@@ -1766,7 +1781,7 @@ class MotorRscript:
                 "paquetes_faltantes": [],
                 "paquetes_detalle": [],
                 "arreglo": "descargar_r",
-                "enlace_oficial": ENLACE_OFICIAL_R,
+                "enlace_oficial": enlace_oficial_r(self.plataforma),
                 "pasos": [],
             }
         )

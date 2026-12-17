@@ -21,8 +21,8 @@ HTML = (RAIZ / "src/etlmaster/interfaz.html").read_text(encoding="utf-8")
 
 
 def test_version_parciales_grupo6_01196():
-    assert __version__ == "0.11.102"
-    assert "dashboard.js?v=0.11.102" in HTML
+    assert __version__ == "0.11.103"
+    assert "dashboard.js?v=0.11.103" in HTML
 
 
 def _salida_geo():
@@ -93,7 +93,7 @@ def test_banda_falta_r_en_dashboard_y_cabecera():
     assert "En espera: falta R." in JS
     # Banda compacta en una fila (0.11.98): enlace oficial + Comprobar R
     # sin la ayuda larga de accionesRHtml, que empujaba el lienzo.
-    cuerpo = JS.split("function pintarBandaR")[1][:1600]
+    cuerpo = JS.split("function pintarBandaR")[1][:2400]  # D8: enlace del servidor
     assert "Descargar R desde CRAN (oficial)" in cuerpo
     assert "data-comprobar-r" in cuerpo
     assert "pintarBandaR();" in JS

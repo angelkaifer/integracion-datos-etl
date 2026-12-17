@@ -168,8 +168,8 @@ def test_notas_casi_vacias_son_texto_y_rota_no_sana():
     assert columnas["descuento_roto"]["sana"] is False
     # Modificar solo ofrece sanas; la actual rota se marca, no se
     # ofrecen otras rotas como elegibles.
-    assert "(c.sana || c.nombre === medidaActualPrevia)" in JS
-    assert "(c.sana || c.nombre === receta.columna" in JS
+    assert "((c.utilizable ?? c.sana) || c.nombre === medidaActualPrevia)" in JS
+    assert "((c.utilizable ?? c.sana) || c.nombre === receta.columna" in JS
     assert '" (rota: "' in JS
 
 

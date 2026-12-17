@@ -61,7 +61,8 @@ def test_celda_sube_si_una_tarjeta_compacta_recorta():
     # repartido por el alto de la pieza y el panel crece
     # declarado largo en vez de esconder texto.
     assert "function subidaPorRecorte(zona)" in JS
-    assert "const deficit = pieza.scrollHeight - pieza.clientHeight;" in JS
+    # D9 re-QA 0.11.102: el déficit mide también el desborde visible
+    assert "pieza.scrollHeight - pieza.clientHeight, desborde" in JS
     assert "Math.ceil((deficit + 2) / alto)" in JS
     # El caso QA: déficit 6 en pieza de alto 2 -> celda +4.
     assert math.ceil((76 - 70 + 2) / 2) == 4
@@ -79,10 +80,10 @@ def test_celda_sube_si_una_tarjeta_compacta_recorta():
 
 
 def test_version_0_11_101():
-    assert 'version = "0.11.102"' in (
+    assert 'version = "0.11.103"' in (
         RAIZ / "pyproject.toml"
     ).read_text(encoding="utf-8")
-    assert '__version__ = "0.11.102"' in (
+    assert '__version__ = "0.11.103"' in (
         RAIZ / "src/etlmaster/__init__.py"
     ).read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.102" in HTML
+    assert "dashboard.js?v=0.11.103" in HTML
