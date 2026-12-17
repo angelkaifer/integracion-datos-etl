@@ -3796,6 +3796,62 @@ body:has(#etapa-informes.visible) .selector-tema select{
 .mini-tendencia svg circle{fill:var(--flujo)}
 .comparacion-antes{font-weight:600;white-space:nowrap}
 .comparacion-palabra{font-weight:700}
+/* ===== 0.11.112 · corrección QA entera F3 0.11.111 (G1/G2/G4) ===== */
+/* G1: el aviso «De la vez anterior» flota opaco abajo, como el
+   banner de error: aparecer al recargar no crece la barra
+   (44→122/127 px, óvalo de 353 px con chip) ni desplaza el
+   lienzo; el texto envuelve entero y «Entendido» lo cierra.
+   Misma pastilla de aviso, sin esencia visual nueva. */
+.dashboard-filtros .aviso-filtros-persistidos{
+  position:fixed;left:50%;bottom:1rem;transform:translateX(-50%);
+  z-index:59;width:max-content;max-width:min(94vw,62rem);
+  flex-wrap:wrap;border-radius:1rem;padding:.45rem .7rem;
+  box-shadow:0 .5rem 1.5rem var(--sombra);line-height:1.25}
+.aviso-filtros-persistidos .aviso-filtros-texto{
+  flex:1 1 16rem;min-width:min(16rem,100%);white-space:normal;
+  overflow-wrap:anywhere}
+/* G1/G4: con chip, aviso o comparar con campo extra (objetivo
+   u otra categoría) la barra se compacta y sigue en una fila a
+   1366 sin scroll horizontal; la nota de comparar envuelve en
+   su hueco en vez de truncarse. En estrecho envuelve a otra
+   fila: texto entero antes que altura. */
+.dashboard-filtros.con-chip,.dashboard-filtros.con-aviso,
+.dashboard-filtros.con-comparar-extra{
+  flex-wrap:wrap;overflow:visible;gap:.15rem .3rem;font-size:.8rem}
+.dashboard-filtros.con-chip [data-filtro-panel],
+.dashboard-filtros.con-aviso [data-filtro-panel],
+.dashboard-filtros.con-comparar-extra [data-filtro-panel]{
+  width:7.4rem;min-width:7.4rem}
+.dashboard-filtros.con-chip [data-comparar-modo],
+.dashboard-filtros.con-aviso [data-comparar-modo],
+.dashboard-filtros.con-comparar-extra [data-comparar-modo]{
+  width:7.6rem;min-width:7.6rem;max-width:7.6rem}
+.dashboard-filtros.con-chip .filtro-rango input,
+.dashboard-filtros.con-aviso .filtro-rango input,
+.dashboard-filtros.con-comparar-extra .filtro-rango input{
+  width:2.5rem}
+.dashboard-filtros.con-comparar-extra [data-comparar-objetivo]{
+  width:4.6rem}
+.dashboard-filtros.con-comparar-extra [data-comparar-categoria]{
+  max-width:6rem}
+.dashboard-filtros .comparar-dashboard{
+  flex:1 1 15rem;min-width:0;flex-wrap:wrap;margin-left:0}
+.dashboard-filtros .comparar-ayuda{
+  flex:1 1 7.5rem;min-width:0;white-space:normal;
+  overflow-wrap:anywhere;line-height:1.2}
+/* G2 E1A en el equivalente de teclado de barras, dispersión y
+   tendencia: elegida ámbar, resto atenuado (foco lo devuelve),
+   y la tira en una fila desplazable para no aplastar el
+   gráfico ECharts al recibir el foco. */
+.cruce-teclado:focus-within{flex-wrap:nowrap;overflow-x:auto;
+  scrollbar-width:thin;padding:.25rem .1rem}
+.cruce-teclado-opcion{flex:0 0 auto;border-radius:.45rem;
+  padding:.12rem}
+.cruce-teclado-opcion.cruce-elegida{
+  outline:2px solid #d97706;outline-offset:-2px;
+  background:#fef3c7;color:#92400e}
+.cruce-teclado-opcion.cruce-atenuada{opacity:.45}
+.cruce-teclado-opcion.cruce-atenuada:focus-within{opacity:1}
 </style>
 </head>
 <body>
@@ -22663,6 +22719,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.111"></script>
+<script src="/activos/dashboard.js?v=0.11.112"></script>
 </body>
 </html>

@@ -5,6 +5,22 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.112] - 2026-12-17
+
+### Corregido
+
+- Dashboard F3, corrección de la QA entera de 0.11.111 (1 defecto
+  y 3 parciales). «Entendido» cierra el aviso «De la vez
+  anterior» con ratón, Enter y Espacio, y el aviso flota opaco
+  sin crecer la barra de filtros ni desplazar el lienzo al
+  recargar con filtros puestos. El banner de error de recálculo
+  desaparece con el primer recálculo correcto. La selección E1A
+  se resalta y atenúa también en barras, dispersión y tendencia
+  (punto del periodo elegido) y en su equivalente de teclado,
+  con la pieza pulsada intacta. Comparar contra un objetivo u
+  otra categoría cabe en la fila de filtros sin desplazar el
+  lienzo y su nota envuelve entera, sin scroll horizontal.
+
 ## [0.11.111] - 2026-12-17
 
 ### Añadido

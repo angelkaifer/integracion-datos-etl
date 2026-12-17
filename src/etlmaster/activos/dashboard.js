@@ -2018,7 +2018,26 @@ const PanelDashboard = (() => {
         if (!cruceDeColumna(recetaGrafico.columna)) return undefined;
         return esCruceElegido(recetaGrafico.columna, valor)
           ? { opacity: 1, borderColor: "#d97706", borderWidth: 3 }
-          : { opacity: 0.32 };
+          : { opacity: 0.22 };
+      };
+      /* Tendencia: la selección es el periodo elegido, no un
+         cruce de columna (QA entera F3 0.11.111, G2). El punto
+         de ese periodo va grande con borde ámbar E1A y el resto
+         atenuado; con «todo» ningún punto se marca. */
+      const filtroPeriodoGrafico = (definicion().filtros || []).find(
+        (f) => f.opciones && f.opciones.arranque &&
+          f.opciones.arranque.rol === "filtro_periodo");
+      const periodoElegido = filtroPeriodoGrafico &&
+        filtroPeriodoGrafico.datos &&
+        filtroPeriodoGrafico.datos.seleccion &&
+        String(filtroPeriodoGrafico.datos.seleccion) !== "todo"
+        ? String(filtroPeriodoGrafico.datos.seleccion) : null;
+      const esPeriodoElegido = (categoria) => {
+        if (!periodoElegido || !filtroPeriodoGrafico) return false;
+        const opcion = (filtroPeriodoGrafico.datos.opciones || [])
+          .find((o) => o.etiqueta === categoria);
+        return Boolean(opcion &&
+          String(opcion.valor) === periodoElegido);
       };
       // El gráfico sigue el tema de la app en todos los modos,
       // también en mando: nada de forzar oscuro sobre tema claro.
@@ -2182,8 +2201,15 @@ const PanelDashboard = (() => {
             ", longitud " + Number(param.value[0]).toLocaleString("es-ES",
               { minimumFractionDigits: 4, maximumFractionDigits: 4 }) } : {},
           series: [{ type: "scatter",
-            data: puntos.map((p) => ({ value: [p.x, p.y],
-              itemStyle: estiloCruce(p.x) })) }] };
+            data: puntos.map((p) => {
+              const estilo = estiloCruce(p.x);
+              /* Elegido más grande y resto pequeño y atenuado:
+                 solo la opacidad no se leía en la captura. */
+              return estilo
+                ? { value: [p.x, p.y], itemStyle: estilo,
+                    symbolSize: estilo.opacity === 1 ? 15 : 8 }
+                : { value: [p.x, p.y] };
+            }) }] };
       } else if (datos.tipo_grafico === "mapa_calor") {
         const ys = [...new Set(puntos.map((p) => String(p.y)))];
         const valoresCalor = puntos.map((p) =>
@@ -2322,6 +2348,8 @@ const PanelDashboard = (() => {
             connectNulls: false,
             showSymbol: datos.tipo_grafico === "linea",
             symbolSize: 5,
+            lineStyle: datos.tipo_grafico === "linea" && periodoElegido
+              ? { opacity: 0.45 } : undefined,
             // La cifra dentro de la barra, arriba: encima se
             // cortaba contra la nota en la pieza baja del mapa.
             // La cifra encima de la barra, fuera: dentro de una
@@ -2342,8 +2370,16 @@ const PanelDashboard = (() => {
               const punto = puntos.find((p) => String(p.x) === categoria &&
                 (p.serie || pieza.titulo) === nombre);
               const valorPunto = punto ? punto.y : null;
-              const estilo = datos.tipo_grafico === "linea"
-                ? undefined : estiloCruce(categoria);
+              if (datos.tipo_grafico === "linea") {
+                if (!periodoElegido) return valorPunto;
+                return esPeriodoElegido(categoria)
+                  ? { value: valorPunto, symbolSize: 13,
+                      itemStyle: { opacity: 1, color: "#d97706",
+                        borderColor: "#92400e", borderWidth: 3 } }
+                  : { value: valorPunto, symbolSize: 5,
+                      itemStyle: { opacity: 0.25 } };
+              }
+              const estilo = estiloCruce(categoria);
               return estilo
                 ? { value: valorPunto, itemStyle: estilo }
                 : valorPunto;
@@ -2956,10 +2992,18 @@ const PanelDashboard = (() => {
        (F3 G2/G6): botones reales, visibles al recibir el foco,
        sin robar alto al lienzo en reposo. */
     if (!opciones || !opciones.length || PD.editando) return "";
+    /* E1A también en el equivalente de teclado (QA entera F3
+       0.11.111, G2): la elegida lleva la clase ámbar y el resto
+       la atenuada, igual que anillo/top10/geo; sin esto, en
+       barras, dispersión y tendencia solo lo decía aria-pressed
+       y el foco, y en la captura no se veía selección. */
+    const hayElegida = opciones.some((opcion) => opcion.elegida);
     return '<div class="cruce-teclado" role="group" aria-label="' +
       'Filtrar o ver filas sin ratón en «' + escapar(pieza.titulo) + '">' +
       opciones.map((opcion) =>
-        '<span class="cruce-teclado-opcion">' +
+        '<span class="cruce-teclado-opcion' +
+        (opcion.elegida ? " cruce-elegida"
+          : hayElegida ? " cruce-atenuada" : "") + '">' +
         (opcion.periodo
           ? '<button type="button" class="boton secundario" ' +
             'data-cruce-periodo="' + escapar(opcion.periodo) + '" ' +
@@ -3089,6 +3133,16 @@ const PanelDashboard = (() => {
         if (!devueltas.has(id)) desmarcar(id);
       }
       pintarContexto();
+      /* El banner de un error de recálculo anterior muere con el
+         primer recálculo correcto: seguir enseñándolo era decir
+         que el filtro no se aplicó cuando ya se aplicó (QA
+         entera F3 0.11.111, G1). Solo se limpia ese banner, no
+         cualquier otro mensaje que la persona esté leyendo. */
+      const cajaMensaje = $("mensaje-informes");
+      if (cajaMensaje && /^No se ha podido recalcular/.test(
+          cajaMensaje.textContent || "")) {
+        mensaje("mensaje-informes", "", "exito");
+      }
       const noRecalculables = respuesta.no_recalculables || [];
       const cuantasRecalculadas = (respuesta.piezas || []).length;
       /* Filtro sin datos lo dice también el anuncio, no solo la
@@ -3646,6 +3700,16 @@ const PanelDashboard = (() => {
     }
     const mostrarAvisoPuestos = puestos.length &&
       PD.avisoFiltrosVisto !== clavePuestos;
+    /* Barra de altura estable (QA entera F3 0.11.111, G1/G4):
+       con chip, aviso o comparar con campo extra la barra se
+       compacta para seguir en una fila; el aviso flota fuera
+       del flujo (CSS) y no empuja el lienzo al recargar. */
+    const modoCompararEfectivo = PD.compararModoPendiente ||
+      (interaccionActual().comparacion || {}).modo || "periodo";
+    barra.classList.toggle("con-aviso", Boolean(mostrarAvisoPuestos));
+    barra.classList.toggle("con-comparar-extra",
+      modoCompararEfectivo === "objetivo" ||
+      modoCompararEfectivo === "categoria");
     if (mostrarAvisoPuestos && PD.avisoFiltrosAnunciado !== clavePuestos) {
       PD.avisoFiltrosAnunciado = clavePuestos;
       anunciar("Sigues con los filtros de la vez anterior: " +
@@ -4129,7 +4193,7 @@ const PanelDashboard = (() => {
       });
     }
     const aplicarComparar = barra.querySelector("[data-comparar-aplicar]");
-    if (aplicarComparar) aplicarComparar.addEventListener("click", () => {
+    if (aplicarComparar) enlazarActivacion(aplicarComparar, () => {
       const modo = modoComparar ? modoComparar.value : "periodo";
       const indicadores = piezas()
         .filter((pieza) => pieza.tipo === "indicador" &&
@@ -4191,6 +4255,10 @@ const PanelDashboard = (() => {
       }
       PD.compararModoPendiente = null;
       PD.categoriaSinAplicar = undefined;
+      /* Aplicar con Enter no pasa por el clic de documento que
+         cierra el desplegable de categoría: sin esto quedaba
+         abierto tapando la primera pieza. */
+      PD.filtrosAbiertos.clear();
       /* D3 re-QA 0.11.103: «otra categoría» también recorta el
          detalle y la procedencia del resto de piezas; recalcular
          solo indicadores dejaba el detalle en 22 filas/2.894 €
@@ -4228,7 +4296,7 @@ const PanelDashboard = (() => {
       }
     }
     const botonQuitarFiltros = barra.querySelector("[data-quitar-filtros]");
-    if (botonQuitarFiltros) botonQuitarFiltros.addEventListener("click", () => {
+    if (botonQuitarFiltros) enlazarActivacion(botonQuitarFiltros, () => {
       /* Buscador y orden del detalle también se quitan, antes de
          recalcular para que la tabla nazca ya sin ellos (T4). */
       for (const estadoDetalle of PD.detalleEstado.values()) {
@@ -4257,8 +4325,12 @@ const PanelDashboard = (() => {
       if (periodo) periodo.focus({ preventScroll: true });
     });
     const botonEntendido = barra.querySelector("[data-entendido-filtros]");
-    if (botonEntendido) botonEntendido.addEventListener("click", () => {
+    /* Enter y Espacio cierran de verdad, no solo el clic
+       sintético del navegador (QA entera F3 0.11.111, G1:
+       «Entendido» enfocado + Enter no cerraba el aviso). */
+    if (botonEntendido) enlazarActivacion(botonEntendido, () => {
       PD.avisoFiltrosVisto = clavePuestos;
+      PD.avisoFiltrosAnunciado = clavePuestos;
       pintarFiltros();
       const periodo = barra.querySelector("[data-filtro-panel]");
       if (periodo) periodo.focus({ preventScroll: true });
