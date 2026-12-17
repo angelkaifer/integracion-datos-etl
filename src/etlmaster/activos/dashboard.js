@@ -7087,6 +7087,38 @@ const PanelDashboard = (() => {
     zona.style.transform = "none";
     zona.style.margin = "0";
     zona.style.zIndex = "90";
+    /* Corrección 4 G1 F3 (parcial 15): los avisos flotantes son
+       intocables enteros, texto incluido, como los controles.
+       Antes solo contaban sus botones y la guía expandida tapaba
+       el texto central de «De la vez anterior» en la recarga con
+       combo. Inventario por debajo de la guía (z 90): aviso de
+       filtros persistidos, error de rango, banner de mensajes,
+       ventana de comparar con su error, panel de categoría, aviso
+       de filtro roto y aviso de no encajan. Los desplegables
+       (z 92) y demás capas superiores ya pintan sobre la guía. */
+    const rectsVisibles = (selector) =>
+      [...document.querySelectorAll(selector)]
+        .filter((el) => {
+          if (zona.contains(el)) return false;
+          /* El banner vacío no es un aviso: sin texto no retira
+             sitio a la guía. */
+          if (el.id === "mensaje-informes" &&
+              !(el.textContent || "").trim()) return false;
+          const caja = el.getBoundingClientRect();
+          if (caja.width <= 4 || caja.height <= 4) return false;
+          if (caja.bottom <= 0 || caja.top >= window.innerHeight ||
+              caja.right <= 0 || caja.left >= window.innerWidth) {
+            return false;
+          }
+          const estilo = getComputedStyle(el);
+          return estilo.display !== "none" &&
+            estilo.visibility !== "hidden";
+        })
+        .map((el) => el.getBoundingClientRect());
+    const avisosFlotantes = rectsVisibles(
+      ".aviso-filtros-persistidos, .filtro-rango-error, " +
+      "#mensaje-informes, .comparar-ventana, " +
+      ".filtro-categoria-panel, .filtro-aviso, .aviso-no-encajan");
     /* D1 re-QA 0.11.107: tarjeta ancha y baja sobre la zona de
        contexto (barra/banda/contexto no son piezas del lienzo)
        en vez de alta sobre piezas no enseñadas; y minimizable a
@@ -7109,16 +7141,13 @@ const PanelDashboard = (() => {
         cajaContexto ? cajaContexto.top : 64) + "px";
       const anchoP = zona.offsetWidth || 288;
       const altoP = zona.offsetHeight || 51;
-      const controles = [...document.querySelectorAll(
-        "#dashboard-contexto button, #dashboard-contexto select, " +
-        "#dashboard-contexto input, #dashboard-contexto label, " +
-        "#dashboard-contexto .chip-cruce, .barra-dashboard button, " +
-        ".barra-dashboard select, .barra-dashboard input, " +
-        ".barra-dashboard label")]
-        .filter((el) => !zona.contains(el) && el.offsetParent !== null &&
-          !(el.closest && el.closest(".comparar-ventana")))
-        .map((el) => el.getBoundingClientRect())
-        .filter((r) => r.width && r.height);
+      /* Corrección 4 G1 F3: la pastilla puntúa todos los
+         controles visibles y los avisos flotantes enteros, no
+         solo contexto/barra: con la página desplazada la banda
+         del contexto cae sobre la cabecera y la pastilla tapaba
+         controles de la cabecera diciendo solape 0. */
+      const controles = rectsVisibles(
+        "button, select, input, a[href], label, .chip-cruce");
       /* Sin controles medibles (barra aún sin asentar al repintar
          tras quitar el chip) no se mueve: con la lista vacía todo
          candidato parecía libre y la píldora caía sobre
@@ -7129,7 +7158,8 @@ const PanelDashboard = (() => {
         const ay = Math.min(y + altoP, r.bottom) - Math.max(y, r.top);
         return suma + (ax > 0 && ay > 0 ? ax * ay : 0);
       }, 0);
-      const solapeControles = solapeCon(controles);
+      const solapeControlesP = solapeCon(controles);
+      const solapeAvisosP = solapeCon(avisosFlotantes);
       /* El texto de estado («Guardado automático…») también se
          evita, pero nunca a costa de tapar un control. */
       const textos = [...document.querySelectorAll("#dashboard-guardado")]
@@ -7160,26 +7190,65 @@ const PanelDashboard = (() => {
       let mejor = candidatos[0];
       let mejorPuntos = Infinity;
       let mejorSolape = Infinity;
-      for (const candidato of candidatos) {
-        const solape = solapeControles(candidato[0], candidato[1]);
-        /* El solape de controles manda sobre todo: cualquier
-           rincón tapado pierde contra cualquier sitio libre;
-           después el texto de estado, y luego la cercanía. */
-        const puntos = solape * 1000 +
-          solapeTextos(candidato[0], candidato[1]) +
-          Math.abs(candidato[0] - sitioSiempre[0]) * 0.5 +
-          Math.abs(candidato[1] - sitioSiempre[1]) * 2;
-        if (puntos < mejorPuntos) {
-          mejor = candidato; mejorPuntos = puntos;
-          mejorSolape = solape;
+      let mejorSolapeAvisos = Infinity;
+      const puntuar = (lista) => {
+        for (const candidato of lista) {
+          const solape = solapeControlesP(candidato[0], candidato[1]);
+          const solapeAvisos = solapeAvisosP(candidato[0], candidato[1]);
+          /* El solape duro (controles + avisos flotantes) manda
+             sobre todo: cualquier rincón tapado pierde contra
+             cualquier sitio libre; después el texto de estado, y
+             luego la cercanía al sitio de siempre. */
+          const puntos = (solape + solapeAvisos) * 1000 +
+            solapeTextos(candidato[0], candidato[1]) +
+            Math.abs(candidato[0] - sitioSiempre[0]) * 0.5 +
+            Math.abs(candidato[1] - sitioSiempre[1]) * 2;
+          if (puntos < mejorPuntos) {
+            mejor = candidato; mejorPuntos = puntos;
+            mejorSolape = solape;
+            mejorSolapeAvisos = solapeAvisos;
+          }
         }
+      };
+      puntuar(candidatos);
+      if (mejorSolape + mejorSolapeAvisos > 0) {
+        /* Sin sitio libre en la banda del contexto (página
+           desplazada: la banda cae sobre la cabecera llena de
+           controles): busca por toda la pantalla prefiriendo
+           cerca del contexto, antes que tapar un control o el
+           texto de un aviso. La esencia no cambia: pastilla
+           opaca adaptativa que se mueve; en el estado normal su
+           sitio sigue siendo el contexto. */
+        const maxY = Math.max(8, window.innerHeight - altoP - 8);
+        const porPantalla = [];
+        for (let y = 8; y <= maxY; y += 12) {
+          for (let x = 8; x <= maxX; x += 24) {
+            porPantalla.push([x, y]);
+          }
+          porPantalla.push([maxX, y]);
+        }
+        porPantalla.push([8, maxY], [maxX, maxY]);
+        for (const caja of controles.concat(avisosFlotantes)) {
+          porPantalla.push(
+            [Math.max(8, Math.min(caja.right + 2, maxX)),
+             Math.max(8, Math.min(caja.top, maxY))],
+            [Math.max(8, Math.min(caja.left - anchoP - 2, maxX)),
+             Math.max(8, Math.min(caja.top, maxY))],
+            [Math.max(8, Math.min(caja.left, maxX)),
+             Math.max(8, Math.min(caja.bottom + 2, maxY))],
+            [Math.max(8, Math.min(caja.left, maxX)),
+             Math.max(8, Math.min(caja.top - altoP - 2, maxY))]);
+        }
+        puntuar(porPantalla);
       }
       zona.style.right = "auto";
       zona.style.left = mejor[0] + "px";
       zona.style.top = mejor[1] + "px";
       zona.dataset.lado = "contexto";
       zona.dataset.solapeControles = String(Math.round(mejorSolape));
-      zona.dataset.areaTapada = String(Math.round(mejorSolape));
+      zona.dataset.solapeAvisos = String(Math.round(mejorSolapeAvisos));
+      zona.dataset.areaTapada = String(
+        Math.round(mejorSolape + mejorSolapeAvisos));
       return;
     }
     zona.classList.remove("guia-minimizada");
@@ -7201,21 +7270,13 @@ const PanelDashboard = (() => {
        sitio libre flota sobre contenido del lienzo sin botones:
        la guía adaptativa decidida por Angel se mueve; su forma
        opaca sin «Saltar» no cambia. */
-    const controles = [...document.querySelectorAll(
-      "button, select, input, a[href], label, .chip-cruce")]
-      .filter((el) => {
-        if (zona.contains(el)) return false;
-        const caja = el.getBoundingClientRect();
-        if (caja.width <= 4 || caja.height <= 4) return false;
-        if (caja.bottom <= 0 || caja.top >= window.innerHeight ||
-            caja.right <= 0 || caja.left >= window.innerWidth) {
-          return false;
-        }
-        const estilo = getComputedStyle(el);
-        return estilo.display !== "none" &&
-          estilo.visibility !== "hidden";
-      })
-      .map((el) => el.getBoundingClientRect());
+    const controles = rectsVisibles(
+      "button, select, input, a[href], label, .chip-cruce");
+    /* Corrección 4 G1 F3: el solape duro suma controles y avisos
+       flotantes enteros (texto incluido); un sitio sobre el
+       texto de «De la vez anterior» ya no sale libre por evitar
+       sus botones. */
+    const intocables = controles.concat(avisosFlotantes);
     /* D1 re-QA 0.11.103: tapar la alerta pesa casi como tapar
        la destacada; el detalle es lo menos crítico de tapar.
        Antes la esquina inferior derecha tapaba «¿Algo que
@@ -7257,9 +7318,11 @@ const PanelDashboard = (() => {
       }))
       .filter(({ caja }) => caja.width && caja.height);
     /* Adopta forma solo si hace falta: primero el ancho de
-       siempre (560); si ningún sitio tiene solape 0 sobre
-       controles (paso 4 a 1366×768), anchos menores hasta
-       encontrar sitio libre. */
+       siempre (560); si ningún sitio tiene solape duro 0 sobre
+       controles y avisos (paso 4 a 1366×768), anchos menores
+       hasta encontrar sitio libre. Sin sitio libre en ningún
+       ancho se queda el de menor solape duro, declarado en
+       dataset.solapeControles/dataset.solapeAvisos. */
     let mejor = null;
     for (const anchoPedido of [560, 500, 440, 380]) {
       const ancho = Math.min(anchoPedido,
@@ -7280,8 +7343,9 @@ const PanelDashboard = (() => {
           ? anchoSolape * altoSolape : 0;
       };
       /* Candidatos: rejilla por toda la pantalla más los bordes
-         de cada control (un hueco entre filas de controles no se
-         pierde por el paso de la rejilla). */
+         de cada intocable (un hueco entre filas de controles o
+         justo encima del aviso flotante no se pierde por el paso
+         de la rejilla). */
       const maxX = Math.max(8, window.innerWidth - ancho - 8);
       const maxY = Math.max(8, window.innerHeight - alto - 8);
       const xs = new Set([8, maxX]);
@@ -7294,7 +7358,7 @@ const PanelDashboard = (() => {
       }
       for (let x = 8; x <= maxX; x += 32) xs.add(x);
       for (let y = 8; y <= maxY; y += 24) ys.add(y);
-      for (const caja of controles) {
+      for (const caja of intocables) {
         xs.add(Math.round(acotarX(caja.right + 2)));
         xs.add(Math.round(acotarX(caja.left - ancho - 2)));
         ys.add(Math.round(acotarY(caja.bottom + 2)));
@@ -7305,26 +7369,32 @@ const PanelDashboard = (() => {
         for (const x of xs) {
           const solapeControles = controles.reduce(
             (suma, caja) => suma + solape(x, y, caja), 0);
+          const solapeAvisos = avisosFlotantes.reduce(
+            (suma, caja) => suma + solape(x, y, caja), 0);
+          const solapeDuro = solapeControles + solapeAvisos;
           if (mejorAncho &&
-              solapeControles > mejorAncho.solapeControles) continue;
+              solapeDuro > mejorAncho.solapeDuro) continue;
           let puntos = rect ? solape(x, y, rect) * 50 : 0;
           for (const { caja, peso } of tarjetas) {
             puntos += solape(x, y, caja) * peso;
           }
           if (!mejorAncho ||
-              solapeControles < mejorAncho.solapeControles ||
+              solapeDuro < mejorAncho.solapeDuro ||
               puntos < mejorAncho.puntos) {
-            mejorAncho = { x, y, puntos, solapeControles, ancho, alto,
-              solape };
+            mejorAncho = { x, y, puntos, solapeControles, solapeAvisos,
+              solapeDuro, ancho, alto, solape };
           }
         }
       }
       mejor = mejorAncho;
-      if (mejor && mejor.solapeControles === 0) break;
+      if (mejor && mejor.solapeDuro === 0) break;
     }
     zona.dataset.lado = "rejilla";
-    /* Evidencia medible: solape con controles (0 es lo exigido)
-       y cuánto tapa de lo no enseñado. */
+    /* Evidencia medible: solape con controles y con avisos
+       flotantes (0 y 0 es lo exigido) y cuánto tapa de lo no
+       enseñado. */
+    zona.dataset.solapeAvisos = String(
+      Math.round(mejor.solapeAvisos));
     zona.dataset.solapeControles = String(
       Math.round(mejor.solapeControles));
     zona.dataset.areaTapada = String(Math.round(tarjetas
@@ -8099,6 +8169,31 @@ const PanelDashboard = (() => {
     }).observe(document.documentElement, {
       attributes: true, attributeFilter: ["data-tema", "data-tema-efectivo"],
     });
+    /* Corrección 4 G1 F3 (parcial 15): el banner de mensajes
+       flota abajo y puede aparecer sin repintar la barra (éxito
+       o fallo ajenos al recálculo); si la guía está visible se
+       recoloca para no tapar su texto, igual que pintarFiltros
+       hace con el aviso de la vez anterior y el error de rango. */
+    const cajaMensajes = $("mensaje-informes");
+    if (cajaMensajes) {
+      new MutationObserver(() => {
+        const guia = $("dashboard-guia");
+        if (!guia || guia.hidden) return;
+        if (!(cajaMensajes.textContent || "").trim()) return;
+        requestAnimationFrame(() => {
+          if (guia.hidden) return;
+          if (PD.guiaMinimizada) {
+            posicionarGuia(null);
+            return;
+          }
+          const paso = pasosGuia()[PD.guiaPaso];
+          posicionarGuia(paso ? destacarGuia(paso[2], false) : null);
+        });
+      }).observe(cajaMensajes, {
+        attributes: true, attributeFilter: ["class"],
+        childList: true, characterData: true, subtree: true,
+      });
+    }
   }
   document.addEventListener("DOMContentLoaded", enlazar);
   if (document.readyState !== "loading") enlazar();

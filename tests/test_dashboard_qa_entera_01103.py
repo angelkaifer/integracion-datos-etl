@@ -188,8 +188,8 @@ def test_dispersion_sin_fecha_no_dice_todo_el_periodo():
 
 
 def test_version_01103():
-    assert 'version = "0.11.115"' in (RAIZ / "pyproject.toml").read_text(
+    assert 'version = "0.11.116"' in (RAIZ / "pyproject.toml").read_text(
         encoding="utf-8")
-    assert '__version__ = "0.11.115"' in (
+    assert '__version__ = "0.11.116"' in (
         RAIZ / "src/etlmaster/__init__.py").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.115" in HTML
+    assert "dashboard.js?v=0.11.116" in HTML

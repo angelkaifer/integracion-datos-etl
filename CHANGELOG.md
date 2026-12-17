@@ -5,6 +5,24 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.116] - 2026-12-17
+
+### Corregido
+
+- Dashboard F3, corrección 4 del Grupo 1 tras la re-QA acotada 3
+  de 0.11.115 (14 puntos: 13 cumple + 1 parcial), solo el resto
+  del parcial 15. La visita guiada ya no tapa el texto de los
+  avisos flotantes: en la recarga con combo tapaba el texto
+  central de «De la vez anterior» porque al elegir sitio solo
+  contaban sus botones. Ahora los avisos flotantes enteros
+  (ese aviso, el error de rango, el banner de mensajes, la
+  ventana de comparar con su error, el panel de categorías y el
+  aviso de filtro roto) son intocables como los controles, en la
+  guía expandida y en la minimizada; si el banner aparece sin
+  repintar la barra, la guía se recoloca igual. Sin esencia
+  visual nueva: guía opaca adaptativa sin «Saltar», Escape sin
+  saltarla, Minimizar/Mostrar en el mismo paso.
+
 ## [0.11.115] - 2026-12-17
 
 ### Corregido

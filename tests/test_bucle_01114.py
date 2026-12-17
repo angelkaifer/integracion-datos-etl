@@ -212,4 +212,4 @@ def test_pdf_fila_muy_alta_se_parte_entre_paginas():
 def test_version_01114():
     from etlmaster import __version__
 
-    assert __version__ == "0.11.115"
+    assert __version__ == "0.11.116"

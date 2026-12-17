@@ -60,7 +60,7 @@ def pieza(rol, tipo="indicador", **receta):
 
 
 def test_version_grupo5():
-    assert __version__ == "0.11.115"
+    assert __version__ == "0.11.116"
 
 
 @pytest.mark.parametrize(
