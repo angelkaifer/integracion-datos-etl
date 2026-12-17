@@ -4041,6 +4041,30 @@ button.desglose-otros:hover{
 .dashboard-lienzo .pieza-dashboard.vista-ampliada
   .detalle-herramientas:has(.resumen-detalle-largo) .total-visible{
   flex:1 1 auto}
+
+/* ===== 0.11.127 · corrección 4 Grupo 4 F3 (re-QA3 0.11.126) ===== */
+/* Parcial vecino orden del detalle con resto puesto: el sufijo
+   «· ordenado por importe de menor a mayor» hacía crecer el total
+   a 3 líneas (herramientas 84 → 100 px) y en primera sesión
+   (pieza 164 px) la tabla volvía a quedar aplastada a 32 px, solo
+   cabecera; buscar + ordenar sumaría otra línea más. Compactar el
+   total no garantiza nada: la raíz es que la envoltura, único hijo
+   flexible con min-height:0, pagaba todo crecimiento de las
+   herramientas sin que nadie detectara recorte. La tabla del
+   detalle gana suelo de cabecera + 1 fila entera en cualquier
+   estado de herramientas (buscar/ordenar/nota larga/primera
+   sesión); si las herramientas crecen, la pieza recorta de verdad
+   y la celda sube lo justo (ajustarCeldaLienzo, panel declarado
+   largo) en vez de aplastar la tabla o recortar nota/total, que
+   se leen enteros. Fuera de edición y de ampliada/pantalla
+   completa, donde ya sobra alto. Sin comparación o con elegida la
+   envoltura ya mide más que el suelo: nada cambia. */
+.dashboard-lienzo:not(.editando)
+  .pieza-dashboard:has(.detalle-herramientas):not(.vista-ampliada):not(:fullscreen)
+  .pieza-cuerpo>.tabla-envoltura{min-height:4rem}
+.dashboard-lienzo.compacto:not(.editando)
+  .pieza-dashboard:has(.detalle-herramientas):not(.vista-ampliada):not(:fullscreen)
+  .pieza-cuerpo>.tabla-envoltura{min-height:3.125rem}
 </style>
 </head>
 <body>
@@ -22909,6 +22933,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.126"></script>
+<script src="/activos/dashboard.js?v=0.11.127"></script>
 </body>
 </html>

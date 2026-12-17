@@ -5,6 +5,27 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.127] - 2026-12-17
+
+### Corregido
+
+- Dashboard F3, corrección 4 del Grupo 4 tras la re-QA3 acotada
+  de 0.11.126 (16 juzgados: 15 cumple + 1 parcial de vecino +
+  0 defecto; los 3 parciales originales ya cumplen), solo G4 y
+  vecinos tocados. Parcial orden del detalle con resto puesto:
+  ordenar por importe ordenaba bien, pero el sufijo «· ordenado
+  por importe de menor a mayor» hacía crecer el total a 3 líneas
+  y en primera sesión la tabla volvía a quedar aplastada a solo
+  la cabecera, con la nota de alcance y el total enteros. La
+  tabla del detalle gana suelo de cabecera + 1 fila entera en
+  cualquier estado de herramientas (buscar, ordenar, nota larga,
+  primera sesión): si las herramientas crecen, la celda sube lo
+  justo y el panel crece declarado largo en vez de aplastar la
+  tabla o recortar nota/total, y al limpiar búsqueda u orden la
+  celda vuelve a su tamaño. Sin comparación y con elegida la
+  geometría no cambia. Esencia E3A, ventana C, chip E1A y
+  detalle E2A intactos.
+
 ## [0.11.126] - 2026-12-17
 
 ### Corregido

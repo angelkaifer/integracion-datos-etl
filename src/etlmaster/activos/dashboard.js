@@ -2679,7 +2679,8 @@ const PanelDashboard = (() => {
          veía: se mide el fondo real del contenido. */
       let fondoContenido = pieza.getBoundingClientRect().top;
       pieza.querySelectorAll(
-        ".pieza-alerta,.indicador-nota,.pieza-cuerpo,.resumen-grafico")
+        ".pieza-alerta,.indicador-nota,.pieza-cuerpo,.resumen-grafico," +
+        ".pieza-cuerpo>.tabla-envoltura")
         .forEach((nodo) => {
           fondoContenido = Math.max(
             fondoContenido, nodo.getBoundingClientRect().bottom);
@@ -5591,6 +5592,18 @@ const PanelDashboard = (() => {
       totalesBusqueda: (estadoDetalle.buscado || estadoDetalle.orden)
         ? { filas: totalCoincidencias, sumas: sumas || {} } : undefined });
     ajustarTotalesVisibles();
+    /* Ordenar/buscar hace crecer las herramientas (el total suma
+       su sufijo y envuelve a otra línea): con el suelo de la
+       envoltura (cabecera + 1 fila, 0.11.127) la pieza recorta y
+       la celda sube lo justo en vez de aplastar la tabla. Al
+       limpiar, el mismo reajuste devuelve la celda a una
+       pantalla. En ampliada/pantalla completa sobra alto y no se
+       toca la celda de detrás. */
+    if (!tarjeta.classList.contains("vista-ampliada") &&
+        !document.fullscreenElement) {
+      requestAnimationFrame(() =>
+        ajustarCeldaLienzo($("dashboard-lienzo")));
+    }
   }
   async function refrescarDetalle(pieza) {
     /* Buscador y orden del detalle (bloque 4; QA 0.11.67, F2-7):
