@@ -1399,6 +1399,13 @@ def refrescar_filtro_periodo(filtro: dict, perfil: dict) -> dict:
         )
     datos["opciones"] = opciones
     datos["avisos"] = avisos
+    # Paneles guardados antes de 0.11.99: la selección inicial se
+    # reconstruye (pocas nace en «Todo») para no anunciar como
+    # heredado lo que era el arranque (T4).
+    if not datos.get("seleccion_inicial"):
+        datos["seleccion_inicial"] = (
+            "todo" if perfil.get("volumen") == "pocas" else "ultimo"
+        )
     return filtro
 
 
@@ -4874,6 +4881,9 @@ def _resultado(
                 "datos": {
                     "tipo_filtro": "periodo",
                     "seleccion": seleccion_inicial,
+                    # Para anunciar solo lo cambiado por la persona:
+                    # «Todo» de nacimiento en pocas no es heredado.
+                    "seleccion_inicial": seleccion_inicial,
                     "opciones": [
                         {"valor": "ultimo", "etiqueta": "Último (frente al anterior)"},
                         {"valor": "todo", "etiqueta": "Todo (sin comparación)"},

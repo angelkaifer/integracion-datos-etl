@@ -3350,6 +3350,40 @@ button.desglose-fila:hover,button.anillo-fila:hover{
   min-height:18px;padding:.02rem .2rem}
 .dashboard-lienzo.compacto .desglose-fila.mapa-fila{min-height:19px}
 .dashboard-lienzo.compacto .mapa-fila .boton{min-height:18px}
+/* Re-QA entera F2 0.11.99: objetivos táctiles ≥24 px (WCAG 2.2
+   AA) también en compacto —la leyenda medía 22— y desglose de
+   más de 6 filas en dos columnas fuera de compacto. La ayuda
+   del Dashboard se ve en su barra, con su tema. */
+.dashboard-lienzo .desglose-lista.dos-columnas{
+  display:grid;grid-template-columns:1fr 1fr;gap:.04rem .7rem;
+  align-content:start}
+.dashboard-lienzo .desglose-fila,
+.dashboard-lienzo .anillo-fila,
+.dashboard-lienzo.compacto .desglose-fila,
+.dashboard-lienzo.compacto .anillo-fila{min-height:24px}
+.dashboard-lienzo.compacto .desglose-fila.mapa-fila{min-height:24px}
+.dashboard-lienzo.compacto .mapa-fila .boton,
+.dashboard-lienzo.compacto .mapa-migas .boton{min-height:24px}
+.dashboard-lienzo.compacto .boton-cifras-exactas{min-height:24px}
+.barra-dashboard .ayuda-dashboard{flex:0 0 auto;width:44px;height:44px}
+@media (max-height:820px){
+  .barra-dashboard .ayuda-dashboard{width:36px;height:36px;min-height:36px}
+}
+#dashboard-guardado{flex:0 1 300px}
+/* Filas de 24 sin empujar la última fuera: sin huecos entre
+   filas ni márgenes de resumen en compacto, y el botón de
+   cifras exactas (24) no infla su línea de texto. */
+.dashboard-lienzo.compacto .pieza-dashboard{padding:0 .5rem}
+.dashboard-lienzo.compacto .desglose-lista.dos-columnas{gap:0 .7rem}
+.dashboard-lienzo.compacto .mapa-tabla{gap:0}
+.dashboard-lienzo.compacto .resumen-grafico{
+  margin:0;font-size:.68em;line-height:1.08}
+.dashboard-lienzo.compacto .boton-cifras-exactas{
+  vertical-align:middle;line-height:1.1}
+/* Celda completa (pantalla alta): el indicador con resumen de
+   dos líneas no se corta por 3 px. */
+.dashboard-lienzo:not(.compacto) .pieza-dashboard{
+  padding-top:.25rem;padding-bottom:.25rem}
 </style>
 </head>
 <body>
@@ -4318,7 +4352,7 @@ button.desglose-fila:hover,button.anillo-fila:hover{
        dashboard de calidad de datos. -->
   <section class="etapa" id="etapa-informes">
     <p class="pastilla-etapa">5 · Dashboard</p>
-    <div class="titulo-con-ayuda"><h1>Tu panel de resultados</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Dashboard" data-ayuda-texto="Panel guiado: se lee como un informe terminado, sin controles de composición a la vista. Pulsa «Editar panel» para componer en la rejilla de 12 columnas con imán suave: añadir piezas por lo que quieres ver, mover, redimensionar, duplicar, bloquear, renombrar y quitar, con deshacer solo dentro de la sesión de edición y guardado al pulsar «Guardar» o «Guardar y salir» (sin guardado automático mientras editas); al guardar, Deshacer ya no vuelve atrás y para volver está «Restaurar una versión pasada». En la barra de edición cambias también la vista y, con «Modificar» en cada pieza, sus cifras. Puedes tener varios paneles por proyecto y copiarlos a otro proyecto; cada panel es un resumen de una pantalla y el detalle vive en su tabla. Modos de vista del mismo panel: Panel guiado, Historia para leer y compartir, Centro de mando con alertas primero y Taller con inspector al editar. Atajos: E editar, + añadir pieza editando, Ctrl+Z deshacer en la sesión, Ctrl+S guardar, Ctrl+D duplicar la pieza elegida, Supr quitarla editando, Esc salir de pantalla completa. Todos los atajos, por bancos, están en Ajustes y ayuda. Las propiedades del proyecto no viven aquí: están en Proyectos, en su dashboard de calidad de datos." aria-label="Ayuda: Dashboard">ⓘ</button></div>
+    <div class="titulo-con-ayuda"><h1>Tu panel de resultados</h1></div>
     <p class="suave" id="informes-resumen-hoy">Tu pantalla nace compuesta con tus salidas finales; lo que envíes desde el banco se suma a tu composición.</p>
     <div class="barra-dashboard" role="group" aria-label="Paneles del dashboard">
       <span id="dashboard-paneles"></span>
@@ -4361,6 +4395,7 @@ button.desglose-fila:hover,button.anillo-fila:hover{
       <button type="button" class="boton" id="dashboard-ejecutar" hidden>▶ Ejecutar transformación</button>
       <button type="button" class="boton secundario" id="dashboard-propuestas-boton" hidden>✦ Propuestas según tus datos</button>
       <button type="button" class="boton secundario" id="dashboard-deshacer" disabled title="Deshacer el último cambio de esta sesión de edición (Ctrl+Z)">Deshacer</button>
+      <button type="button" class="ayuda-info ayuda-dashboard" data-ayuda-titulo="Dashboard" data-ayuda-texto="Panel guiado: se lee como un informe terminado, sin controles de composición a la vista. Pulsa «Editar panel» para componer en la rejilla de 12 columnas con imán suave: añadir piezas por lo que quieres ver, mover, redimensionar, duplicar, bloquear, renombrar y quitar, con deshacer solo dentro de la sesión de edición y guardado al pulsar «Guardar» o «Guardar y salir» (sin guardado automático mientras editas); al guardar, Deshacer ya no vuelve atrás y para volver está «Restaurar una versión pasada». En la barra de edición cambias también la vista y, con «Modificar» en cada pieza, sus cifras. Puedes tener varios paneles por proyecto y copiarlos a otro proyecto; cada panel es un resumen de una pantalla y el detalle vive en su tabla. Modos de vista del mismo panel: Panel guiado, Historia para leer y compartir, Centro de mando con alertas primero y Taller con inspector al editar. Atajos: E editar, + añadir pieza editando, Ctrl+Z deshacer en la sesión, Ctrl+S guardar, Ctrl+D duplicar la pieza elegida, Supr quitarla editando, Esc salir de pantalla completa. Todos los atajos, por bancos, están en Ajustes y ayuda. Las propiedades del proyecto no viven aquí: están en Proyectos, en su dashboard de calidad de datos." aria-label="Ayuda: Dashboard">ⓘ</button>
       <span class="suave" id="dashboard-guardado" role="status"></span>
       <span class="suave" id="dashboard-una-pantalla" role="status" hidden></span>
     </div>
@@ -5914,7 +5949,8 @@ const NOMBRE_TIPO = {
   horas_decimales: "horas decimales (7,5)", minutos: "minutos (450)",
 };
 const nombreTipo = (tipo) => NOMBRE_TIPO[tipo] || tipo;
-const plural = (n, singular, plural_) => n + " " + (n === 1 ? singular : plural_);
+const plural = (n, singular, plural_) =>
+  Number(n).toLocaleString("es-ES") + " " + (n === 1 ? singular : plural_);
 const recortar = (texto, maximo) => {
   const t = String(texto);
   return t.length > maximo ? t.slice(0, maximo) + "…" : t;
@@ -6289,7 +6325,12 @@ function mostrarEtapa(etapa) {
   if (etapa === "llegada") cargarLlegada();
   if (etapa === "trabajo") cargarTrabajo();
   if (etapa === "salida") cargarSalida();
-  if (etapa === "informes") cargarInformes();
+  if (etapa === "informes") {
+    if (window.PanelDashboard && PanelDashboard.alEntrarDashboard) {
+      PanelDashboard.alEntrarDashboard();
+    }
+    cargarInformes();
+  }
   if (etapa === "programar") cargarProgramar().catch(() => {});
   if (etapa === "herramientas") { cargarEstadoR(); cargarEstadoParquet(); cargarRedLocal(); }
 }
@@ -22151,6 +22192,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.98"></script>
+<script src="/activos/dashboard.js?v=0.11.99"></script>
 </body>
 </html>

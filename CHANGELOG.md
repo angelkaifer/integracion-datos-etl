@@ -5,6 +5,29 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.99] - 2026-12-17
+
+### Corregido
+
+- Dashboard F2, 9 parciales de la re-QA entera sobre la
+  0.11.98 y 2 observados: el lienzo compacto entra siempre
+  que la pantalla no da la celda completa (a 1366×768 sin
+  banda de falta de R la celda salía a 57 px, no compacta, y
+  cortaba nota del indicador, mapa, detalle, top 10 y pocas
+  filas; la página además medía 777-778 px de alto), con
+  reserva de pie y top absoluto al salir de edición, sin
+  aviso «Panel largo» heredado; desglose de más de 6 filas
+  en dos columnas también fuera de compacto; leyenda,
+  desglose, mapa y botones pequeños a 24 px como mínimo
+  (WCAG 2.2 AA); ayuda ⓘ visible en la barra del Dashboard
+  con su tema, no el de Proyectos; al volver al Dashboard
+  se re-anuncia lo que sigue puesto (periodo, filtros,
+  comparación y buscador del detalle) como guardado
+  automático, el estado lo dice («Guardado automático de
+  filtros») y «Quitar filtros» limpia también buscador y
+  orden; separador de miles en Proyectos («100.000 filas»)
+  y Escape cierra el catálogo de piezas.
+
 ## [0.11.98] - 2026-12-17
 
 ### Corregido

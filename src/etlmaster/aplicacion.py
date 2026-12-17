@@ -893,6 +893,11 @@ def _diferencia_esquema(actual: tuple, guardado: tuple) -> str | None:
     return "Las columnas han cambiado desde la última ejecución: " + "; ".join(partes) + "."
 
 
+def _miles(cantidad: int) -> str:
+    """Entero con separador de miles español: 100.000, no 100000."""
+    return f"{int(cantidad):,}".replace(",", ".")
+
+
 def _plural(cantidad: int, singular: str, plural: str) -> str:
     """Elige singular o plural según la cantidad, para textos llanos.
 
@@ -4623,14 +4628,14 @@ class Servicio:
             if parcial:
                 texto_resumen = (
                     f"✓ Ejecutado {alcance['tipo']} «{alcance['nodo_nombre']}»: "
-                    f"{filas_salida} {_plural(filas_salida, 'fila', 'filas')} en "
+                    f"{_miles(filas_salida)} {_plural(filas_salida, 'fila', 'filas')} en "
                     f"{len(salidas_ok)} "
                     f"{_plural(len(salidas_ok), 'salida al día', 'salidas al día')} "
                     f"de {len(salidas)}" + "." + coletilla
                 )
             else:
                 texto_resumen = (
-                    f"✓ Ejecutado: {filas_salida} "
+                    f"✓ Ejecutado: {_miles(filas_salida)} "
                     f"{_plural(filas_salida, 'fila', 'filas')} en "
                     f"{len(salidas_ok)} {_plural(len(salidas_ok), 'salida', 'salidas')}" + "."
                 )
@@ -7495,7 +7500,7 @@ class Servicio:
             fuente,
             carga,
             filas,
-            f"Fuente «{nombre}» subida con {len(filas)} "
+            f"Fuente «{nombre}» subida con {_miles(len(filas))} "
             f"{_plural(len(filas), 'fila', 'filas')} tal cual.",
         )
         detalle = self._detalle_fuente(fuente)
@@ -7574,7 +7579,7 @@ class Servicio:
             fuente,
             carga,
             filas,
-            f"Fuente «{nombre}» cargada con {len(filas)} "
+            f"Fuente «{nombre}» cargada con {_miles(len(filas))} "
             f"{_plural(len(filas), 'fila', 'filas')} tal cual.",
         )
         return self._detalle_fuente(fuente)
@@ -13792,7 +13797,7 @@ class Servicio:
                 "titulo": "Fuentes cargadas",
                 "valor": len(detalle["fuentes"]),
                 "detalle": (
-                    f"{total_filas_fuentes} "
+                    f"{_miles(total_filas_fuentes)} "
                     f"{_plural(total_filas_fuentes, 'fila cargada', 'filas cargadas')} "
                     "tal cual, en bruto."
                 ),

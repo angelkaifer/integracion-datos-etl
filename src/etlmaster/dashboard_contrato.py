@@ -706,6 +706,9 @@ class DatosFiltro(_DatosBase):
     # Rango de una medida constante (mínimo = máximo): se enseña
     # explicado en vez de desaparecer sin decir por qué.
     constante: bool = False
+    # Periodo con el que nació el panel («ultimo» o «todo» en
+    # pocas): para anunciar solo lo cambiado por la persona (T4).
+    seleccion_inicial: str | None = None
     afectadas: list[Identificador] = Field(max_length=1_000)
 
     @model_validator(mode="after")
@@ -737,6 +740,14 @@ class DatosFiltro(_DatosBase):
             raise ValueError("«limites» solo vale en un filtro de rango.")
         if not self.opciones:
             raise ValueError(f"un filtro de {self.tipo_filtro} lleva opciones.")
+        if self.seleccion_inicial is not None and (
+            self.tipo_filtro != "periodo"
+            or self.seleccion_inicial not in valores
+        ):
+            raise ValueError(
+                "«seleccion_inicial» solo vale en un filtro de periodo "
+                "y debe ser una de sus opciones."
+            )
         if self.tipo_filtro == "periodo":
             if any(not isinstance(v, str) for v in valores):
                 raise ValueError("las opciones de un periodo son texto (p. ej. «2026-01»).")

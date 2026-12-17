@@ -483,9 +483,17 @@ const PanelDashboard = (() => {
         // foto vieja encima de una edición posterior.
         pintarPestanas();
       }
-      if (!entrada.silencioso) marcarGuardado("Guardado · " +
-        new Date().toLocaleTimeString("es-ES",
-          { timeZone: "Europe/Madrid", hour: "2-digit", minute: "2-digit" }));
+      if (!entrada.silencioso) {
+        /* El guardado de filtros es automático y se dice: nada de
+           un «Guardado» a secas que parezca pedido (T4). */
+        const esFiltros = String(entrada.motivo || "")
+          .startsWith("Recordar periodo");
+        marcarGuardado((esFiltros
+          ? "Guardado automático de filtros · " : "Guardado · ") +
+          new Date().toLocaleTimeString("es-ES",
+            { timeZone: "Europe/Madrid", hour: "2-digit",
+              minute: "2-digit" }));
+      }
       return true;
     } catch (error) {
       // Una foto ya superada por otra más nueva del mismo panel no se
@@ -1240,8 +1248,12 @@ const PanelDashboard = (() => {
       const estadoDetalle = {
         filas: pintadas, sufijo: "",
         buscado: previo.buscado || "", orden: previo.orden || null,
-        coincidencias: previo.coincidencias,
-        totalesBusqueda: previo.totalesBusqueda,
+        // Sin buscador ni orden, los totales de la búsqueda
+        // anterior no se heredan: el total es el de las filas.
+        coincidencias: (previo.buscado || previo.orden)
+          ? previo.coincidencias : undefined,
+        totalesBusqueda: (previo.buscado || previo.orden)
+          ? previo.totalesBusqueda : undefined,
       };
       PD.detalleEstado.set(pieza.id, estadoDetalle);
       const ordenable = { piezaId: pieza.id, orden: estadoDetalle.orden };
@@ -1990,16 +2002,36 @@ const PanelDashboard = (() => {
     }
     return capitulos;
   }
+  /* Compacto siempre que la pantalla no da la celda completa:
+     el contenido no compacto solo cabe con celda 76 (indicador
+     necesita ~135 px de pieza); con celda 57 —1366×768 sin banda
+     «falta R», el caso normal— cortaba nota, mapa, detalle y
+     top 10 (re-QA entera F2 0.11.98). La reserva de pie (20)
+     cubre el relleno bajo el lienzo: sin ella scrollH medía
+     777-778 a 768 de alto (Extra). */
+  const RESERVA_PIE_LIENZO = 20;
+  function techoCeldaLienzo() {
+    return definicion().modo_vista === "mando" ? 52
+      : Math.round(76 * (definicion().zoom || 1));
+  }
+  function celdaEsCompacta(celda) {
+    return celda < techoCeldaLienzo() || celda <= 56;
+  }
   function ajustarCeldaLienzo(zona) {
     if (!PD.rejilla || PD.editando || !PD.filasRejilla || !zona) return;
+    /* Top absoluto: con la página desplazada (salir de edición
+       tras duplicar) el top relativo era negativo y la celda
+       nacía a techo 76, panel largo y aviso heredado (Extra). */
     const disponible = window.innerHeight -
-      zona.getBoundingClientRect().top - 4;
-    const techo = Math.round(76 * (definicion().zoom || 1));
+      (zona.getBoundingClientRect().top + window.scrollY) -
+      RESERVA_PIE_LIENZO;
+    const techo = techoCeldaLienzo();
     const nueva = Math.max(38,
       Math.min(techo, Math.floor(disponible / PD.filasRejilla)));
-    if (Math.abs(nueva - (PD.celdaActual || 0)) >= 3) {
+    if (Math.abs(nueva - (PD.celdaActual || 0)) >= 3 ||
+        zona.classList.contains("compacto") !== celdaEsCompacta(nueva)) {
       PD.celdaActual = nueva;
-      zona.classList.toggle("compacto", nueva <= 56);
+      zona.classList.toggle("compacto", celdaEsCompacta(nueva));
       try { PD.rejilla.cellHeight(nueva); } catch (e) { /* sin rejilla */ }
       for (const grafico of PD.graficos) {
         try { grafico.resize(); } catch (e) { /* ya fuera */ }
@@ -2110,15 +2142,15 @@ const PanelDashboard = (() => {
               Math.max(max, pieza.posicion.y + pieza.posicion.alto), 0);
             if (!filas) return base;
             const disponible = window.innerHeight -
-              zona.getBoundingClientRect().top - 4;
-            const techo = modo === "mando" ? 52
-              : Math.round(76 * (definicion().zoom || 1));
+              (zona.getBoundingClientRect().top + window.scrollY) -
+              RESERVA_PIE_LIENZO;
+            const techo = techoCeldaLienzo();
             /* Sin suelo de 52: a 1366×768 impedía caber en una
                pantalla y el modo compacto era inalcanzable
                (QA entera Extra). Suelo 38 legible en compacto. */
             const celda = Math.max(38,
               Math.min(techo, Math.floor(disponible / filas)));
-            zona.classList.toggle("compacto", celda <= 56);
+            zona.classList.toggle("compacto", celdaEsCompacta(celda));
             PD.celdaActual = celda;
             PD.filasRejilla = filas;
             return celda;
@@ -2242,6 +2274,9 @@ const PanelDashboard = (() => {
     pintarInspector();
     actualizarDeshacer();
     declararUnaPantalla(zona);
+    /* Tras asentar rejilla y gráficos: el aviso «Panel largo» no
+       queda heredado de un duplicado ya deshecho (Extra). */
+    requestAnimationFrame(() => declararUnaPantalla(zona));
     /* Orden/buscador del detalle sobreviven al repintado entero
        (re-QA F2-7): aplicar filtros o volver pintaba las filas
        en orden original bajo un total que anunciaba el orden
@@ -2611,7 +2646,8 @@ const PanelDashboard = (() => {
           (datos.seleccion.hasta !== null && datos.seleccion.hasta !== undefined
             ? " hasta " + formatoNumeroEspanol(datos.seleccion.hasta) : ""));
       } else if (datos.tipo_filtro === "periodo" && datos.seleccion &&
-          !["ultimo", "todo"].includes(String(datos.seleccion))) {
+          String(datos.seleccion) !==
+            String(datos.seleccion_inicial || "ultimo")) {
         const opcion = (datos.opciones || []).find((o) =>
           String(o.valor) === String(datos.seleccion));
         puestos.push("periodo " + (opcion ? opcion.etiqueta : datos.seleccion));
@@ -2621,6 +2657,14 @@ const PanelDashboard = (() => {
     if (interaccion.cruce) {
       puestos.push(String(interaccion.cruce.columna).replaceAll("_", " ") +
         " = " + (interaccion.cruce.etiqueta || interaccion.cruce.valor));
+    }
+    for (const estadoDetalle of PD.detalleEstado.values()) {
+      if (estadoDetalle.buscado) {
+        puestos.push("buscador del detalle «" + estadoDetalle.buscado + "»");
+      }
+      if (estadoDetalle.orden) {
+        puestos.push("detalle ordenado por " + estadoDetalle.orden.columna);
+      }
     }
     const comparacion = interaccion.comparacion || {};
     if (comparacion.modo === "objetivo" &&
@@ -2663,7 +2707,7 @@ const PanelDashboard = (() => {
     }
     const avisoPuestosHtml = mostrarAvisoPuestos
       ? '<span class="aviso-filtros-persistidos" role="status">' +
-        "De la vez anterior: " +
+        "De la vez anterior (guardado automático): " +
         escapar(puestos.join("; ")) +
         ' <button type="button" class="boton secundario" ' +
         'data-quitar-filtros>Quitar filtros</button>' +
@@ -3183,12 +3227,21 @@ const PanelDashboard = (() => {
     }
     const botonQuitarFiltros = barra.querySelector("[data-quitar-filtros]");
     if (botonQuitarFiltros) botonQuitarFiltros.addEventListener("click", () => {
+      /* Buscador y orden del detalle también se quitan, antes de
+         recalcular para que la tabla nazca ya sin ellos (T4). */
+      for (const estadoDetalle of PD.detalleEstado.values()) {
+        estadoDetalle.buscado = "";
+        estadoDetalle.orden = null;
+        estadoDetalle.coincidencias = undefined;
+        estadoDetalle.totalesBusqueda = undefined;
+      }
       aplicarInteraccion((def) => {
         for (const filtro of def.filtros || []) {
           const datos = filtro.datos || {};
           if (datos.tipo_filtro === "periodo") {
+            const inicial = datos.seleccion_inicial || "ultimo";
             datos.seleccion = (datos.opciones || []).some((o) =>
-              String(o.valor) === "ultimo") ? "ultimo" : null;
+              String(o.valor) === String(inicial)) ? inicial : null;
           } else {
             datos.seleccion = null;
           }
@@ -5932,6 +5985,20 @@ const PanelDashboard = (() => {
     });
     document.addEventListener("keydown", (evento) => {
       if (evento.key === "Escape") {
+        const dialogoAbierto = document.querySelector(
+          "#dialogo-catalogo-dashboard[open], " +
+          "#dialogo-plantillas-panel[open], " +
+          "#dialogo-historial-panel[open], " +
+          "#dialogo-detalle-cifra[open]");
+        if (dialogoAbierto) {
+          /* Esc cierra el catálogo (y demás diálogos del panel)
+             siempre, sin depender del cancel nativo. */
+          evento.preventDefault();
+          dialogoAbierto.close();
+          const destino = $("dashboard-anadir");
+          if (destino && PD.editando) destino.focus({ preventScroll: true });
+          return;
+        }
         const procedencia = $("dashboard-procedencia-flotante");
         if (procedencia && !procedencia.hidden) {
           cerrarProcedencia();
@@ -6041,7 +6108,15 @@ const PanelDashboard = (() => {
   }
   document.addEventListener("DOMContentLoaded", enlazar);
   if (document.readyState !== "loading") enlazar();
+  function alEntrarDashboard() {
+    /* Volver a Dashboard re-anuncia lo que sigue puesto (T4):
+       dentro de la visita Entendido/aplicar lo suprime, pero al
+       salir a otra etapa y volver el chip vuelve a salir. */
+    PD.avisoFiltrosVisto = null;
+    PD.avisoFiltrosAnunciado = null;
+    if (PD.panel) pintarFiltros();
+  }
   return { pintar, cargarCalidad, limpiarParaProyecto, MODOS,
-    pintarBandaR };
+    pintarBandaR, alEntrarDashboard };
 })();
 window.PanelDashboard = PanelDashboard;

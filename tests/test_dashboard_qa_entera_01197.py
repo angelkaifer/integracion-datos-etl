@@ -424,7 +424,8 @@ def test_cliente_cabecera_aria_orden_fullscreen_guia_y_otros():
     assert "«Otros» " in JS
     assert "«Otros» " in JS
     assert "Math.max(38," in JS
-    assert 'zona.classList.toggle("compacto", celda <= 56)' in JS
+    # 0.11.99: compacto siempre que la celda no es completa.
+    assert 'zona.classList.toggle("compacto", celdaEsCompacta(celda))' in JS
 
 
 def test_cliente_geo_titulo_y_nombres_consistentes():
