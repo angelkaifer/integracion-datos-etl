@@ -29,7 +29,7 @@ def test_p15_guia_expandida_puntua_todos_los_controles():
         expandida)
     # Un sitio que tape un control pierde contra cualquier sitio
     # libre; entre libres manda destacada/piezas como siempre.
-    # Desde 0.11.116 el solape que manda es el duro: controles +
+    # Desde 0.11.117 el solape que manda es el duro: controles +
     # avisos flotantes enteros (corrección 4, parcial 15).
     assert "solapeDuro > mejorAncho.solapeDuro" in expandida
     assert "solape(x, y, rect) * 50" in expandida
@@ -83,7 +83,7 @@ def test_p15_objetivo_invalido_texto_en_llano_dentro():
 
 
 def test_version_01115():
-    assert __version__ == "0.11.116"
-    assert 'version = "0.11.116"' in (
+    assert __version__ == "0.11.117"
+    assert 'version = "0.11.117"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.116" in HTML
+    assert "dashboard.js?v=0.11.117" in HTML

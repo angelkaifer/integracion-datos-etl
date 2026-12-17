@@ -239,10 +239,10 @@ def test_velocidad_vias_rapidas_sin_cambiar_cifras():
 
 
 def test_version_0_11_102():
-    assert 'version = "0.11.116"' in (RAIZ / "pyproject.toml").read_text(
+    assert 'version = "0.11.117"' in (RAIZ / "pyproject.toml").read_text(
         encoding="utf-8"
     )
-    assert '__version__ = "0.11.116"' in (
+    assert '__version__ = "0.11.117"' in (
         RAIZ / "src/etlmaster/__init__.py"
     ).read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.116" in HTML
+    assert "dashboard.js?v=0.11.117" in HTML

@@ -4054,6 +4054,24 @@ const PanelDashboard = (() => {
           return "[" + atributo + "=\"" + CSS.escape(datos[clave]) + "\"]";
         }
       }
+      if (datos.filtroCategoria) {
+        /* Casillas del panel: el id del filtro no basta, comparten
+           dataset; el value distingue cada categoría. */
+        return '[data-filtro-categoria="' +
+          CSS.escape(datos.filtroCategoria) + '"][value="' +
+          CSS.escape(nodo.value) + '"]';
+      }
+      /* Inventario entero de la barra (corrección 5 G1 F3, punto
+         8): faltaban el resumen de comparar —siguiente tras
+         «hasta» con el rango vacío, sin «Sin filtrar» en el DOM—,
+         su cancelar y los botones del aviso. Sin selector, el
+         Tab con preventDefault no enfocaba a nadie y el foco
+         quedaba atrapado en «hasta» para siempre; con valor
+         tecleado aplicaba y se quedaba, y solo el segundo Tab
+         (ya con «Sin filtrar» repintado) avanzaba. */
+      if (datos.compararResumen !== undefined) {
+        return "[data-comparar-resumen]";
+      }
       if (datos.compararModo !== undefined) return "[data-comparar-modo]";
       if (datos.compararObjetivo !== undefined) {
         return "[data-comparar-objetivo]";
@@ -4061,8 +4079,17 @@ const PanelDashboard = (() => {
       if (datos.compararCategoria !== undefined) {
         return "[data-comparar-categoria]";
       }
+      if (datos.compararCancelar !== undefined) {
+        return "[data-comparar-cancelar]";
+      }
       if (datos.compararAplicar !== undefined) {
         return "[data-comparar-aplicar]";
+      }
+      if (datos.quitarFiltros !== undefined) {
+        return "[data-quitar-filtros]";
+      }
+      if (datos.entendidoFiltros !== undefined) {
+        return "[data-entendido-filtros]";
       }
       if (datos.quitarCruce !== undefined) return "[data-quitar-cruce]";
       return nodo.id ? "#" + CSS.escape(nodo.id) : null;
@@ -4299,19 +4326,61 @@ const PanelDashboard = (() => {
                Tab desde «desde» llega a «hasta» para corregirlo
                en vez de quedar atrapado en el error (QA 0.11.95). */
             evento.preventDefault();
-            const enfocables = [...barra.querySelectorAll(
+            const selectorEnfocables =
               "button:not([disabled]), input:not([disabled]), " +
-              "select:not([disabled]), [tabindex]:not([tabindex='-1'])")]
+              "select:not([disabled]), [tabindex]:not([tabindex='-1'])";
+            const enfocables = [...barra.querySelectorAll(
+              selectorEnfocables)]
               .filter((nodo) => !nodo.hidden &&
                 !nodo.closest("[hidden]") && nodo.offsetParent !== null);
-            const destino = enfocables[
+            let destino = enfocables[
               enfocables.indexOf(entrada) + (evento.shiftKey ? -1 : 1)];
+            if (!destino) {
+              /* Rango último/primer control de la barra (sin
+                 comparar tras él): el Tab sigue fuera de la barra
+                 —guía, piezas— como haría el navegador; sin esto
+                 el preventDefault lo atrapaba igual (corrección 5
+                 G1 F3, punto 8). Sin tabindex positivos en la app,
+                 el orden del documento es el orden Tab; la guía
+                 flotante es fija (offsetParent nulo), así que la
+                 visibilidad se mide con checkVisibility. */
+              const delDocumento = [...document.querySelectorAll(
+                selectorEnfocables + ", a[href]")]
+                .filter((nodo) => !nodo.hidden &&
+                  !nodo.closest("[hidden]") &&
+                  (nodo.checkVisibility
+                    ? nodo.checkVisibility({ checkOpacity: true,
+                        checkVisibilityCSS: true })
+                    : nodo.offsetParent !== null));
+              destino = delDocumento[
+                delDocumento.indexOf(entrada) +
+                (evento.shiftKey ? -1 : 1)];
+            }
             /* Tab al otro campo del grupo tampoco aplica a medias:
-               destinoMismoGrupo lo difiere; Tab fuera aplica y el
-               foco va al destino calculado. */
+               destinoMismoGrupo lo difiere; Tab fuera aplica el
+               gesto entero y el foco va al destino calculado. */
             guardarRango(id, selectorDestinoBarra(destino || entrada),
               entrada.dataset.filtroRangoDesde ? "desde" : "hasta",
               !destino);
+            /* Red de seguridad: si guardarRango no movió el foco
+               (destino fuera de la barra, sin selector, o control
+               nuevo sin inventariar) y el destino sigue en el DOM,
+               se enfoca tal cual. Tab avanza siempre; si el
+               repintado ya enfocó su equivalente, el destino
+               original no está conectado y esto no toca nada. */
+            const activo = document.activeElement;
+            const claveOrigen = entrada.dataset.filtroRangoDesde
+              ? "filtroRangoDesde" : "filtroRangoHasta";
+            /* Sigue en el campo si es el nodo original o su
+               equivalente repintado (aplicar/inválido repintan la
+               barra y restaurarFoco devuelve el foco al campo). */
+            const sigueEnCampo = !activo || activo === document.body ||
+              activo === entrada ||
+              (activo.dataset && activo.dataset[claveOrigen] === id);
+            if (destino && destino.isConnected &&
+                activo !== destino && sigueEnCampo) {
+              destino.focus({ preventScroll: true });
+            }
           }
         });
       });

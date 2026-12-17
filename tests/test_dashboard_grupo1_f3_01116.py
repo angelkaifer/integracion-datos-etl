@@ -1,5 +1,5 @@
 """Corrección 4 Grupo 1 F3 tras re-QA acotada 3 de 0.11.115
-(0.11.116).
+(0.11.117).
 
 Alcance 14 = 13 cumple + 1 parcial (15). Solo el resto del
 parcial: en la recarga con combo la guía expandida tapaba el
@@ -85,7 +85,7 @@ def test_p15_banner_sin_repintar_recoloca_la_guia():
 
 
 def test_version_01116():
-    assert __version__ == "0.11.116"
-    assert 'version = "0.11.116"' in (
+    assert __version__ == "0.11.117"
+    assert 'version = "0.11.117"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.116" in HTML
+    assert "dashboard.js?v=0.11.117" in HTML

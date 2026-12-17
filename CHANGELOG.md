@@ -5,6 +5,26 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.117] - 2026-12-17
+
+### Corregido
+
+- Dashboard F3, corrección 5 del Grupo 1 tras la QA final entera
+  de 0.11.116 (15 puntos: 14 cumple + 1 parcial), solo el parcial
+  8. Con el rango vacío, Tab desde «Importe hasta» no avanzaba
+  nunca: el siguiente control es el botón-resumen «Comparar: …»
+  (sin «Sin filtrar» en pantalla) y el gesto del rango no sabía
+  enfocarlo tras el repintado, así que el foco quedaba atrapado
+  en «hasta» y comparar era inalcanzable por Tab hacia adelante.
+  Con valor tecleado aplicaba y se quedaba, y solo el segundo Tab
+  avanzaba. Ahora el destino del Tab y del clic al salir del
+  rango conoce todos los controles de la barra (resumen y
+  cancelar de comparar, «Quitar filtros», «Entendido» y las
+  casillas de categoría), un solo Tab aplica el gesto entero y
+  avanza, en vacío no recalcula nada, y si el rango es el último
+  control de la barra el Tab sigue fuera de ella como haría el
+  navegador. Enter y «Sin filtrar» intactos.
+
 ## [0.11.116] - 2026-12-17
 
 ### Corregido
