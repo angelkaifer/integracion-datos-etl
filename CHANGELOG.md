@@ -5,6 +5,27 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.161] - 2026-12-18
+
+### Corregido
+
+- Dashboard F5, corrección tras QA entera3 0.11.160
+  (106 cumple + 4 parcial, sin declarar cierre): G2-6,
+  G2-14, G3-6 y G3-15, misma raíz — un panel normal con la
+  alerta que genera la propia app «Caída fuerte de importe:
+  −98 %» (signo menos tipográfico) no podía exportarse a PDF
+  ni a PNG: la fuente de esos documentos no puede escribir
+  ese signo y el mensaje pedía cambiarlo en la pieza, algo
+  que el usuario no tecleó ni puede editar. Ahora lo que
+  genera la app se dice en llano en el borde de exportación
+  PDF/PNG (la cifra se lee «-98 %»; también los iconos de
+  estado ✕/○/■ de la procedencia y las flechas ↑/↓), sin
+  tocar la pantalla, la foto, el HTML ni el CSV/Excel, donde
+  el signo viaja intacto. El emoji o el chino que siembra el
+  usuario sigue rechazándose en llano igual que antes. Sin
+  tocar Programar. Pendiente de re-QA de parciales y vecinos
+  y de QA entera 4; no se declara 0/0/0.
+
 ## [0.11.160] - 2026-12-18
 
 ### Corregido

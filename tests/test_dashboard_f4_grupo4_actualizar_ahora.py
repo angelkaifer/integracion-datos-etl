@@ -1269,7 +1269,7 @@ def test_p18_error_archivo_y_bd_servidor_sin_foto(servicio, tmp_path):
 
 
 def test_version_01142():
-    assert __version__ == "0.11.160"
-    assert 'version = "0.11.160"' in \
+    assert __version__ == "0.11.161"
+    assert 'version = "0.11.161"' in \
         (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.160" in HTML
+    assert "dashboard.js?v=0.11.161" in HTML

@@ -118,10 +118,10 @@ def test_p1_p19_ventana_a_declarada_en_html_y_js():
     assert "preparar-exportacion" in JS
     assert "exportar-pdf" in JS
     assert "#dialogo-exportar-panel" in JS  # en cerrarDialogos
-    assert __version__ == "0.11.160"
-    assert 'version = "0.11.160"' in (
+    assert __version__ == "0.11.161"
+    assert 'version = "0.11.161"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.160" in HTML
+    assert "dashboard.js?v=0.11.161" in HTML
 
 
 def test_p2_preparar_declara_sin_entregar_documento(entorno):
@@ -476,3 +476,87 @@ def test_correccion2_titulo_personal_tapado_pdf(entorno):
     assert "Persona Secreta2" in texto
     assert "Persona Secreta2" in nombre
     assert "incluidas porque se pidió expresamente" in texto
+
+
+# -- Corrección QA entera 3 F5 (0.11.161): menos tipográfico ------
+# G2-6/G2-14/G3-6/G3-15: la alerta que genera la app («Caída
+# fuerte de importe: −98 %», U+2212) bloqueaba PDF y PNG pidiendo
+# cambiar un carácter que el usuario no tecleó. Se traduce en el
+# borde de exportación; emoji/chino sembrado sigue rechazado.
+
+_CSV_CAIDA = (
+    b"fecha,canal,provincia,importe\n"
+    + b"2026-03-15,web,Sevilla,11.67\n" * 30   # marzo: 350,10
+    + b"2026-04-15,web,Sevilla,0.23\n" * 30)   # abril: 6,90 (-98 %)
+
+
+def test_qa_entera3_alerta_generada_exporta_pdf_y_png(entorno):
+    servicio, _reloj = entorno
+    pid, _f, _s = _proyecto(servicio, csv=_CSV_CAIDA)
+    panel = servicio.crear_panel_arranque(pid)
+    # La foto G1 lleva el texto generado tal cual, con U+2212.
+    foto = servicio.componer_foto_exportacion(pid, panel["id"])
+    alerta = next(p for p in foto["piezas"]
+                  if p["id"] == "arranque-alertas")
+    assert "Caída fuerte de importe: −98 %" in alerta["datos"]["mensaje"]
+    # PDF: sale y la cifra se lee con guion normal.
+    pdf, _n, _m = servicio.exportar_panel_pdf(
+        pid, panel["id"], titulo="Resumen de abril")
+    texto = _texto_pdf(pdf)
+    assert "Caída fuerte de importe: -98 %" in texto
+    assert "−" not in texto
+    # PNG: sale (misma tabla compartida) y es un PNG de verdad.
+    png, _n, _m = servicio.exportar_panel_png(
+        pid, panel["id"], titulo="Resumen de abril")
+    assert png.startswith(b"\x89PNG\r\n\x1a\n") and len(png) > 10_000
+    # HTML y CSV no cambian: el U+2212 viaja intacto en UTF-8.
+    html, _n, _m = servicio.exportar_panel_html(
+        pid, panel["id"], titulo="Resumen de abril")
+    assert "−98 %".encode() in html
+    csv, _n, _m = servicio.exportar_panel_datos(
+        pid, panel["id"], titulo="Resumen de abril",
+        formato_datos="csv")
+    # El CSV lleva las filas del recorte (abril), no la alerta.
+    assert csv.decode("utf-8-sig").count("0,23") == 30
+    xlsx, _n, _m = servicio.exportar_panel_datos(
+        pid, panel["id"], titulo="Resumen de abril",
+        formato_datos="xlsx")
+    assert xlsx.startswith(b"PK")
+
+
+def test_qa_entera3_emoji_chino_usuario_sigue_rechazado(entorno):
+    servicio, _reloj = entorno
+    pid, _f, _s = _proyecto(servicio, csv=_CSV_CAIDA)
+    panel = servicio.crear_panel_arranque(pid)
+    definicion = deepcopy(panel["definicion"])
+    definicion["piezas"].append({
+        "id": "nota-emoji", "tipo": "texto", "titulo": "Nota",
+        "posicion": {"x": 0, "y": 9, "ancho": 4, "alto": 2},
+        "datos": {"texto": "Ventas \U0001f600 y \u4e2d\u6587."},
+        "opciones": {},
+    })
+    for exportar in (servicio.exportar_panel_pdf,
+                     servicio.exportar_panel_png):
+        with pytest.raises(ValueError, match="no puede escribir"):
+            exportar(pid, panel["id"], titulo="Resumen de abril",
+                     definicion=definicion)
+
+
+def test_qa_entera3_simbolos_generados_se_dicen_en_llano():
+    # Vecinos de la misma raíz: iconos de estado de la procedencia
+    # y flechas, traducidos en el borde; sin traducción conocida,
+    # rechazo llano como siempre.
+    from etlmaster.dashboard_exportacion_pdf import _llano
+    assert _llano("Caída: −98 %", "la alerta") == "Caída: -98 %"
+    assert _llano("✕ Error en la última ejecución", "la procedencia") \
+        == "Error: Error en la última ejecución"
+    assert _llano("○ Sin ejecutar todavía", "la procedencia") \
+        == "Sin ejecutar todavía"
+    assert _llano("■ Ejecución detenida", "la procedencia") \
+        == "Ejecución detenida"
+    assert _llano("↑ 5 y ↓ 3", "un resumen") == "sube 5 y baja 3"
+    # Lo que ya salía bien en cp1252 no se toca (× ya se decía x).
+    assert _llano("«Sevilla» — 1.250 €… ¿vale? ×2 · ñ", "una nota") \
+        == "«Sevilla» — 1.250 €… ¿vale? x2 · ñ"
+    with pytest.raises(ValueError, match="no puede escribir"):
+        _llano("Ventas \U0001f600", "una nota")

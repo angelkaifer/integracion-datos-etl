@@ -44,14 +44,24 @@ NIVELES = {
 }
 
 # Símbolos de pantalla que la fuente base no puede escribir: se
-# dicen en llano en el documento, no se pierden en silencio.
+# dicen en llano en el documento, no se pierden en silencio. Lo que
+# genera la propia app (el menos tipográfico de la alerta «Caída
+# fuerte: −98 %», los iconos de estado ✕/○/■ de la procedencia)
+# nunca puede bloquear la exportación ni pedir al usuario que
+# cambie un carácter que no tecleó (QA entera 3 F5, 0.11.161).
 _SIMBOLOS_LLANOS = {
+    "−": "-",
     "✓": "Correcto:",
     "⚠": "Aviso:",
+    "✕": "Error:",
     "⛔": "Rojo:",
     "▲": "sube",
     "▼": "baja",
+    "↑": "sube",
+    "↓": "baja",
     "●": "-",
+    "○": "",
+    "■": "",
     "◐": "",
     "▶": "",
     "✦": "",
