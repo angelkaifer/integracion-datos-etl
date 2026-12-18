@@ -64,5 +64,6 @@ def test_vecinos_del_manejador_intactos():
 
 
 def test_version_01132():
-    assert __version__ == "0.11.132"
-    assert "dashboard.js?v=0.11.132" in HTML
+    # Versión vigente tras F4 G1 (0.11.133); el punto G2p4 no cambia.
+    assert __version__ == "0.11.133"
+    assert "dashboard.js?v=0.11.133" in HTML

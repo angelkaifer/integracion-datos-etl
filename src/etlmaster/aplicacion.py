@@ -8113,7 +8113,12 @@ class Servicio:
             creado_en=fuente.creado_en,
             origen=fuente.origen,
             identidad=fuente.identidad,
-            detalle=dict(fuente.detalle),
+            detalle={
+                **dict(fuente.detalle),
+                # F4 G1 punto 8: la procedencia declara la recarga
+                # idéntica solo mientras sea la última carga.
+                **({"recarga_identica_en": ahora.isoformat()} if identico else {}),
+            },
         )
         carga = Carga(
             id=_nuevo_id(),
@@ -13888,6 +13893,58 @@ class Servicio:
             proyecto_id, nodos, conexiones, resultados
         )
         visibles = self._nombres_visibles_salidas(proyecto_id, salidas, nodos, conexiones)
+        # F4 G1: fuentes alimentadoras de cada salida (recorrido
+        # inverso desde su nodo; una fuente no conectada no cuenta)
+        # con la llegada de su última carga ya guardada en cargas.
+        fuentes_por_id = {f.id: f for f in self.repo.listar_fuentes(proyecto_id)}
+        ultima_por_fuente = {
+            fid: self.repo.ultima_carga(fid) for fid in fuentes_por_id
+        }
+        entrantes: dict[str, list[str]] = {}
+        for conexion in conexiones:
+            entrantes.setdefault(conexion.destino_id, []).append(conexion.origen_id)
+        hijos: dict[str, list[str]] = {}
+        for nodo in nodos:
+            if nodo.padre_id:
+                hijos.setdefault(nodo.padre_id, []).append(nodo.id)
+        nodo_por_id = {nodo.id: nodo for nodo in nodos}
+
+        def _alimentadoras(nodo_salida_id: str) -> list[dict]:
+            vistos: set[str] = set()
+            pila = [nodo_salida_id]
+            encontradas: list[dict] = []
+            while pila:
+                actual = pila.pop()
+                if actual in vistos:
+                    continue
+                vistos.add(actual)
+                nodo = nodo_por_id.get(actual)
+                if nodo is not None and nodo.tipo == "fuente" and nodo.fuente_id:
+                    fuente = fuentes_por_id.get(nodo.fuente_id)
+                    if fuente is not None and all(
+                        e["id"] != fuente.id for e in encontradas
+                    ):
+                        carga = ultima_por_fuente.get(fuente.id)
+                        llegada = carga.fecha.isoformat() if carga else None
+                        encontradas.append({
+                            "id": fuente.id,
+                            "nombre": fuente.nombre,
+                            "origen": fuente.origen,
+                            "llegada_en": llegada,
+                            "num_filas": carga.num_filas if carga else None,
+                            "aviso_total": carga.aviso_total if carga else None,
+                            "sin_cargar": carga is None,
+                            "recarga_identica": bool(
+                                llegada
+                                and (fuente.detalle or {}).get(
+                                    "recarga_identica_en") == llegada
+                            ),
+                        })
+                pila.extend(entrantes.get(actual) or [])
+                pila.extend(hijos.get(actual) or [])
+                if nodo is not None and nodo.padre_id:
+                    pila.append(nodo.padre_id)
+            return encontradas
         # D10 re-QA 0.11.102: descartes atribuidos por columna
         # desde las filas de error guardadas de los pasos vigentes
         # (columnas_malas). Sin esto el perfil declaraba sanas
@@ -13960,6 +14017,7 @@ class Servicio:
                         clave: estado[clave]
                         for clave in ("codigo", "etiqueta", "ejecutado_en")
                     },
+                    "fuentes_alimentadoras": _alimentadoras(salida.nodo_id),
                 }
             )
         return finales

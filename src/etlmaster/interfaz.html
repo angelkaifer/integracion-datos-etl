@@ -1933,6 +1933,9 @@ body:has(#etapa-informes.visible) .franja{padding-top:.15rem;padding-bottom:.15r
 .dashboard-contexto #dashboard-contexto-texto>span{overflow:hidden;
   text-overflow:ellipsis}
 .dashboard-contexto #dashboard-contexto-texto>.chip-alerta{overflow:visible}
+/* F4 G1: el reloj de llegada no se trunca en silencio; envuelve. */
+.dashboard-contexto #dashboard-contexto-texto>span.reloj-llegada{
+  overflow:visible;text-overflow:clip;white-space:normal}
 
 /* Resúmenes densos dentro de la pieza: 24px, no 44. */
 .dashboard-lienzo .pieza-dashboard summary{min-height:24px;display:flex;
@@ -22991,6 +22994,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.132"></script>
+<script src="/activos/dashboard.js?v=0.11.133"></script>
 </body>
 </html>

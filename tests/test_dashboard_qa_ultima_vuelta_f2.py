@@ -329,9 +329,12 @@ def test_f2_7_otros_ordenado_en_su_sitio():
 
 
 def test_f2_2_frescura_actualizado_hace():
+    # F4 G1: sin alimentadoras conocidas la cabecera ya no dice
+    # «actualizado» (eso fingía llegada); dice la ejecución como
+    # ejecución. Con fuentes manda la llegada (test F4 G1).
     salida = _ventas_base()
     arranque = componer_arranque(salida)
-    assert arranque["contexto"]["frescura"].startswith("actualizado hace")
+    assert arranque["contexto"]["frescura"].startswith("ejecutado hace")
     assert "Frescura:" not in JS
     assert (
         '"al día"'

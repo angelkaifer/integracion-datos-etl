@@ -5,6 +5,28 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.133] - 2026-12-18
+
+### Añadido
+
+- Dashboard F4, Grupo 1 (reloj de verdad de llegada, visual A en
+  cabecera, sin chip todavía): la cabecera distingue cuándo llegó
+  el dato de cuándo se ejecutó la salida. Antes «actualizado hace
+  X» era solo la hora de ejecución, así que reejecutar hoy un
+  archivo cargado hace un mes fingía frescura; ahora dice «datos
+  llegados hace 30 días · ejecutado ahora mismo». Manda la fuente
+  alimentadora más antigua (solo cuentan las conectadas a esa
+  salida), sin cargar se dice sin cargar, carga nueva sin ejecutar
+  declara que lo enseñado es de la ejecución anterior, la foto
+  fija dice que es foto y una fecha futura se declara en vez de
+  disfrazarse. La procedencia («De dónde sale») nombra cada
+  fuente, su vía en llano (archivo, tabla de base de datos, API,
+  dirección web, Sheets o foto) y su llegada en hora de Madrid
+  declarada, y la recarga idéntica declara que los datos no han
+  cambiado. El «hace X» avanza sin recargar. Sin tocar Programar,
+  sin chip de fuente tarde (Grupo 3, espera decisión) y sin botón
+  nuevo (Grupo 4).
+
 ## [0.11.132] - 2026-12-18
 
 ### Corregido

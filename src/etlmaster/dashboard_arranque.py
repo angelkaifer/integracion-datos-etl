@@ -208,6 +208,69 @@ def _momento_madrid(valor: Any) -> str:
     return local.strftime("%d/%m/%Y a las %H:%M") + " (hora de Madrid)"
 
 
+def _instante(valor: Any) -> datetime | None:
+    try:
+        momento = datetime.fromisoformat(str(valor).replace("Z", "+00:00"))
+    except (ValueError, TypeError):
+        return None
+    if momento.tzinfo is None:
+        momento = momento.replace(tzinfo=UTC)
+    return momento
+
+
+# F4 G1 (D4 propuesta): quién trae = vía de llegada en llano, sin
+# inventar persona; la cuenta en servidor se decide en F7.
+_VIA_FUENTE = {
+    "archivo": "la trajiste tú, a mano, desde un archivo",
+    "base_datos": "desde una tabla de tu base de datos",
+    "api": "desde una API",
+    "url": "desde una dirección web",
+    "sheets": "desde una hoja de Sheets",
+    "foto": "foto fija de una salida, no se actualiza",
+}
+
+
+def _fuentes_de(salida: dict | None, perfil: dict) -> list[dict]:
+    fuentes = perfil.get("fuentes_alimentadoras")
+    if not isinstance(fuentes, list):
+        fuentes = (salida or {}).get("fuentes_alimentadoras")
+    return [f for f in fuentes or [] if isinstance(f, dict)]
+
+
+def _resumen_llegada(perfil: dict, salida: dict | None = None) -> dict:
+    """Verdad de llegada: manda la alimentadora más antigua.
+
+    Sin cargar manda sobre cualquier fecha: el panel es tan fresco
+    como su dato más viejo, y el que no ha llegado no tiene fecha.
+    """
+    fuentes = _fuentes_de(salida, perfil)
+    sin_cargar = [f for f in fuentes if not f.get("llegada_en")]
+    con_fecha = [f for f in fuentes if _instante(f.get("llegada_en"))]
+    antigua = min(con_fecha, key=lambda f: _instante(f["llegada_en"])) if con_fecha else None
+    estado = perfil.get("estado_datos") or {}
+    return {
+        "fuentes": fuentes,
+        "sin_cargar": [str(f.get("nombre") or "Fuente") for f in sin_cargar],
+        "llegada_en": antigua.get("llegada_en") if antigua and not sin_cargar else None,
+        "fuente_mas_antigua": antigua.get("nombre") if antigua else None,
+        "es_foto": bool(antigua and antigua.get("origen") == "foto"),
+        "ejecutado_en": estado.get("ejecutado_en"),
+        "estado_codigo": estado.get("codigo"),
+        "estado_etiqueta": estado.get("etiqueta"),
+        "salida": perfil.get("nombre"),
+    }
+
+
+def _hace(segundos: float) -> str:
+    if segundos < 90:
+        return "ahora mismo"
+    if segundos < 3600:
+        return f"hace {_plural(round(segundos / 60), 'minuto', 'minutos')}"
+    if segundos < 86400:
+        return f"hace {_plural(round(segundos / 3600), 'hora', 'horas')}"
+    return f"hace {_plural(round(segundos / 86400), 'día', 'días')}"
+
+
 # Caché de cálculo por perfil (D9): perfilar una salida de 20.000
 # filas y calcular sus 12 piezas no debe reparsear fechas ni números
 # por pieza. La caché vive fuera del perfil (el perfil viaja en JSON
@@ -1114,6 +1177,10 @@ def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
         "filas_guardadas": len(filas),
         "completo": bool(salida.get("completo", True)),
         "estado_datos": salida.get("estado_datos") or {},
+        "fuentes_alimentadoras": [
+            dict(f) for f in salida.get("fuentes_alimentadoras") or []
+            if isinstance(f, dict)
+        ],
         "temporal": temporal["nombre"] if temporal else None,
         "temporal_rota": temporal_rota,
         "periodos": periodos,
@@ -1667,11 +1734,39 @@ def _procedencia(salida: dict, perfil: dict, calculo: str) -> str:
             f" a {_fecha_llana(rango.get('hasta'))}."
         )
     filas_txt = _plural(int(perfil["num_filas"]), "fila", "filas")
-    return (
+    texto = (
         f"Sale de la salida «{perfil['nombre']}» ({filas_txt}). "
         f"Cálculo: {calculo}.{periodo} Datos: {frescura}"
         + (f", ejecutados el {_momento_madrid(ejecutado)}." if ejecutado else ".")
     )
+    # F4 G1: llegada ≠ ejecución. Cada alimentadora dice quién/de
+    # dónde (vía, D4) y cuándo llegó, en hora de Madrid declarada
+    # (D5); el reloj es de esta salida y no promete por piezas de
+    # otro origen (D6).
+    fuentes = _fuentes_de(salida, perfil)
+    if fuentes:
+        partes = []
+        for fuente in fuentes:
+            nombre = str(fuente.get("nombre") or "Fuente")
+            via = _VIA_FUENTE.get(str(fuente.get("origen") or ""), "desde su origen")
+            llegada = fuente.get("llegada_en")
+            if not llegada:
+                partes.append(f"«{nombre}» ({via}) aún sin cargar")
+                continue
+            parte = f"«{nombre}» ({via}) llegó el {_momento_madrid(llegada)}"
+            if fuente.get("origen") == "foto":
+                parte += "; es una foto fija de esa fecha, no un dato que se actualiza"
+            if fuente.get("recarga_identica"):
+                parte += ("; la última recarga era idéntica a la anterior, "
+                          "así que los datos no han cambiado")
+            partes.append(parte)
+        texto += (
+            f" Fuentes que alimentan la salida «{perfil['nombre']}»: "
+            + "; ".join(partes) + "."
+            " Este reloj es de esa salida; las piezas de banco, manuales"
+            " o de informe conservan su procedencia propia."
+        )
+    return texto
 
 
 def _datos_grafico(
@@ -4436,30 +4531,67 @@ def calcular_pieza_arranque(
     return datos
 
 
-def _frescura_llana(perfil: dict) -> str:
-    """«actualizado hace 5 minutos» para la cabecera (bloque 6)."""
+def _frescura_llana(perfil: dict, ahora: datetime | None = None) -> str:
+    """Reloj de cabecera F4 G1: llegada y ejecución, sin mezclar.
+
+    Antes decía «actualizado hace X» desde la hora de ejecución:
+    reejecutar hoy un archivo de hace un mes fingía frescura. Ahora
+    manda la llegada de la alimentadora más antigua y la ejecución
+    se dice como ejecución. ``ahora`` inyectable para sembrar QA.
+    """
     estado = perfil.get("estado_datos") or {}
     ejecutado = estado.get("ejecutado_en")
+    ahora = ahora or datetime.now(UTC)
+    if ahora.tzinfo is None:
+        ahora = ahora.replace(tzinfo=UTC)
+    resumen = _resumen_llegada(perfil)
+    partes: list[str] = []
+    if resumen["fuentes"]:
+        if resumen["sin_cargar"]:
+            nombres = ", ".join(f"«{n}»" for n in resumen["sin_cargar"])
+            partes.append(f"{nombres} aún sin cargar")
+        elif resumen["llegada_en"]:
+            llegada = _instante(resumen["llegada_en"])
+            nombre = resumen["fuente_mas_antigua"]
+            varias = len(resumen["fuentes"]) > 1
+            if llegada and llegada > ahora:
+                partes.append(
+                    f"la llegada de «{nombre}» tiene fecha futura "
+                    f"({_momento_madrid(resumen['llegada_en'])}): "
+                    "revisa el reloj del equipo")
+            elif resumen["es_foto"]:
+                partes.append(
+                    f"datos de foto fija de {_hace((ahora - llegada).total_seconds())}"
+                    ", no se actualiza" if llegada else "datos de foto fija")
+            else:
+                texto = (
+                    f"datos llegados {_hace((ahora - llegada).total_seconds())}"
+                    if llegada else "datos llegados")
+                if varias and nombre:
+                    texto += f" (lo más antiguo, «{nombre}»)"
+                partes.append(texto)
+            # Carga nueva sin ejecutar: lo enseñado es anterior.
+            momento_ej = _instante(ejecutado)
+            if llegada and momento_ej and llegada > momento_ej:
+                partes.append("llegó dato nuevo y lo que se ve es de la ejecución anterior")
+    momento_ej = _instante(ejecutado)
     if not ejecutado:
-        return "sin ejecutar todavía"
-    try:
-        momento = datetime.fromisoformat(str(ejecutado).replace("Z", "+00:00"))
-    except ValueError:
-        return str(estado.get("etiqueta") or "sin ejecutar")
-    if momento.tzinfo is None:
-        momento = momento.replace(tzinfo=UTC)
-    segundos = (datetime.now(UTC) - momento).total_seconds()
-    if segundos < 90:
-        hace = "actualizado ahora mismo"
-    elif segundos < 3600:
-        hace = f"actualizado hace {_plural(round(segundos / 60), 'minuto', 'minutos')}"
-    elif segundos < 86400:
-        hace = f"actualizado hace {_plural(round(segundos / 3600), 'hora', 'horas')}"
+        partes.append("sin ejecutar todavía")
+    elif momento_ej and momento_ej > ahora:
+        partes.append(
+            f"la ejecución tiene fecha futura ({_momento_madrid(ejecutado)}): "
+            "revisa el reloj del equipo")
+    elif momento_ej:
+        partes.append(f"ejecutado {_hace((ahora - momento_ej).total_seconds())}")
     else:
-        hace = f"actualizado hace {_plural(round(segundos / 86400), 'día', 'días')}"
-    if estado.get("codigo") and estado.get("codigo") != "actual":
-        return f"{estado.get('etiqueta') or 'datos no al día'} · {hace}"
-    return hace
+        partes.append(str(estado.get("etiqueta") or "sin ejecutar"))
+    texto = " · ".join(partes)
+    codigo = estado.get("codigo")
+    if codigo and codigo not in ("actual", "sin_ejecutar", "cambios_sin_ejecutar"):
+        return f"{estado.get('etiqueta') or 'datos no al día'} · {texto}"
+    if codigo == "cambios_sin_ejecutar" and not resumen["fuentes"]:
+        return f"{estado.get('etiqueta') or 'cambios sin ejecutar'} · {texto}"
+    return texto
 
 
 def _fin_periodo(inicio: datetime, granularidad: str) -> datetime:
@@ -6115,6 +6247,11 @@ def _resultado(
         "periodo": periodo,
         "frescura": _frescura_llana(perfil),
         "ejecutado_en": (perfil.get("estado_datos") or {}).get("ejecutado_en"),
+        # F4 G1: reloj estructurado para que la cabecera avance el
+        # «hace X» sin recargar; llegada y ejecución separadas.
+        "reloj": _resumen_llegada(perfil, salida),
+        "llegada_en": _resumen_llegada(perfil, salida)["llegada_en"],
+        "fuentes": _resumen_llegada(perfil, salida)["fuentes"],
         "alerta": (
             {"nivel": avisos[0][0], "mensaje": avisos[0][1]}
             if avisos

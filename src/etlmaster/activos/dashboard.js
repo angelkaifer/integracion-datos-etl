@@ -7820,6 +7820,82 @@ const PanelDashboard = (() => {
        visible se recoloca para no tapar su texto. */
     if (estabaOculta) recolocarGuiaVisible();
   }
+  /* F4 G1: reloj de verdad de llegada. El «hace X» avanza sin
+     recargar ni recalcular piezas y sin robar el foco; llegada y
+     ejecución son dos verdades y nunca se sustituyen. Sin chip
+     nuevo: el de fuente tarde es G3 y espera decisión. */
+  function haceLlano(segundos) {
+    if (segundos < 90) return "ahora mismo";
+    const plural = (n, s, p) => n + " " + (n === 1 ? s : p);
+    if (segundos < 3600) return "hace " + plural(Math.round(segundos / 60), "minuto", "minutos");
+    if (segundos < 86400) return "hace " + plural(Math.round(segundos / 3600), "hora", "horas");
+    return "hace " + plural(Math.round(segundos / 86400), "día", "días");
+  }
+  function textoRelojLlegada(contexto) {
+    const reloj = contexto && contexto.reloj;
+    if (!reloj) return (contexto && contexto.frescura) || "";
+    const ahora = Date.now();
+    const partes = [];
+    const fuentes = reloj.fuentes || [];
+    if (fuentes.length) {
+      if ((reloj.sin_cargar || []).length) {
+        partes.push(reloj.sin_cargar.map((n) => "«" + n + "»").join(", ") +
+          " aún sin cargar");
+      } else if (reloj.llegada_en) {
+        const llegada = Date.parse(reloj.llegada_en);
+        if (!Number.isNaN(llegada) && llegada > ahora) {
+          partes.push("la llegada de «" + (reloj.fuente_mas_antigua || "") +
+            "» tiene fecha futura: revisa el reloj del equipo");
+        } else if (!Number.isNaN(llegada)) {
+          if (reloj.es_foto) {
+            partes.push("datos de foto fija de " +
+              haceLlano((ahora - llegada) / 1000) + ", no se actualiza");
+          } else {
+            let texto = "datos llegados " + haceLlano((ahora - llegada) / 1000);
+            if (fuentes.length > 1 && reloj.fuente_mas_antigua) {
+              texto += " (lo más antiguo, «" + reloj.fuente_mas_antigua + "»)";
+            }
+            partes.push(texto);
+          }
+          const ejecutado = reloj.ejecutado_en ? Date.parse(reloj.ejecutado_en) : NaN;
+          if (!Number.isNaN(ejecutado) && llegada > ejecutado) {
+            partes.push("llegó dato nuevo y lo que se ve es de la ejecución anterior");
+          }
+        }
+      }
+    }
+    if (!reloj.ejecutado_en) {
+      partes.push("sin ejecutar todavía");
+    } else {
+      const ejecutado = Date.parse(reloj.ejecutado_en);
+      if (!Number.isNaN(ejecutado) && ejecutado > ahora) {
+        partes.push("la ejecución tiene fecha futura: revisa el reloj del equipo");
+      } else if (!Number.isNaN(ejecutado)) {
+        partes.push("ejecutado " + haceLlano((ahora - ejecutado) / 1000));
+      }
+    }
+    let texto = partes.join(" · ");
+    const codigo = reloj.estado_codigo;
+    if (codigo && codigo !== "actual" && codigo !== "sin_ejecutar" &&
+        codigo !== "cambios_sin_ejecutar") {
+      texto = (reloj.estado_etiqueta || "datos no al día") + " · " + texto;
+    } else if (codigo === "cambios_sin_ejecutar" && !fuentes.length) {
+      texto = (reloj.estado_etiqueta || "cambios sin ejecutar") + " · " + texto;
+    }
+    return texto || contexto.frescura || "";
+  }
+  let temporizadorReloj = null;
+  function programarRelojLlegada() {
+    if (temporizadorReloj) return;
+    temporizadorReloj = setInterval(() => {
+      const span = document.querySelector("[data-reloj-llegada]");
+      if (!span) return;
+      const arranque = arranqueActual();
+      if (!arranque || !arranque.contexto) return;
+      const nuevo = textoRelojLlegada(arranque.contexto);
+      if (nuevo && span.textContent !== nuevo) span.textContent = nuevo;
+    }, 30000);
+  }
   function pintarContexto() {
     const zona = $("dashboard-contexto");
     if (!zona) return;
@@ -7856,7 +7932,8 @@ const PanelDashboard = (() => {
           (salidas.length - 1 === 1 ? " salida más" : " salidas más") +
           " en Calcular</span>"
         : "") +
-      "<span>" + escapar(contexto.frescura || "") + "</span>" +
+      '<span class="reloj-llegada" data-reloj-llegada>' +
+      escapar(textoRelojLlegada(contexto)) + "</span>" +
       '<span class="chip-alerta nivel-' + escapar(alerta.nivel) + '">' +
       escapar(alerta.mensaje) + "</span>" +
       (contexto.procedencia
@@ -7875,6 +7952,7 @@ const PanelDashboard = (() => {
       posicionarFlotante(zonaFlotante, botonContexto);
       $("procedencia-flotante-cerrar").focus({ preventScroll: true });
     });
+    programarRelojLlegada();
   }
   function propuestasVisibles() {
     const arranque = arranqueActual();
