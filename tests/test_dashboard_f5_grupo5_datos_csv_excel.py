@@ -62,14 +62,22 @@ def _exportar(servicio, pid, panel, formato="csv", definicion=None,
 
 
 def _leer_csv(datos: bytes):
-    """Declaración # y filas de datos, como las leería una herramienta."""
+    """Declaración # y filas de datos, como las leería una herramienta.
+
+    La declaración son las líneas crudas que empiezan por ``# ``
+    antes de la cabecera (corrección QA 0.11.152 P6: con ``;`` o
+    comillas dentro tampoco van entrecomilladas); el resto se parsea
+    como CSV español.
+    """
     texto = datos.decode("utf-8-sig")
-    declaracion, filas = [], []
-    for fila in csv.reader(io.StringIO(texto), delimiter=";"):
-        if fila and fila[0].startswith("# "):
-            declaracion.append(fila[0][2:])
-        elif fila:
-            filas.append(fila)
+    declaracion, resto = [], []
+    for linea in texto.splitlines(keepends=True):
+        if not resto and linea.startswith("# "):
+            declaracion.append(linea[2:].rstrip("\r\n"))
+        else:
+            resto.append(linea)
+    filas = [fila for fila in csv.reader(
+        io.StringIO("".join(resto)), delimiter=";") if fila]
     return declaracion, filas
 
 
@@ -97,10 +105,10 @@ def test_p1_p2_ventana_datos_habilitada_y_declarada(entorno):
     assert "Detalle completo filtrado" in JS or \
         "detalle completo filtrado" in JS
     assert "AbortController" in JS
-    assert __version__ == "0.11.152"
-    assert 'version = "0.11.152"' in (
+    assert __version__ == "0.11.153"
+    assert 'version = "0.11.153"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.152" in HTML
+    assert "dashboard.js?v=0.11.153" in HTML
     # Preparación declara filas/total/límite antes de exportar.
     servicio, _reloj = entorno
     pid, _f, _s = _proyecto(servicio)
@@ -502,3 +510,198 @@ def test_api_exportar_datos(entorno):
     respuesta = cliente.post(base + "/exportar-datos", json={
         **cuerpo, "titulo": "", "formato_datos": "csv"})
     assert respuesta.status_code == 422
+
+
+# -- Corrección tras QA 0.11.152: P4/P14, P6, P7, P13 ----------------
+
+def test_correccion_p4_p14_titulo_personal_tapado(entorno):
+    # Un valor personal escrito en el título no viaja ni en la
+    # declaración ni en el nombre de archivo (QA P4/P14), tampoco
+    # si es de una fila fuera del recorte (enero) ni si el DNI va
+    # con separadores.
+    servicio, _reloj = entorno
+    pid, _f, _s = _proyecto(servicio)
+    panel = servicio.crear_panel_arranque(pid)
+    titulo = ("../Persona Secreta2 y Persona Secreta0 "
+              "11.111.112-C secreta2@ejemplo.es /etc/passwd")
+    for formato, extension in (("csv", ".csv"), ("xlsx", ".xlsx")):
+        datos, nombre, _m = _exportar(
+            servicio, pid, panel, formato, titulo=titulo)
+        for secreto in ("Persona Secreta", "11111112C",
+                        "11.111.112-C", "secreta2@ejemplo.es"):
+            assert secreto.encode() not in datos, (formato, secreto)
+            assert secreto not in nombre, (formato, secreto)
+        assert "dato personal oculto" in nombre
+        assert nombre.endswith(f"2026-12-18{extension}")
+        if formato == "csv":
+            declaracion, _filas = _leer_csv(datos)
+            assert "dato personal oculto" in declaracion[0]
+        else:
+            _libro, hojas = _leer_xlsx(datos)
+            assert "dato personal oculto" in str(
+                hojas["Procedencia"][0][0])
+    # Con inclusión confirmada el título no se tapa y se declara.
+    datos, nombre, _m = _exportar(
+        servicio, pid, panel, "csv", titulo="Persona Secreta2",
+        incluir_personales=True)
+    assert "Persona Secreta2" in datos.decode("utf-8-sig")
+    assert "Persona Secreta2" in nombre
+    declaracion, _filas = _leer_csv(datos)
+    assert "Datos personales incluidos porque se pidió" in \
+        "\n".join(declaracion)
+
+
+def test_correccion_p6_declaracion_csv_empieza_por_hash(entorno):
+    # Toda línea de declaración empieza por # en crudo, también con
+    # ; y comillas dentro (QA P6): nada de "# entrecomillado.
+    servicio, _reloj = entorno
+    pid, _f, _s = _proyecto(servicio)
+    panel = servicio.crear_panel_arranque(pid)
+    datos, _n, _m = _exportar(
+        servicio, pid, panel, "csv",
+        titulo='Marzo; Sevilla "web"')
+    assert datos.startswith(b"\xef\xbb\xbf")
+    lineas = datos.decode("utf-8-sig").splitlines()
+    declaracion = []
+    for linea in lineas:
+        if linea.startswith("# "):
+            declaracion.append(linea)
+        else:
+            break
+    assert len(declaracion) >= 10
+    assert all(linea.startswith("# ") for linea in declaracion)
+    assert not any(linea.startswith('"#') for linea in lineas)
+    # El ; de la declaración se conserva tal cual tras el #.
+    assert any("; " in linea for linea in declaracion)
+    assert 'Marzo; Sevilla "web"' in declaracion[0]
+    # Tras la declaración, cabecera y fila parsean y suman.
+    cabecera = lineas[len(declaracion)]
+    assert cabecera == "fecha;canal;provincia;importe"
+    _decl, filas = _leer_csv(datos)
+    assert filas[1] == ["2026-03-05", "web", "Sevilla", "10"]
+
+
+def test_correccion_p7_duracion_excel_celda_real(entorno):
+    # La duración texto de pantalla («1 h 30 min») sale en Excel
+    # como celda de duración real [h]:mm operable (QA P7) y en CSV
+    # como «1h 30min», que se redetecta duración y no hora.
+    servicio, _reloj = entorno
+    csv_duracion = (
+        b"fecha,canal,provincia,horas,importe\n"
+        b"2026-03-05,web,Sevilla,1 h 30 min,10\n"
+        b"2026-03-06,web,Sevilla,2:00,20\n"
+        b"2026-02-06,web,Sevilla,9 h 0 min,99\n"
+    )
+    pid, _f, _s = _proyecto(servicio, csv_duracion)
+    panel = servicio.crear_panel_arranque(pid)
+    datos, _n, _m = _exportar(servicio, pid, panel, "xlsx")
+    libro, hojas = _leer_xlsx(datos)
+    cabecera = hojas["Datos"][0]
+    indice = cabecera.index("horas")
+    hoja = libro["Datos"]
+    celdas = [hoja.cell(row=fila, column=indice + 1)
+              for fila in (2, 3)]
+    # Celda duración real: openpyxl la relee como timedelta con
+    # formato [h]:mm, sumable en Excel (no texto General).
+    assert [celda.data_type for celda in celdas] == ["d", "d"]
+    assert [celda.number_format for celda in celdas] == \
+        ["[h]:mm", "[h]:mm"]
+    assert [round(celda.value.total_seconds() / 60)
+            for celda in celdas] == [90, 120]
+    datos_csv, _n2, _m2 = _exportar(servicio, pid, panel, "csv")
+    _decl, filas = _leer_csv(datos_csv)
+    indice_csv = filas[0].index("horas")
+    assert [fila[indice_csv] for fila in filas[1:]] == \
+        ["1h 30min", "2h 0min"]
+
+
+def _foto_directa():
+    return {
+        "proyecto": {"nombre": "P"}, "panel": {"nombre": "Panel"},
+        "exportada_texto": "18/12/2026 11:00", "zona": "Europe/Madrid",
+        "contexto": {"recorte_declarado": ["Sin filtro puesto"]},
+        "alcance": {"tipo_panel": "arranque", "declaracion": ""},
+        "salidas": [], "avisos_datos": [], "comparacion_foto": None,
+        "personales": {"ocultadas": [], "incluidas": [],
+                       "declaracion": "Sin personales.",
+                       "criterio": ""},
+        "declaracion_archivo_local": "Archivo local.",
+    }
+
+
+def test_correccion_p13_no_encaja_vacio_y_tipos_operables():
+    # Si un valor que no encaja con su tipo llega al escritor, sale
+    # vacío como promete la declaración, nunca tal cual (QA P13);
+    # los que encajan escritos como texto salen operables (P7).
+    detalle = {
+        "columnas": [
+            {"nombre": "importe", "tipo": "numero"},
+            {"nombre": "unidades", "tipo": "entero"},
+            {"nombre": "descuento", "tipo": "porcentaje"},
+            {"nombre": "fecha", "tipo": "fecha"},
+            {"nombre": "horas", "tipo": "duracion"},
+            {"nombre": "activo", "tipo": "si_no"},
+            {"nombre": "correo", "tipo": "email"},
+            {"nombre": "nota", "tipo": "texto"},
+        ],
+        "filas": [
+            {"importe": "NO-ES-NUMERO", "unidades": "1,5",
+             "descuento": "mucho", "fecha": "no-es-fecha",
+             "horas": "mucho", "activo": "quizás",
+             "correo": "no-es-correo", "nota": "tal cual 😀"},
+            {"importe": "10,50", "unidades": "3",
+             "descuento": "28", "fecha": "2026-03-05",
+             "horas": "1 h 30 min", "activo": "sí",
+             "correo": "ana@ejemplo.es", "nota": "=SUMA(1)"},
+        ],
+        "total_filas": 2, "exportadas": 2,
+        "limite": LIMITE_FILAS_DATOS, "completo": True,
+        "total_salida": 2, "filas_guardadas": 2,
+        "filas_fuera_del_recorte": 0,
+        "medida": "importe", "medida_llana": "importe",
+        "suma_medida": 10.5, "suma_exportada": 10.5,
+        "formato": "moneda",
+    }
+    datos_csv = escribir_csv_panel(
+        deepcopy(_foto_directa()), "Directo", deepcopy(detalle))
+    texto_csv = datos_csv.decode("utf-8-sig")
+    for malo in ("NO-ES-NUMERO", "no-es-fecha", "mucho",
+                 "quizás", "no-es-correo"):
+        assert malo not in texto_csv
+    _decl, filas = _leer_csv(datos_csv)
+    assert filas[1] == ["", "", "", "", "", "", "", "tal cual 😀"]
+    assert filas[2][0] == "10,5"
+    assert filas[2][2] == "28 %"
+    assert filas[2][4] == "1h 30min"
+    assert filas[2][7].startswith("'=SUMA")
+    datos_x = escribir_xlsx_panel(
+        deepcopy(_foto_directa()), "Directo", deepcopy(detalle))
+    libro, hojas = _leer_xlsx(datos_x)
+    assert hojas["Datos"][1] == \
+        [None, None, None, None, None, None, None, "tal cual 😀"]
+    buena = hojas["Datos"][2]
+    assert buena[0] == 10.5 and buena[1] == 3
+    assert buena[2] == 0.28
+    assert str(buena[3].date()) == "2026-03-05"
+    hoja = libro["Datos"]
+    celda_horas = hoja.cell(row=3, column=5)
+    assert celda_horas.data_type == "d"
+    assert celda_horas.number_format == "[h]:mm"
+    assert round(celda_horas.value.total_seconds() / 60) == 90
+    assert not [c for f in hoja.iter_rows() for c in f
+                if c.data_type == "f"]
+    # Camino solo-escritura (>5.000 filas): misma regla.
+    detalle_grande = deepcopy(detalle)
+    detalle_grande["filas"] = [
+        {"importe": "NO-ES-NUMERO", "horas": "1 h 30 min"}
+    ] * 5001
+    detalle_grande["total_filas"] = 5001
+    detalle_grande["exportadas"] = 5001
+    libro_g, hojas_g = _leer_xlsx(escribir_xlsx_panel(
+        deepcopy(_foto_directa()), "Grande", detalle_grande))
+    assert len(hojas_g["Datos"]) == 5002
+    assert hojas_g["Datos"][1][0] is None
+    celda_g = libro_g["Datos"].cell(row=2, column=5)
+    assert celda_g.data_type == "d"
+    assert celda_g.number_format == "[h]:mm"
+    assert round(celda_g.value.total_seconds() / 60) == 90

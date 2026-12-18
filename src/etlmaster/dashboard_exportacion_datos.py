@@ -11,20 +11,21 @@ a la de lo exportado. Nunca se finge totalidad.
 
 La declaración (recorte, procedencia/frescura, fecha, personales,
 total/límite/suma) viaja dentro del propio archivo: en Excel, hoja
-«Procedencia» junto a «Datos»; en CSV, líneas que empiezan por
-``#`` antes de la cabecera. Los valores salen con los escritores
-vivos de salidas (CSV español con BOM y coma decimal; XLSX con
-celdas tipadas), que ya neutralizan la inyección de fórmula: un
-texto que parece fórmula sale como texto inerte en los dos.
+«Procedencia» junto a «Datos»; en CSV, líneas crudas que empiezan
+por ``#`` antes de la cabecera (también con ``;`` o comillas dentro:
+corrección QA 0.11.152 P6). Antes de los escritores vivos de
+salidas (CSV español con BOM y coma decimal; XLSX con celdas
+tipadas, que ya neutralizan la inyección de fórmula), cada valor
+se normaliza contra el tipo de su columna como en pantalla: lo que
+no encaja sale vacío y la duración escrita sale en minutos, celda
+real operable en Excel (corrección QA 0.11.152 P7/P13).
 """
-import csv
-import io
 from typing import Any
 
 from etlmaster.dashboard_exportacion import sin_enlaces_ni_rutas
 from etlmaster.dashboard_exportacion_pdf import _numero
 from etlmaster.formatos import escribir_csv, escribir_xlsx
-from etlmaster.tipos import TIPOS, Columna, Tabla
+from etlmaster.tipos import TIPOS, Columna, Tabla, convertir, encaja
 
 # Límite D3 A declarado en ventana y archivo: todas las filas del
 # recorte hasta aquí; más allá se declara el corte, nunca se
@@ -228,8 +229,39 @@ def lineas_declaracion_datos(
     return limpias
 
 
+def _valor_detalle(valor: Any, tipo: str) -> Any:
+    """Valor listo para el archivo según el tipo de su columna.
+
+    Como en el detalle de pantalla y como promete la declaración
+    (corrección QA 0.11.152 P7/P13): un valor que no encaja con el
+    tipo sale vacío, nunca tal cual ni cambiado en silencio; la
+    duración escrita («1 h 30 min», «7:30») y el entero/número/
+    porcentaje escrito como texto salen como número (minutos en la
+    duración), para que Excel los escriba celda operable —duración
+    real ``[h]:mm``— y el CSV la duración como «1h 30min». Fecha,
+    hora, sí/no, correo y dirección que encajan salen como hasta
+    ahora; el texto, tal cual.
+    """
+    if valor is None or tipo == "texto":
+        return valor
+    if isinstance(valor, str) and not valor.strip():
+        return None
+    if not encaja(valor, tipo):
+        return None
+    if tipo in ("entero", "numero", "porcentaje", "duracion") \
+            and isinstance(valor, str):
+        try:
+            return convertir(valor, tipo)
+        except ValueError:
+            return None
+    if tipo == "entero" and isinstance(valor, float) \
+            and valor.is_integer():
+        return int(valor)
+    return valor
+
+
 def _tabla_detalle(detalle: dict) -> Tabla:
-    """Tabla tipada del detalle: columnas en su orden, filas tal cual."""
+    """Tabla tipada del detalle: columnas en su orden, valores al tipo."""
     columnas = []
     for columna in detalle.get("columnas") or []:
         nombre = str(columna.get("nombre") or "")
@@ -239,25 +271,32 @@ def _tabla_detalle(detalle: dict) -> Tabla:
             # lo fiel; nunca explota ni se inventa conversión.
             tipo = "texto"
         columnas.append(Columna(nombre, tipo))
-    return Tabla(columnas, list(detalle.get("filas") or []))
+    filas = [
+        {columna.nombre: _valor_detalle(
+            fila.get(columna.nombre), columna.tipo)
+         for columna in columnas}
+        for fila in detalle.get("filas") or []
+    ]
+    return Tabla(columnas, filas)
 
 
 def escribir_csv_panel(foto: dict, titulo: str, detalle: dict) -> bytes:
     """CSV español del detalle completo, con declaración ``#``.
 
-    Tras las líneas de declaración (un solo campo cada una, para
-    no romper las columnas de debajo al abrirlo en Excel), la
-    cabecera y las filas del escritor vivo de salidas: punto y
+    Las líneas de declaración van crudas, empezando por ``#``,
+    antes de la cabecera (corrección QA 0.11.152 P6: con ``;`` o
+    comillas dentro, el escritor CSV las entrecomillaba y ya no
+    empezaban por ``#``, que es lo que la ventana promete y lo que
+    una herramienta que descarta comentarios reconoce). Tras ellas,
+    la cabecera y las filas del escritor vivo de salidas: punto y
     coma, coma decimal, UTF-8 con BOM y fórmula inerte.
     """
     tabla = _tabla_detalle(detalle)
     cuerpo = escribir_csv(tabla).decode("utf-8-sig")
-    salida = io.StringIO(newline="")
-    escritor = csv.writer(
-        salida, delimiter=";", lineterminator="\r\n")
-    for linea in lineas_declaracion_datos(foto, titulo, detalle):
-        escritor.writerow([f"# {linea}"])
-    return (salida.getvalue() + cuerpo).encode("utf-8-sig")
+    declaracion = "".join(
+        f"# {linea}\r\n"
+        for linea in lineas_declaracion_datos(foto, titulo, detalle))
+    return (declaracion + cuerpo).encode("utf-8-sig")
 
 
 def escribir_xlsx_panel(foto: dict, titulo: str, detalle: dict) -> bytes:

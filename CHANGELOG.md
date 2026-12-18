@@ -5,6 +5,25 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.153] - 2026-12-18
+
+### Corregido
+
+- Dashboard F5 Grupo 5, corrección tras QA ciega 0.11.152
+  (13 cumple + 5 parcial, sin declarar cierre): un valor personal
+  escrito en el título ya no viaja en la declaración ni en el
+  nombre de archivo de los datos CSV/Excel (se tapa con la misma
+  red de personales de la foto, también si el valor es de fuera
+  del recorte o va con separadores; con inclusión confirmada no
+  se tapa y el archivo lo declara); las líneas de declaración del
+  CSV empiezan siempre por # en crudo, también con punto y coma o
+  comillas dentro; la duración sale en Excel como celda de
+  duración real operable y en CSV como «1h 30min»; y un valor que
+  no encaja con el tipo de su columna sale vacío en ambos
+  formatos, como promete la propia declaración. Sin tocar
+  Programar. Pendiente de re-QA de parciales y vecinos y de
+  cierre recorriendo los 18 puntos; no se declara 0/0/0.
+
 ## [0.11.152] - 2026-12-18
 
 ### Añadido

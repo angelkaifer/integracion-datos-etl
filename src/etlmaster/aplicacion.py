@@ -84,6 +84,7 @@ from etlmaster.dashboard_exportacion import (
     columnas_personales,
     ocultar_valores_personales,
     sin_enlaces_ni_rutas,
+    tapar_valores_personales_en_texto,
 )
 from etlmaster.dashboard_exportacion_datos import (
     LIMITE_FILAS_DATOS,
@@ -15661,12 +15662,54 @@ class Servicio:
                 and not isinstance(fila.get(medida), bool)]
             if valores_medida:
                 suma_exportada = sum(valores_medida)
+        titulo_documento = titulo.strip()
         if ocultadas and not incluir_personales:
             valores_personales = {
                 str(fila.get(columna)).strip()
                 for fila in filas for columna in ocultadas
                 if fila.get(columna) is not None
                 and str(fila.get(columna)).strip()}
+            # El título tampoco desnuda personales (corrección QA
+            # 0.11.152 P4/P14): se tapa con los valores sembrados de
+            # las salidas del panel enteras —no solo del recorte—,
+            # de las filas exportadas y de las piezas manuales, como
+            # la foto recoge los suyos. El título tapado es el que va
+            # a la declaración y al nombre de archivo.
+            salida_ids = []
+            for elemento in (definicion_viva.get("piezas") or []) \
+                    + (definicion_viva.get("filtros") or []):
+                if not isinstance(elemento, dict):
+                    continue
+                receta = (elemento.get("opciones") or {}).get(
+                    "arranque") or {}
+                if receta.get("salida_id") \
+                        and receta["salida_id"] not in salida_ids:
+                    salida_ids.append(receta["salida_id"])
+            finales = (
+                self._salidas_finales_para_arranque(proyecto_id)
+                if salida_ids else [])
+
+            def _valores_titulo():
+                for fila in filas:
+                    for columna in ocultadas:
+                        yield fila.get(columna)
+                for salida in finales:
+                    if salida.get("id") not in salida_ids:
+                        continue
+                    for fila in salida.get("filas") or []:
+                        for columna in ocultadas:
+                            yield fila.get(columna)
+                for pieza in definicion_viva.get("piezas") or []:
+                    if not isinstance(pieza, dict):
+                        continue
+                    for fila in (pieza.get("datos") or {}).get(
+                            "filas") or []:
+                        if isinstance(fila, dict):
+                            for columna in ocultadas:
+                                yield fila.get(columna)
+
+            titulo_documento = tapar_valores_personales_en_texto(
+                titulo_documento, ocultadas, _valores_titulo())
             filas = ocultar_valores_personales(
                 [dict(fila) for fila in filas],
                 ocultadas, valores_personales)
@@ -15695,15 +15738,15 @@ class Servicio:
         }
         if formato_datos == "csv":
             contenido = escribir_csv_panel(
-                foto, titulo.strip(), detalle)
+                foto, titulo_documento, detalle)
             mime = "text/csv; charset=utf-8"
         else:
             contenido = escribir_xlsx_panel(
-                foto, titulo.strip(), detalle)
+                foto, titulo_documento, detalle)
             mime = ("application/vnd.openxmlformats-officedocument"
                     ".spreadsheetml.sheet")
         nombre = _nombre_copia_congelada(
-            titulo.strip(), formato_datos, self._ahora())
+            titulo_documento, formato_datos, self._ahora())
         return contenido, nombre, mime
 
     def exportar_panel_pdf(

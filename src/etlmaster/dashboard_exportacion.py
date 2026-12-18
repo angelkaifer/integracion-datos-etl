@@ -336,3 +336,50 @@ def ocultar_valores_personales(
         return item
 
     return _ocultar(valor)
+
+
+def tapar_valores_personales_en_texto(
+    texto: str, columnas: list[str], valores: Any
+) -> str:
+    """Tapa en un texto suelto los valores personales sembrados.
+
+    Para el título que escribe la persona al exportar (corrección QA
+    0.11.152 P4/P14): el título no pasa por la foto, así que sin esto
+    un valor personal tecleado en él viajaba en la declaración y en
+    el nombre de archivo. Primero se filtran los valores que de
+    verdad pueden estar en el texto —subtexto sin caja ni acentos, o
+    núcleo identificador sin separadores dentro del texto compacto,
+    con la variante nacional del teléfono con prefijo— y solo con
+    esos candidatos se aplica la misma red de
+    ``ocultar_valores_personales``: tapar un título corto no compila
+    un patrón por cada personal distinto de la salida entera.
+    ``valores`` puede ser cualquier iterable (se recorre una vez).
+    """
+    if not columnas or not texto:
+        return texto
+    texto_norm = _normalizar_con_mapa(texto)[0]
+    texto_compacto = re.sub(r"[^0-9a-z]", "", texto_norm)
+    candidatos: set[str] = set()
+    for valor in valores or []:
+        if valor is None:
+            continue
+        limpio = str(valor).strip()
+        if len(limpio) < 3:
+            continue
+        normalizado = _normalizar_con_mapa(limpio)[0]
+        if len(normalizado) >= 3 and normalizado in texto_norm:
+            candidatos.add(limpio)
+            continue
+        nucleo = re.sub(r"[^0-9a-z]", "", normalizado)
+        if len(nucleo) < 8:
+            continue
+        if nucleo in texto_compacto:
+            candidatos.add(limpio)
+        elif re.fullmatch(r"(?:0034|34)[6789]\d{8}", nucleo) \
+                and nucleo[-9:] in texto_compacto:
+            # Sembrado con prefijo y tecleado nacional, o al revés
+            # lo cubre el núcleo dentro del compacto de arriba.
+            candidatos.add(limpio)
+    if not candidatos:
+        return texto
+    return ocultar_valores_personales(texto, columnas, candidatos)
