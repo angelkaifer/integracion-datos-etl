@@ -237,23 +237,59 @@ def _fuentes_de(salida: dict | None, perfil: dict) -> list[dict]:
     return [f for f in fuentes or [] if isinstance(f, dict)]
 
 
-def _resumen_llegada(perfil: dict, salida: dict | None = None) -> dict:
+def _resumen_llegada(
+    perfil: dict, salida: dict | None = None, ahora: datetime | None = None
+) -> dict:
     """Verdad de llegada: manda la alimentadora más antigua.
 
     Sin cargar manda sobre cualquier fecha: el panel es tan fresco
     como su dato más viejo, y el que no ha llegado no tiene fecha.
+    El resumen no esconde a las demás (corrección QA 0.11.133):
+    cada alimentadora se juzga también por separado —llegó tras la
+    ejecución y es dato nuevo, llegó idéntica, o su fecha es
+    futura— porque mirar solo la más antigua escondía la recarga
+    de la reciente, prometía cambio con la idéntica y tapaba la
+    fecha futura tras una vieja.
     """
     fuentes = _fuentes_de(salida, perfil)
     sin_cargar = [f for f in fuentes if not f.get("llegada_en")]
     con_fecha = [f for f in fuentes if _instante(f.get("llegada_en"))]
     antigua = min(con_fecha, key=lambda f: _instante(f["llegada_en"])) if con_fecha else None
     estado = perfil.get("estado_datos") or {}
+    ahora = ahora or datetime.now(UTC)
+    if ahora.tzinfo is None:
+        ahora = ahora.replace(tzinfo=UTC)
+    ejecutado = _instante(estado.get("ejecutado_en"))
+
+    def _nombres(lista: list[dict]) -> list[str]:
+        return [str(f.get("nombre") or "Fuente") for f in lista]
+
+    futuras = [f for f in con_fecha if _instante(f["llegada_en"]) > ahora]
+    tras_ejecutar = [
+        f for f in con_fecha
+        if ejecutado and _instante(f["llegada_en"]) > ejecutado
+        and _instante(f["llegada_en"]) <= ahora
+    ]
+    nuevas = [f for f in tras_ejecutar if not f.get("recarga_identica")]
+    identicas = [f for f in tras_ejecutar if f.get("recarga_identica")]
+    # Solo idéntica: lo único posterior a la ejecución es una
+    # recarga con los mismos datos. La app real lo certifica en el
+    # estado comparando componentes (un paso editado a la vez no
+    # se esconde); sin esa marca se deriva de las alimentadoras.
+    if "solo_recarga_identica" in estado:
+        solo_identica = bool(estado.get("solo_recarga_identica")) and bool(identicas)
+    else:
+        solo_identica = bool(identicas) and not nuevas and not futuras
     return {
         "fuentes": fuentes,
-        "sin_cargar": [str(f.get("nombre") or "Fuente") for f in sin_cargar],
+        "sin_cargar": _nombres(sin_cargar),
         "llegada_en": antigua.get("llegada_en") if antigua and not sin_cargar else None,
         "fuente_mas_antigua": antigua.get("nombre") if antigua else None,
         "es_foto": bool(antigua and antigua.get("origen") == "foto"),
+        "futuras": _nombres(futuras),
+        "nuevas_sin_ejecutar": _nombres(nuevas),
+        "identicas_sin_ejecutar": _nombres(identicas),
+        "solo_recarga_identica": solo_identica,
         "ejecutado_en": estado.get("ejecutado_en"),
         "estado_codigo": estado.get("codigo"),
         "estado_etiqueta": estado.get("etiqueta"),
@@ -1722,10 +1758,20 @@ def _suma(filas: list[dict], columna: str | None, tipo: str = "numero") -> float
     return sum(n for n in (_numero(f.get(columna), tipo) for f in filas) if n is not None)
 
 
-def _procedencia(salida: dict, perfil: dict, calculo: str) -> str:
+def _procedencia(
+    salida: dict, perfil: dict, calculo: str, ahora: datetime | None = None
+) -> str:
     estado = perfil.get("estado_datos") or {}
     frescura = estado.get("etiqueta") or "sin ejecutar"
     ejecutado = estado.get("ejecutado_en")
+    ahora = ahora or datetime.now(UTC)
+    if _resumen_llegada(perfil, salida, ahora=ahora)["solo_recarga_identica"]:
+        # Solo recarga idéntica: la etiqueta de vigencia dice
+        # cambios por la huella de la carga, pero las cifras son
+        # las de esos mismos datos y no se promete cambio.
+        frescura = "ejecutado y al día en cifras"
+    if ahora.tzinfo is None:
+        ahora = ahora.replace(tzinfo=UTC)
     rango = perfil.get("rango_tiempo") or {}
     periodo = ""
     if rango.get("desde"):
@@ -1737,7 +1783,9 @@ def _procedencia(salida: dict, perfil: dict, calculo: str) -> str:
     texto = (
         f"Sale de la salida «{perfil['nombre']}» ({filas_txt}). "
         f"Cálculo: {calculo}.{periodo} Datos: {frescura}"
-        + (f", ejecutados el {_momento_madrid(ejecutado)}." if ejecutado else ".")
+        + (f", ejecutados el {_momento_madrid(ejecutado)}." if ejecutado
+           else ("." if "sin ejecutar todavía" in frescura.casefold()
+                 else ", sin ejecutar todavía."))
     )
     # F4 G1: llegada ≠ ejecución. Cada alimentadora dice quién/de
     # dónde (vía, D4) y cuándo llegó, en hora de Madrid declarada
@@ -1759,6 +1807,14 @@ def _procedencia(salida: dict, perfil: dict, calculo: str) -> str:
             if fuente.get("recarga_identica"):
                 parte += ("; la última recarga era idéntica a la anterior, "
                           "así que los datos no han cambiado")
+            instante = _instante(llegada)
+            if instante and instante > ahora:
+                # Corrección QA 0.11.133 p12: la fecha absoluta no
+                # basta; una llegada futura se declara como tal
+                # también en procedencia, aunque otra vieja mande
+                # el resumen de cabecera.
+                parte += ("; esa llegada tiene fecha futura: "
+                          "revisa el reloj del equipo")
             partes.append(parte)
         texto += (
             f" Fuentes que alimentan la salida «{perfil['nombre']}»: "
@@ -4538,42 +4594,57 @@ def _frescura_llana(perfil: dict, ahora: datetime | None = None) -> str:
     reejecutar hoy un archivo de hace un mes fingía frescura. Ahora
     manda la llegada de la alimentadora más antigua y la ejecución
     se dice como ejecución. ``ahora`` inyectable para sembrar QA.
+    Corrección QA 0.11.133: el dato nuevo, la recarga idéntica y la
+    fecha futura se miran por alimentadora, no solo en la más
+    antigua, y ninguna esconde a las demás en combinación.
     """
     estado = perfil.get("estado_datos") or {}
     ejecutado = estado.get("ejecutado_en")
     ahora = ahora or datetime.now(UTC)
     if ahora.tzinfo is None:
         ahora = ahora.replace(tzinfo=UTC)
-    resumen = _resumen_llegada(perfil)
+    resumen = _resumen_llegada(perfil, ahora=ahora)
+    fuentes = resumen["fuentes"]
+    por_nombre = {str(f.get("nombre") or "Fuente"): f for f in fuentes}
     partes: list[str] = []
-    if resumen["fuentes"]:
+    if fuentes:
+        llegada = _instante(resumen["llegada_en"])
+        nombre = resumen["fuente_mas_antigua"]
         if resumen["sin_cargar"]:
             nombres = ", ".join(f"«{n}»" for n in resumen["sin_cargar"])
             partes.append(f"{nombres} aún sin cargar")
-        elif resumen["llegada_en"]:
-            llegada = _instante(resumen["llegada_en"])
-            nombre = resumen["fuente_mas_antigua"]
-            varias = len(resumen["fuentes"]) > 1
-            if llegada and llegada > ahora:
-                partes.append(
-                    f"la llegada de «{nombre}» tiene fecha futura "
-                    f"({_momento_madrid(resumen['llegada_en'])}): "
-                    "revisa el reloj del equipo")
-            elif resumen["es_foto"]:
+        elif llegada and llegada <= ahora:
+            if resumen["es_foto"]:
                 partes.append(
                     f"datos de foto fija de {_hace((ahora - llegada).total_seconds())}"
-                    ", no se actualiza" if llegada else "datos de foto fija")
+                    ", no se actualiza")
             else:
-                texto = (
-                    f"datos llegados {_hace((ahora - llegada).total_seconds())}"
-                    if llegada else "datos llegados")
-                if varias and nombre:
+                texto = f"datos llegados {_hace((ahora - llegada).total_seconds())}"
+                if len(fuentes) > 1 and nombre:
                     texto += f" (lo más antiguo, «{nombre}»)"
                 partes.append(texto)
-            # Carga nueva sin ejecutar: lo enseñado es anterior.
-            momento_ej = _instante(ejecutado)
-            if llegada and momento_ej and llegada > momento_ej:
-                partes.append("llegó dato nuevo y lo que se ve es de la ejecución anterior")
+        # Fecha futura de cualquier alimentadora, aunque una vieja
+        # mande el resumen: se declara, no se disfraza de «hace -N»
+        # ni se esconde tras la más antigua.
+        for nombre_futura in resumen["futuras"]:
+            fuente = por_nombre.get(nombre_futura) or {}
+            partes.append(
+                f"la llegada de «{nombre_futura}» tiene fecha futura "
+                f"({_momento_madrid(fuente.get('llegada_en'))}): "
+                "revisa el reloj del equipo")
+        if resumen["nuevas_sin_ejecutar"]:
+            detalle = ", ".join(
+                f"«{n}» llegó {_hace((ahora - _instante(por_nombre[n]['llegada_en'])).total_seconds())}"
+                for n in resumen["nuevas_sin_ejecutar"])
+            partes.append(
+                "llegó dato nuevo y lo que se ve es de la ejecución "
+                f"anterior ({detalle})")
+        elif resumen["identicas_sin_ejecutar"]:
+            nombres = ", ".join(
+                f"«{n}»" for n in resumen["identicas_sin_ejecutar"])
+            partes.append(
+                f"la última recarga de {nombres} era idéntica a la "
+                "anterior, así que los datos no han cambiado")
     momento_ej = _instante(ejecutado)
     if not ejecutado:
         partes.append("sin ejecutar todavía")
@@ -4589,10 +4660,17 @@ def _frescura_llana(perfil: dict, ahora: datetime | None = None) -> str:
     codigo = estado.get("codigo")
     if codigo and codigo not in ("actual", "sin_ejecutar", "cambios_sin_ejecutar"):
         return f"{estado.get('etiqueta') or 'datos no al día'} · {texto}"
-    if codigo == "cambios_sin_ejecutar" and not resumen["fuentes"]:
+    if codigo == "cambios_sin_ejecutar" and (
+        not fuentes
+        or (resumen["identicas_sin_ejecutar"]
+            and not resumen["solo_recarga_identica"]
+            and not resumen["nuevas_sin_ejecutar"])
+    ):
+        # Cambios que el reloj no explica (un paso editado junto a
+        # la recarga idéntica) se declaran; si lo único nuevo es
+        # idéntico, no se promete un cambio que no existe.
         return f"{estado.get('etiqueta') or 'cambios sin ejecutar'} · {texto}"
     return texto
-
 
 def _fin_periodo(inicio: datetime, granularidad: str) -> datetime:
     return _siguiente_periodo(inicio, granularidad) - timedelta(days=1)
@@ -4868,7 +4946,16 @@ def _avisos_salud(
             if n is not None]
 
     estado = (perfil.get("estado_datos") or {}).get("codigo")
-    if estado and estado != "actual":
+    # Corrección QA 0.11.133 p8: si lo único posterior a la
+    # ejecución es una recarga idéntica, las cifras enseñadas son
+    # las de esos mismos datos; el chip no promete un cambio que
+    # la procedencia niega. Otro cambio a la vez (paso editado,
+    # dato nuevo, fecha futura) mantiene el aviso.
+    resumen_reloj = _resumen_llegada(perfil, salida)
+    solo_identica = (
+        estado == "cambios_sin_ejecutar"
+        and resumen_reloj["solo_recarga_identica"])
+    if estado and estado != "actual" and not solo_identica:
         avisos.append(
             (
                 2,
@@ -4877,6 +4964,19 @@ def _avisos_salud(
                 "Es el resultado anterior: pulsa «▶ Ejecutar "
                 "transformación» en este Dashboard para decidir con "
                 "cifras de hoy.",
+            )
+        )
+    # Fecha futura (corrección QA 0.11.133 p12): el chip no dice
+    # «Sin alertas» mientras la cabecera declara una llegada con
+    # fecha futura; la alerta nombra esa fuente.
+    for nombre_futura in resumen_reloj["futuras"]:
+        avisos.append(
+            (
+                2,
+                "ambar",
+                f"La llegada de «{nombre_futura}» tiene fecha futura",
+                "Revisa el reloj del equipo: esa fecha de llegada "
+                "no puede ser de hoy todavía.",
             )
         )
     if not perfil.get("completo", True):
@@ -5185,6 +5285,29 @@ def _pieza(
     }
 
 
+def _contexto_reloj(
+    salida: dict, perfil: dict, alerta: dict | None, calculo: str
+) -> dict:
+    """Contexto de cabecera con reloj, con o sin filas que componer."""
+    resumen = _resumen_llegada(perfil, salida)
+    return {
+        "que_se_mira": perfil["nombre"],
+        # Sin filas no hay periodo ni columna rota que declarar:
+        # solo el conteo, que es la verdad de la salida vacía.
+        "periodo": ("0 filas" if not int(perfil.get("num_filas") or 0)
+                    else _periodo_contexto(perfil)),
+        "frescura": _frescura_llana(perfil),
+        "ejecutado_en": (perfil.get("estado_datos") or {}).get("ejecutado_en"),
+        # F4 G1: reloj estructurado para que la cabecera avance el
+        # «hace X» sin recargar; llegada y ejecución separadas.
+        "reloj": resumen,
+        "llegada_en": resumen["llegada_en"],
+        "fuentes": resumen["fuentes"],
+        "alerta": alerta,
+        "procedencia": _procedencia(salida, perfil, calculo),
+    }
+
+
 def componer_arranque(salida: dict) -> dict[str, Any]:
     """Primera pantalla compuesta desde una salida final, o el vacío.
 
@@ -5221,11 +5344,25 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
                 "«▶ Ejecutar transformación» aquí mismo, en este "
                 "Dashboard; la pantalla nace compuesta con tus datos."
             )
+        # Corrección QA 0.11.133 p5 (defecto): sin filas que
+        # componer el reloj no desaparece. Con alimentadoras, la
+        # cabecera dice la llegada y «sin ejecutar todavía» por
+        # separado (o la ejecución con 0 filas) y la procedencia
+        # nombra cada fuente; sin alimentadoras no hay reloj que
+        # enseñar y el contexto sigue nulo. Sin alerta inventada:
+        # no hay cifras cuya salud prometer.
+        contexto = None
+        if _fuentes_de(salida, perfil):
+            calculo = (
+                "salida ejecutada con 0 filas, sin cifras que enseñar"
+                if ejecutada else
+                "todavía sin ejecutar, sin cifras que enseñar")
+            contexto = _contexto_reloj(salida, perfil, None, calculo)
         return {
             "hay_datos": False,
             "motivo": motivo_vacio,
             "perfil": perfil,
-            "contexto": None,
+            "contexto": contexto,
             "definicion": None,
             "propuestas": [],
         }
@@ -6241,24 +6378,11 @@ def _resultado(
             }
         )
     avisos = _avisos_salud(salida, perfil, seleccion_inicial)
-    periodo = _periodo_contexto(perfil)
-    contexto = {
-        "que_se_mira": perfil["nombre"],
-        "periodo": periodo,
-        "frescura": _frescura_llana(perfil),
-        "ejecutado_en": (perfil.get("estado_datos") or {}).get("ejecutado_en"),
-        # F4 G1: reloj estructurado para que la cabecera avance el
-        # «hace X» sin recargar; llegada y ejecución separadas.
-        "reloj": _resumen_llegada(perfil, salida),
-        "llegada_en": _resumen_llegada(perfil, salida)["llegada_en"],
-        "fuentes": _resumen_llegada(perfil, salida)["fuentes"],
-        "alerta": (
-            {"nivel": avisos[0][0], "mensaje": avisos[0][1]}
-            if avisos
-            else {"nivel": "verde", "mensaje": "Sin alertas"}
-        ),
-        "procedencia": _procedencia(salida, perfil, "armazón compuesto al abrir"),
-    }
+    contexto = _contexto_reloj(
+        salida, perfil,
+        ({"nivel": avisos[0][0], "mensaje": avisos[0][1]}
+         if avisos else {"nivel": "verde", "mensaje": "Sin alertas"}),
+        "armazón compuesto al abrir")
     return {
         "hay_datos": True,
         "motivo": None,

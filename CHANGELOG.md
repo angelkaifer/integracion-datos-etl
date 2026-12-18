@@ -5,6 +5,28 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.134] - 2026-12-18
+
+### Corregido
+
+- Dashboard F4, corrección del Grupo 1 tras la QA ciega de
+  0.11.133 (16 = 12 cumple + 3 parcial + 1 defecto), solo los
+  puntos 5, 6, 8 y 12 y sus vecinos. Sin ejecutar, el panel en
+  blanco ya enseña el reloj en cabecera («datos llegados hace
+  2 días · sin ejecutar todavía») con su procedencia, en vez de
+  esconderlo hasta que hubiera filas. El dato nuevo sin ejecutar
+  se mira por alimentadora: recargar una de dos declara que llegó
+  dato nuevo de esa fuente y que lo enseñado es de la ejecución
+  anterior, con ambas horas, aunque la otra siga siendo la más
+  antigua del resumen. La recarga idéntica ya no dice «llegó dato
+  nuevo» ni «Estos datos no están al día» cuando es lo único
+  posterior a la ejecución: declara que los datos no han
+  cambiado (si además cambió un paso, los cambios se siguen
+  declarando). Una alimentadora con fecha futura se declara en
+  cabecera, procedencia y alerta aunque otra vieja mande el
+  resumen. Sin chip de fuente tarde (Grupo 3), sin botón nuevo
+  (Grupo 4) y sin tocar Programar.
+
 ## [0.11.133] - 2026-12-18
 
 ### Añadido

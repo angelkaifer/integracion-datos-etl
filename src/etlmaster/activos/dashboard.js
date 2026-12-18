@@ -7754,6 +7754,13 @@ const PanelDashboard = (() => {
       return { ...arranque, ...propio, salidas: arranque.salidas };
     }
     if (salidaId) return arranque;
+    /* Corrección QA 0.11.133 p5: panel en blanco (sin piezas) y
+       salida sin ejecutar/sin filas: el reloj de esa salida sí se
+       enseña en cabecera. Panel manual o con piezas de otro
+       origen sigue sin heredar contexto ajeno. */
+    if (!arranque.hay_datos && arranque.contexto && !piezas().length) {
+      return arranque;
+    }
     // Panel en blanco o manual: sin contexto ni propuestas de otra
     // salida; solo el motivo si aún no hay datos que componer.
     return { ...arranque, hay_datos: false, contexto: null,
@@ -7831,22 +7838,41 @@ const PanelDashboard = (() => {
     if (segundos < 86400) return "hace " + plural(Math.round(segundos / 3600), "hora", "horas");
     return "hace " + plural(Math.round(segundos / 86400), "día", "días");
   }
+  function momentoMadridLlano(ms) {
+    const partes = new Intl.DateTimeFormat("es-ES", {
+      timeZone: "Europe/Madrid", day: "2-digit", month: "2-digit",
+      year: "numeric", hour: "2-digit", minute: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(new Date(ms));
+    const de = (tipo) => (partes.find((x) => x.type === tipo) || {}).value || "";
+    return de("day") + "/" + de("month") + "/" + de("year") +
+      " a las " + de("hour") + ":" + de("minute") + " (hora de Madrid)";
+  }
   function textoRelojLlegada(contexto) {
+    /* Espejo de _frescura_llana (corrección QA 0.11.133): dato
+       nuevo, recarga idéntica y fecha futura se miran por
+       alimentadora, no solo en la más antigua. */
     const reloj = contexto && contexto.reloj;
     if (!reloj) return (contexto && contexto.frescura) || "";
     const ahora = Date.now();
     const partes = [];
     const fuentes = reloj.fuentes || [];
+    const ejecutado = reloj.ejecutado_en ? Date.parse(reloj.ejecutado_en) : NaN;
+    const conFecha = fuentes
+      .map((f) => ({ ...f, llegadaMs: f.llegada_en ? Date.parse(f.llegada_en) : NaN }))
+      .filter((f) => !Number.isNaN(f.llegadaMs));
+    const futuras = conFecha.filter((f) => f.llegadaMs > ahora);
+    const trasEjecutar = conFecha.filter((f) =>
+      !Number.isNaN(ejecutado) && f.llegadaMs > ejecutado && f.llegadaMs <= ahora);
+    const nuevas = trasEjecutar.filter((f) => !f.recarga_identica);
+    const identicas = trasEjecutar.filter((f) => f.recarga_identica);
     if (fuentes.length) {
       if ((reloj.sin_cargar || []).length) {
         partes.push(reloj.sin_cargar.map((n) => "«" + n + "»").join(", ") +
           " aún sin cargar");
       } else if (reloj.llegada_en) {
         const llegada = Date.parse(reloj.llegada_en);
-        if (!Number.isNaN(llegada) && llegada > ahora) {
-          partes.push("la llegada de «" + (reloj.fuente_mas_antigua || "") +
-            "» tiene fecha futura: revisa el reloj del equipo");
-        } else if (!Number.isNaN(llegada)) {
+        if (!Number.isNaN(llegada) && llegada <= ahora) {
           if (reloj.es_foto) {
             partes.push("datos de foto fija de " +
               haceLlano((ahora - llegada) / 1000) + ", no se actualiza");
@@ -7857,29 +7883,39 @@ const PanelDashboard = (() => {
             }
             partes.push(texto);
           }
-          const ejecutado = reloj.ejecutado_en ? Date.parse(reloj.ejecutado_en) : NaN;
-          if (!Number.isNaN(ejecutado) && llegada > ejecutado) {
-            partes.push("llegó dato nuevo y lo que se ve es de la ejecución anterior");
-          }
         }
+      }
+      for (const fuente of futuras) {
+        partes.push("la llegada de «" + (fuente.nombre || "Fuente") +
+          "» tiene fecha futura (" + momentoMadridLlano(fuente.llegadaMs) +
+          "): revisa el reloj del equipo");
+      }
+      if (nuevas.length) {
+        const detalle = nuevas.map((f) => "«" + (f.nombre || "Fuente") +
+          "» llegó " + haceLlano((ahora - f.llegadaMs) / 1000)).join(", ");
+        partes.push("llegó dato nuevo y lo que se ve es de la ejecución " +
+          "anterior (" + detalle + ")");
+      } else if (identicas.length) {
+        partes.push("la última recarga de " +
+          identicas.map((f) => "«" + (f.nombre || "Fuente") + "»").join(", ") +
+          " era idéntica a la anterior, así que los datos no han cambiado");
       }
     }
     if (!reloj.ejecutado_en) {
       partes.push("sin ejecutar todavía");
-    } else {
-      const ejecutado = Date.parse(reloj.ejecutado_en);
-      if (!Number.isNaN(ejecutado) && ejecutado > ahora) {
-        partes.push("la ejecución tiene fecha futura: revisa el reloj del equipo");
-      } else if (!Number.isNaN(ejecutado)) {
-        partes.push("ejecutado " + haceLlano((ahora - ejecutado) / 1000));
-      }
+    } else if (!Number.isNaN(ejecutado) && ejecutado > ahora) {
+      partes.push("la ejecución tiene fecha futura (" +
+        momentoMadridLlano(ejecutado) + "): revisa el reloj del equipo");
+    } else if (!Number.isNaN(ejecutado)) {
+      partes.push("ejecutado " + haceLlano((ahora - ejecutado) / 1000));
     }
     let texto = partes.join(" · ");
     const codigo = reloj.estado_codigo;
     if (codigo && codigo !== "actual" && codigo !== "sin_ejecutar" &&
         codigo !== "cambios_sin_ejecutar") {
       texto = (reloj.estado_etiqueta || "datos no al día") + " · " + texto;
-    } else if (codigo === "cambios_sin_ejecutar" && !fuentes.length) {
+    } else if (codigo === "cambios_sin_ejecutar" && (!fuentes.length ||
+        (identicas.length && !reloj.solo_recarga_identica && !nuevas.length))) {
       texto = (reloj.estado_etiqueta || "cambios sin ejecutar") + " · " + texto;
     }
     return texto || contexto.frescura || "";
@@ -7904,7 +7940,12 @@ const PanelDashboard = (() => {
     const esArranque = definicion().arranque ||
       piezas().some((pieza) => pieza.opciones && pieza.opciones.arranque);
     const texto = $("dashboard-contexto-texto");
-    if (!arranque || !arranque.hay_datos || !esArranque) {
+    /* Sin filas pero con reloj (sin ejecutar): cabecera visible
+       en el panel blanco o en el de arranque de esa salida. */
+    const sinDatosConReloj = Boolean(arranque && !arranque.hay_datos &&
+      arranque.contexto && (esArranque || !piezas().length));
+    if (!arranque || (!arranque.hay_datos && !sinDatosConReloj) ||
+        (!esArranque && !sinDatosConReloj)) {
       // Sin contexto de arranque el filtro sigue viviendo en la fila.
       zona.hidden = !definicion().filtros.length;
       if (texto) texto.innerHTML = "";
@@ -7920,7 +7961,7 @@ const PanelDashboard = (() => {
     const alerta = piezaAlertas
       ? { nivel: piezaAlertas.datos.nivel,
           mensaje: piezaAlertas.datos.mensaje }
-      : (contexto.alerta || { nivel: "verde", mensaje: "Sin alertas" });
+      : (contexto.alerta || null);
     const salidas = arranque.salidas || [];
     zona.hidden = false;
     texto.innerHTML = "<strong>" + escapar(contexto.que_se_mira || "") + "</strong>" +
@@ -7934,8 +7975,9 @@ const PanelDashboard = (() => {
         : "") +
       '<span class="reloj-llegada" data-reloj-llegada>' +
       escapar(textoRelojLlegada(contexto)) + "</span>" +
-      '<span class="chip-alerta nivel-' + escapar(alerta.nivel) + '">' +
-      escapar(alerta.mensaje) + "</span>" +
+      (alerta && alerta.mensaje
+        ? '<span class="chip-alerta nivel-' + escapar(alerta.nivel) + '">' +
+          escapar(alerta.mensaje) + "</span>" : "") +
       (contexto.procedencia
         ? '<button type="button" class="boton secundario" ' +
           'data-procedencia-contexto="' + escapar(contexto.procedencia) +

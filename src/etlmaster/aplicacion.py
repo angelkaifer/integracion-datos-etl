@@ -13889,8 +13889,9 @@ class Servicio:
         nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
         resultados = self.repo.listar_resultados_paso(proyecto_id)
         vigencia = self._vigencia_nodos(proyecto_id, nodos, conexiones, resultados)
+        huellas = self._huellas_actuales(proyecto_id, nodos, conexiones)
         completados, _intentos = self._completados_vigentes(
-            proyecto_id, nodos, conexiones, resultados
+            proyecto_id, nodos, conexiones, resultados, huellas
         )
         visibles = self._nombres_visibles_salidas(proyecto_id, salidas, nodos, conexiones)
         # F4 G1: fuentes alimentadoras de cada salida (recorrido
@@ -13945,6 +13946,94 @@ class Servicio:
                 if nodo is not None and nodo.padre_id:
                     pila.append(nodo.padre_id)
             return encontradas
+        def _ancestros(nodo_salida_id: str) -> set[str]:
+            vistos: set[str] = set()
+            pila = [nodo_salida_id]
+            while pila:
+                actual = pila.pop()
+                if actual in vistos:
+                    continue
+                vistos.add(actual)
+                pila.extend(entrantes.get(actual) or [])
+                pila.extend(hijos.get(actual) or [])
+                nodo = nodo_por_id.get(actual)
+                if nodo is not None and nodo.padre_id:
+                    pila.append(nodo.padre_id)
+            return vistos
+
+        def _componentes_sin_carga(valor: Any) -> Any:
+            # La huella encadenada incluye el id de la carga: una
+            # recarga idéntica la cambia aunque los datos sean los
+            # mismos. Para certificar «solo idéntica» se comparan
+            # los componentes de cada ancestro sin ese id y sin la
+            # huella de entrada (que lo arrastra); contenido,
+            # columnas, acción, parámetros y fecha de negocio sí
+            # cuentan, así un paso editado a la vez no se esconde.
+            if isinstance(valor, dict):
+                return {
+                    clave: _componentes_sin_carga(item)
+                    for clave, item in valor.items()
+                    if clave not in ("carga_id", "huella")
+                }
+            if isinstance(valor, list):
+                return [_componentes_sin_carga(item) for item in valor]
+            return valor
+
+        def _solo_recarga_identica(
+            nodo_salida_id: str, alimentadoras: list[dict], estado: dict
+        ) -> bool:
+            """Lo único posterior a ejecutar es recarga idéntica.
+
+            Corrección QA 0.11.133 p8: la cabecera y el chip no
+            prometen un cambio que no existe, pero solo cuando de
+            verdad no hay otro cambio sin ejecutar.
+            """
+            if estado.get("codigo") != "cambios_sin_ejecutar":
+                return False
+            ejecutado = estado.get("ejecutado_en")
+            if not ejecutado:
+                return False
+            try:
+                momento_ej = datetime.fromisoformat(
+                    str(ejecutado).replace("Z", "+00:00"))
+            except ValueError:
+                return False
+            if momento_ej.tzinfo is None:
+                momento_ej = momento_ej.replace(tzinfo=UTC)
+            ahora = self._ahora()
+            identicas = 0
+            for fuente in alimentadoras:
+                llegada = fuente.get("llegada_en")
+                if not llegada:
+                    continue
+                try:
+                    momento = datetime.fromisoformat(
+                        str(llegada).replace("Z", "+00:00"))
+                except ValueError:
+                    return False
+                if momento.tzinfo is None:
+                    momento = momento.replace(tzinfo=UTC)
+                if momento > ahora:
+                    return False
+                if momento > momento_ej:
+                    if not fuente.get("recarga_identica"):
+                        return False
+                    identicas += 1
+            if not identicas:
+                return False
+            for nodo_id in _ancestros(nodo_salida_id):
+                nodo = nodo_por_id.get(nodo_id)
+                if nodo is not None and nodo.padre_id:
+                    continue  # dentro de caja: manda su caja
+                guardado = completados.get(nodo_id)
+                actual = huellas.get(nodo_id)
+                if guardado is None or actual is None:
+                    return False
+                if _componentes_sin_carga(guardado.componentes) != \
+                        _componentes_sin_carga(actual[0]):
+                    return False
+            return True
+
         # D10 re-QA 0.11.102: descartes atribuidos por columna
         # desde las filas de error guardadas de los pasos vigentes
         # (columnas_malas). Sin esto el perfil declaraba sanas
@@ -13982,6 +14071,7 @@ class Servicio:
                 if con_filas is not None:
                     guardado = con_filas
             estado = vigencia.get(salida.nodo_id, _estado_datos("sin_ejecutar"))
+            alimentadoras = _alimentadoras(salida.nodo_id)
             columnas = tuple(guardado.columnas) if guardado else tuple(salida.esquema)
             finales.append(
                 {
@@ -14014,10 +14104,14 @@ class Servicio:
                     "columnas_con_descartes": dict(columnas_con_descartes),
                     "completo": bool(guardado.completo) if guardado else False,
                     "estado_datos": {
-                        clave: estado[clave]
-                        for clave in ("codigo", "etiqueta", "ejecutado_en")
+                        **{
+                            clave: estado[clave]
+                            for clave in ("codigo", "etiqueta", "ejecutado_en")
+                        },
+                        "solo_recarga_identica": _solo_recarga_identica(
+                            salida.nodo_id, alimentadoras, estado),
                     },
-                    "fuentes_alimentadoras": _alimentadoras(salida.nodo_id),
+                    "fuentes_alimentadoras": alimentadoras,
                 }
             )
         return finales
@@ -14072,8 +14166,9 @@ class Servicio:
         # cabecera, su guía y sus propuestas, no de la principal.
         por_salida = {}
         for otra in finales:
-            if not otra["filas"]:
-                continue
+            # También sin filas (corrección QA 0.11.133 p5): un
+            # panel de una salida sin ejecutar habla de su reloj,
+            # no del de la principal.
             if otra["id"] == principal["id"]:
                 compuesto = arranque
             else:

@@ -13,7 +13,9 @@ import pytest
 from etlmaster import __version__
 from etlmaster.aplicacion import Servicio
 from etlmaster.dashboard_arranque import (
+    _avisos_salud,
     _frescura_llana,
+    _procedencia,
     calcular_pieza_arranque,
     componer_arranque,
     perfilar_salida,
@@ -147,10 +149,10 @@ def test_p12_p15_js_reloj_avanza_sin_recargar_y_css_no_trunca():
     assert "Actualizar ahora" not in JS
 
 
-def test_version_01133():
-    assert __version__ == "0.11.133"
-    assert 'version = "0.11.133"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.133" in HTML
+def test_version_01134():
+    assert __version__ == "0.11.134"
+    assert 'version = "0.11.134"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.134" in HTML
 
 
 @pytest.fixture()
@@ -204,3 +206,215 @@ def test_integracion_recarga_identica_y_reejecutar_no_mueve_llegada(servicio):
     servicio.ejecutar_transformacion(proyecto)
     contexto2 = servicio.dashboard(proyecto)["arranque"]["contexto"]
     assert contexto2["reloj"]["llegada_en"] == llegada
+
+
+# --- Corrección QA 0.11.133 (16 = 12 + 3 parcial + 1 defecto) ---
+# Combinaciones de los puntos 5, 6, 8 y 12 y sus vecinos; la
+# re-QA juzga, estos tests no declaran 0/0/0.
+
+def test_correccion_p5_sin_ejecutar_panel_blanco_con_reloj():
+    llegada = (datetime.now(UTC) - timedelta(days=2)).isoformat()
+    salida = _salida(
+        [_fuente(dias=None, llegada_en=llegada, sin_cargar=False)],
+        ejecutado=None, codigo="sin_ejecutar", etiqueta="Sin ejecutar")
+    salida["filas"] = []
+    salida["num_filas"] = 0
+    arranque = componer_arranque(salida)
+    assert arranque["hay_datos"] is False
+    assert arranque["definicion"] is None
+    contexto = arranque["contexto"]
+    assert contexto is not None
+    assert contexto["frescura"] == \
+        "datos llegados hace 2 días · sin ejecutar todavía"
+    assert contexto["alerta"] is None
+    assert contexto["reloj"]["llegada_en"] == llegada
+    assert "sin ejecutar todavía" in contexto["procedencia"]
+    assert "ventas.csv" in contexto["procedencia"]
+
+
+def test_correccion_p5_sin_cargar_y_sin_ejecutar_y_vacio_ejecutado():
+    salida = _salida([_fuente("Ventas", dias=None)], ejecutado=None,
+                     codigo="sin_ejecutar", etiqueta="Sin ejecutar")
+    salida["filas"] = []
+    contexto = componer_arranque(salida)["contexto"]
+    assert contexto["frescura"] == \
+        "«Ventas» aún sin cargar · sin ejecutar todavía"
+    # Vecino D5 F2: ejecutada con 0 filas no dice sin ejecutar.
+    llegada = (datetime.now(UTC) - timedelta(days=3)).isoformat()
+    ejecutada = _salida(
+        [_fuente(dias=None, llegada_en=llegada, sin_cargar=False)],
+        ejecutado=(datetime.now(UTC) - timedelta(hours=1)).isoformat())
+    ejecutada["filas"] = []
+    contexto2 = componer_arranque(ejecutada)["contexto"]
+    assert "sin ejecutar todavía" not in contexto2["frescura"]
+    assert "ejecutado" in contexto2["frescura"]
+    assert "0 filas" in contexto2["procedencia"]
+
+
+def test_correccion_p6_recarga_una_de_dos_declara_dato_nuevo():
+    # B2 de QA: antigua de 10 días manda el resumen y la reciente
+    # recargada tras ejecutar no queda escondida; ambas horas.
+    salida = _salida(
+        [_fuente("antigua.csv", dias=10),
+         _fuente("reciente.csv", dias=None, sin_cargar=False,
+                 llegada_en=(AHORA - timedelta(hours=1)).isoformat())],
+        ejecutado=(AHORA - timedelta(hours=2)).isoformat(),
+        codigo="cambios_sin_ejecutar", etiqueta="Cambios sin ejecutar")
+    texto = _frescura_llana(perfilar_salida(salida), ahora=AHORA)
+    assert "datos llegados hace 10 días (lo más antiguo, «antigua.csv»)" in texto
+    assert "llegó dato nuevo y lo que se ve es de la ejecución anterior" in texto
+    assert "«reciente.csv» llegó hace 1 hora" in texto
+    assert "ejecutado hace 2 horas" in texto
+
+
+def test_correccion_p6_nueva_con_otra_sin_cargar_no_se_esconde():
+    salida = _salida(
+        [_fuente("nueva.csv", dias=0), _fuente("Ventas", dias=None)],
+        ejecutado=(AHORA - timedelta(days=1)).isoformat(),
+        codigo="cambios_sin_ejecutar", etiqueta="Cambios sin ejecutar")
+    texto = _frescura_llana(perfilar_salida(salida), ahora=AHORA)
+    assert "«Ventas» aún sin cargar" in texto
+    assert "llegó dato nuevo" in texto and "«nueva.csv»" in texto
+
+
+def test_correccion_p8_identica_no_dice_dato_nuevo_ni_chip():
+    ahora_real = datetime.now(UTC)
+    salida = _salida(
+        [_fuente(dias=None, sin_cargar=False, recarga_identica=True,
+                 llegada_en=(ahora_real - timedelta(hours=1)).isoformat())],
+        ejecutado=(ahora_real - timedelta(days=1)).isoformat(),
+        codigo="cambios_sin_ejecutar", etiqueta="Cambios sin ejecutar")
+    perfil = perfilar_salida(salida)
+    texto = _frescura_llana(perfil, ahora=ahora_real)
+    assert "llegó dato nuevo" not in texto
+    assert "era idéntica a la anterior, así que los datos no han cambiado" in texto
+    mensajes = [m for _n, m, _d in _avisos_salud(salida, perfil, "todo")]
+    assert "Estos datos no están al día" not in mensajes
+    contexto = componer_arranque(salida)["contexto"]
+    assert contexto["alerta"]["mensaje"] != "Estos datos no están al día"
+    assert contexto["reloj"]["solo_recarga_identica"] is True
+    assert "Cambios sin ejecutar" not in contexto["procedencia"]
+
+
+def test_correccion_p8_identica_con_otra_nueva_si_avisa():
+    salida = _salida(
+        [_fuente("igual.csv", dias=0, recarga_identica=True),
+         _fuente("nueva.csv", dias=0)],
+        ejecutado=(AHORA - timedelta(days=1)).isoformat(),
+        codigo="cambios_sin_ejecutar", etiqueta="Cambios sin ejecutar")
+    perfil = perfilar_salida(salida)
+    texto = _frescura_llana(perfil, ahora=AHORA)
+    assert "llegó dato nuevo" in texto and "«nueva.csv»" in texto
+    mensajes = [m for _n, m, _d in _avisos_salud(salida, perfil, "todo")]
+    assert "Estos datos no están al día" in mensajes
+
+
+def test_correccion_p8_identica_con_paso_editado_no_se_esconde():
+    # La app real certifica solo_recarga_identica=False si además
+    # cambió un paso: cabecera y chip siguen declarando cambios.
+    salida = _salida(
+        [_fuente(dias=0, recarga_identica=True)],
+        ejecutado=(AHORA - timedelta(days=1)).isoformat(),
+        codigo="cambios_sin_ejecutar", etiqueta="Cambios sin ejecutar")
+    salida["estado_datos"]["solo_recarga_identica"] = False
+    perfil = perfilar_salida(salida)
+    texto = _frescura_llana(perfil, ahora=AHORA)
+    assert texto.startswith("Cambios sin ejecutar · ")
+    assert "llegó dato nuevo" not in texto
+    mensajes = [m for _n, m, _d in _avisos_salud(salida, perfil, "todo")]
+    assert "Estos datos no están al día" in mensajes
+
+
+def test_correccion_p12_vieja_con_futura_declara_la_futura():
+    # H2 de QA: la vieja manda el resumen y la futura se declara
+    # en cabecera y procedencia, con su hora de Madrid.
+    salida = _salida([_fuente("vieja.csv", dias=10),
+                      _fuente("futura.csv", dias=-2)])
+    perfil = perfilar_salida(salida)
+    texto = _frescura_llana(perfil, ahora=AHORA)
+    assert "datos llegados hace 10 días (lo más antiguo, «vieja.csv»)" in texto
+    assert "la llegada de «futura.csv» tiene fecha futura" in texto
+    assert "20/12/2026 a las 13:00 (hora de Madrid)" in texto
+    assert "hace -" not in texto
+    proc = _procedencia(salida, perfil, "suma", ahora=AHORA)
+    assert "«futura.csv»" in proc
+    assert "esa llegada tiene fecha futura" in proc
+    reloj = componer_arranque(salida)["contexto"]["reloj"]
+    assert reloj["futuras"] == ["futura.csv"]
+    mensajes = [m for _n, m, _d in _avisos_salud(salida, perfil, "todo")]
+    assert "La llegada de «futura.csv» tiene fecha futura" in mensajes
+
+
+def test_correccion_p12_futura_sola_sin_ejecutar_y_con_nueva():
+    sola = _salida([_fuente("futura.csv", dias=-2)], ejecutado=None,
+                   codigo="sin_ejecutar", etiqueta="Sin ejecutar")
+    texto = _frescura_llana(perfilar_salida(sola), ahora=AHORA)
+    assert "fecha futura" in texto and "sin ejecutar todavía" in texto
+    assert "datos llegados" not in texto
+    mezcla = _salida(
+        [_fuente("futura.csv", dias=-2), _fuente("nueva.csv", dias=0)],
+        ejecutado=(AHORA - timedelta(days=1)).isoformat(),
+        codigo="cambios_sin_ejecutar", etiqueta="Cambios sin ejecutar")
+    texto2 = _frescura_llana(perfilar_salida(mezcla), ahora=AHORA)
+    assert "fecha futura" in texto2 and "llegó dato nuevo" in texto2
+    ahora_real = datetime.now(UTC)
+    mezcla_real = _salida(
+        [_fuente("futura.csv", dias=None, sin_cargar=False,
+                 llegada_en=(ahora_real + timedelta(days=2)).isoformat()),
+         _fuente("nueva.csv", dias=None, sin_cargar=False,
+                 llegada_en=(ahora_real - timedelta(hours=1)).isoformat())],
+        ejecutado=(ahora_real - timedelta(days=1)).isoformat(),
+        codigo="cambios_sin_ejecutar", etiqueta="Cambios sin ejecutar")
+    reloj = componer_arranque(mezcla_real)["contexto"]["reloj"]
+    assert reloj["nuevas_sin_ejecutar"] == ["nueva.csv"]
+    assert reloj["futuras"] == ["futura.csv"]
+
+
+def test_correccion_js_espejo_y_panel_blanco_con_reloj():
+    assert "sinDatosConReloj" in JS
+    assert "recarga_identica" in JS.split("function textoRelojLlegada")[1][:2600]
+    assert "solo_recarga_identica" in JS
+    assert "momentoMadridLlano" in JS
+    assert "llega tarde" not in JS
+    assert "Actualizar ahora" not in JS
+
+
+def test_correccion_integracion_sin_ejecutar_reloj_en_dashboard(servicio):
+    proyecto = servicio.crear_proyecto("Tienda")
+    servicio.subir_fuente(proyecto["id"], "ventas.csv", CSV)
+    flujo = servicio.obtener_flujo(proyecto["id"])
+    fuente = next(n for n in flujo["nodos"] if n["tipo"] == "fuente")
+    nodos = list(flujo["nodos"]) + [{
+        "id": "salida-1", "tipo": "salida", "accion": None,
+        "fuente_id": None, "nombre": "resultado", "parametros": {},
+        "x": 600, "y": 40}]
+    servicio.guardar_flujo(proyecto["id"], nodos, [{
+        "id": "c-1", "origen_id": fuente["id"], "destino_id": "salida-1",
+        "salida": "correcta", "puerto": 0}])
+    arranque = servicio.dashboard(proyecto["id"])["arranque"]
+    assert arranque["hay_datos"] is False
+    contexto = arranque["contexto"]
+    assert contexto is not None
+    assert "sin ejecutar todavía" in contexto["frescura"]
+    assert "datos llegados" in contexto["frescura"]
+    assert contexto["alerta"] is None
+    assert "sin ejecutar todavía" in contexto["procedencia"].casefold()
+    por_salida = list(arranque["por_salida"].values())
+    assert por_salida and por_salida[0]["contexto"]["reloj"]["fuentes"]
+
+
+def test_correccion_integracion_identica_chip_y_cifra_intacta(servicio):
+    proyecto = _proyecto(servicio)
+    fuente_id = next(
+        n["fuente_id"] for n in servicio.obtener_flujo(proyecto)["nodos"]
+        if n["tipo"] == "fuente")
+    servicio.recargar_fuente(proyecto, fuente_id, "ventas.csv", CSV)
+    panel = servicio.dashboard(proyecto)
+    contexto = panel["arranque"]["contexto"]
+    assert "llegó dato nuevo" not in contexto["frescura"]
+    assert "los datos no han cambiado" in contexto["frescura"]
+    assert contexto["alerta"]["mensaje"] != "Estos datos no están al día"
+    assert contexto["reloj"]["solo_recarga_identica"] is True
+    piezas = {p["id"]: p for p in
+              panel["paneles"][0]["definicion"]["piezas"]}
+    assert piezas["arranque-medida"]["datos"]["valor"] == 150
