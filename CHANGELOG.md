@@ -5,6 +5,35 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.145] - 2026-12-18
+
+### Añadido
+
+- Dashboard F5, Grupo 1 Foto de exportación (D1/D2/D7
+  recomendadas): una sola foto, cuatro documentos. La verdad
+  congelada del panel tal como se está viendo se compone en
+  servidor desde el estado vivo (periodo, filtros de barra, cruce
+  incluido «el resto», comparación incluida contra foto histórica
+  F4) con el mismo productor que pinta la pantalla, para todo
+  panel visible: arranque con recorte único declarado en llano,
+  manual/banco con procedencia por pieza y declaración de que no
+  hay recorte único. Lleva fecha de exportación (Europe/Madrid
+  declarada), frescura F4 por salida/fuente (llegada manda la más
+  antigua, ejecución aparte, fuente tarde), todas las piezas en su
+  orden con pieza rota como aviso en su hueco, detalle con total
+  y muestra declarados y suma sobre todas las filas filtradas.
+  Personales por nombres conocidos declarados (dni/nie/pasaporte,
+  correo/email, teléfono/móvil, iban/tarjeta,
+  nombre/apellidos de persona, dirección, nacimiento) ocultos por
+  defecto en la foto entera y listados; incluirlos exige pedirlo
+  expresamente y queda declarado. Datos viejos (fuente tarde,
+  cambios sin ejecutar, sin ejecutar o fuente sin cargar) no
+  bloquean: sin confirmación se rechaza en llano y confirmada la
+  foto lleva el aviso dentro para imprimirlo. Sin enlaces ni
+  secretos: insumo de archivo local, nadie se conecta. Sin
+  ventana ni formato todavía (G2-G5), sin registro (G6) y sin
+  tocar Programar. Pendiente de QA ciega del grupo.
+
 ## [0.11.144] - 2026-12-18
 
 ### Corregido

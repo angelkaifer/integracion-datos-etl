@@ -78,6 +78,11 @@ from etlmaster.dashboard_arranque import (
     periodo_cerrado_para_foto,
     refrescar_filtro_periodo,
 )
+from etlmaster.dashboard_exportacion import (
+    columnas_personales,
+    ocultar_valores_personales,
+    sin_enlaces_ni_rutas,
+)
 from etlmaster.dashboard_paneles import (
     MAX_PANELES_PROYECTO,
     MAX_VERSIONES_PANEL,
@@ -14730,6 +14735,598 @@ class Servicio:
                 "anterior vivo."),
             "filas": filas,
         }
+
+    # -- Foto de exportación (F5 G1, D1/D2/D7 recomendadas) ------------
+    # Una sola foto, cuatro documentos: la verdad congelada se
+    # compone aquí, en servidor, desde el estado vivo que se está
+    # viendo (definición que manda el cliente, como recalcular/
+    # detalle F3) y con el mismo productor que pinta la pantalla
+    # (_rellenar_piezas_arranque). Sin formato aún (G2-G5), sin
+    # ventana (G2), sin registro (G6), sin marca persistente de
+    # personales (F7) y sin tocar Programar. No se persiste: es
+    # documento que sale, no histórico (ese es la foto F4).
+
+    @staticmethod
+    def _acotar_listas_exportacion(valor: Any) -> tuple[Any, bool]:
+        """Listas de la foto acotadas a 500, declarado si se acota."""
+        if isinstance(valor, dict):
+            acotado = False
+            salida = {}
+            for clave, item in valor.items():
+                nuevo, recortado = Servicio._acotar_listas_exportacion(item)
+                salida[clave] = nuevo
+                acotado = acotado or recortado
+            return salida, acotado
+        if isinstance(valor, list):
+            acotado = len(valor) > _MAX_ELEMENTOS_AGREGADO_FOTO
+            salida = []
+            for item in valor[:_MAX_ELEMENTOS_AGREGADO_FOTO]:
+                nuevo, recortado = Servicio._acotar_listas_exportacion(item)
+                salida.append(nuevo)
+                acotado = acotado or recortado
+            return salida, acotado
+        return valor, False
+
+    def componer_foto_exportacion(
+        self,
+        proyecto_id: str,
+        panel_id: str,
+        definicion: Any = None,
+        confirmar_datos_viejos: bool = False,
+        incluir_personales: bool = False,
+        foto_comparada_id: str | None = None,
+    ) -> dict:
+        """Foto de exportación del panel tal como se está viendo.
+
+        Args:
+            proyecto_id: id del proyecto.
+            panel_id: id del panel visible (todo panel: D1).
+            definicion: definición viva tal como se ve (periodo,
+                filtros, cruce y comparación puestos, sin guardar);
+                sin ella se usa la guardada.
+            confirmar_datos_viejos: ``True`` solo si quien exporta
+                aceptó exportar con fuente tarde, cambios sin
+                ejecutar o sin ejecutar (D7); sin confirmar se
+                rechaza en llano y no hay foto.
+            incluir_personales: ``True`` solo si se pidió
+                expresamente incluir columnas personales (D2); por
+                defecto van ocultas y listadas.
+            foto_comparada_id: foto histórica F4 contra la que se
+                está comparando, si la hay; se congela entera.
+
+        Returns:
+            Dict foto: proyecto/panel, fecha de exportación,
+            contexto y recorte declarado, piezas en su orden con
+            sus datos ya calculados, detalle con total y muestra,
+            procedencia/frescura por salida, avisos de datos,
+            personales ocultados o incluidos y límites declarados.
+            Sin enlaces, sin secretos y sin ids técnicos de salida
+            o fuente: insumo de archivo local.
+
+        Raises:
+            ValueError: en llano si el panel no existe, no tiene
+                piezas, los datos van viejos sin confirmar o la
+                foto comparada no es de este panel.
+        """
+        if not isinstance(confirmar_datos_viejos, bool) \
+                or not isinstance(incluir_personales, bool):
+            raise ValueError(
+                "Confirmar los datos viejos e incluir personales "
+                "tienen que venir como sí o no.")
+        proyecto = self._proyecto_o_error(proyecto_id)
+        panel = self._panel_o_error(proyecto_id, panel_id)
+        definicion_viva = validar_definicion(deepcopy(
+            definicion if definicion is not None else panel["definicion"]))
+        if not definicion_viva.get("piezas"):
+            raise ValueError(
+                "Este panel no tiene piezas: añade alguna antes de "
+                "exportar su foto. No se ha compuesto nada.")
+        foto_comparada = None
+        if foto_comparada_id:
+            foto_comparada = self.repo.obtener_foto_panel_dashboard(
+                foto_comparada_id)
+            if foto_comparada is None \
+                    or foto_comparada["panel_id"] != panel_id \
+                    or foto_comparada["proyecto_id"] != proyecto_id:
+                raise ValueError(
+                    "Esa foto histórica no existe en este panel: no "
+                    "se ha compuesto la foto de exportación.")
+        arranque = self._arranque_dashboard(proyecto_id)
+        finales = arranque.get("_finales") or {}
+        perfiles: dict = {}
+        for salida_id, propio in (arranque.get("por_salida") or {}).items():
+            if propio.get("perfil"):
+                perfiles[salida_id] = propio["perfil"]
+        if (arranque.get("perfil") or {}).get("salida_id"):
+            perfiles[arranque["perfil"]["salida_id"]] = arranque["perfil"]
+        interaccion = interaccion_de_definicion(definicion_viva)
+        salida_principal = self._salida_principal_panel(definicion_viva)
+        perfil_principal, contexto_principal = self._perfil_contexto_salida(
+            arranque, salida_principal)
+        periodo_etiqueta = self._periodo_etiqueta_seleccion(
+            interaccion["seleccion_periodo"], perfil_principal)
+        # Salidas que alimentan el panel (piezas y filtros), en orden.
+        salida_ids: list[str] = []
+        for elemento in (definicion_viva.get("piezas") or []) \
+                + (definicion_viva.get("filtros") or []):
+            receta = (elemento.get("opciones") or {}).get("arranque") or {}
+            if receta.get("salida_id") \
+                    and receta["salida_id"] not in salida_ids:
+                salida_ids.append(receta["salida_id"])
+        if salida_principal and salida_principal not in salida_ids:
+            salida_ids.insert(0, salida_principal)
+        # Procedencia y frescura F4 por salida, leídas del contexto
+        # ya calculado (nunca recalculadas por otro camino), y
+        # avisos de datos viejos D7 antes de componer nada.
+        salidas_procedencia = []
+        avisos_datos: list[str] = []
+        for salida_id in salida_ids:
+            perfil, contexto = self._perfil_contexto_salida(
+                arranque, salida_id)
+            if not contexto:
+                avisos_datos.append(
+                    "Una salida de la que salía una pieza ya no está "
+                    "en el proyecto: esa pieza entra como aviso en "
+                    "su hueco, sin cifra inventada.")
+                continue
+            reloj = contexto.get("reloj") or {}
+            estado_codigo = reloj.get("estado_codigo") or (
+                (perfil or {}).get("estado_datos") or {}).get("codigo")
+            nombre_salida = contexto.get("que_se_mira") or "salida"
+            avisos_salida: list[str] = []
+            for fuente in reloj.get("fuentes") \
+                    or contexto.get("fuentes") or []:
+                nombre_fuente = fuente.get("nombre") or "Fuente"
+                if fuente.get("sin_cargar") or not fuente.get("llegada_en"):
+                    avisos_salida.append(
+                        f"La fuente «{nombre_fuente}» aún sin cargar: "
+                        f"la salida «{nombre_salida}» no cuenta con "
+                        "sus datos todavía.")
+                elif fuente.get("tarde"):
+                    avisos_salida.append(
+                        f"La fuente «{nombre_fuente}» llega tarde: "
+                        "esperabas datos nuevos y la última llegada "
+                        f"fue el {fuente.get('llegada_en')}.")
+            if estado_codigo == "sin_ejecutar":
+                avisos_salida.append(
+                    f"La salida «{nombre_salida}» está sin ejecutar: "
+                    "no hay cifras de hoy que congelar de ella.")
+            elif estado_codigo == "cambios_sin_ejecutar" \
+                    and not reloj.get("solo_recarga_identica"):
+                avisos_salida.append(
+                    f"Hay cambios sin ejecutar en la salida "
+                    f"«{nombre_salida}»: lo que se ve es de la "
+                    "ejecución anterior"
+                    + (f" ({contexto.get('ejecutado_en')})"
+                       if contexto.get("ejecutado_en") else "") + ".")
+            elif estado_codigo not in (None, "actual"):
+                avisos_salida.append(
+                    f"La salida «{nombre_salida}» no está al día: "
+                    f"{reloj.get('estado_etiqueta') or estado_codigo}.")
+            avisos_datos.extend(avisos_salida)
+            salidas_procedencia.append({
+                "salida": nombre_salida,
+                "periodo": contexto.get("periodo"),
+                "frescura": contexto.get("frescura"),
+                "ejecutado_en": contexto.get("ejecutado_en"),
+                "llegada_en": contexto.get("llegada_en"),
+                "estado_codigo": estado_codigo,
+                "estado_etiqueta": reloj.get("estado_etiqueta"),
+                "procedencia": contexto.get("procedencia"),
+                "fuentes": [
+                    {
+                        "nombre": fuente.get("nombre"),
+                        "origen": fuente.get("origen"),
+                        # Sin direcciones: la foto es archivo
+                        # local y no lleva enlaces (punto 17).
+                        "de_donde": (
+                            fuente.get("de_donde")
+                            if fuente.get("origen") not in ("api", "url")
+                            else "una dirección web (sin enlace en "
+                                 "la foto: es un archivo local)"),
+                        "llegada_en": fuente.get("llegada_en"),
+                        "num_filas": fuente.get("num_filas"),
+                        "sin_cargar": bool(fuente.get("sin_cargar")),
+                        "tarde": bool(fuente.get("tarde")),
+                        "cadencia_dias": fuente.get("cadencia_dias"),
+                    }
+                    for fuente in (reloj.get("fuentes")
+                                   or contexto.get("fuentes") or [])
+                ],
+                "avisos": avisos_salida,
+            })
+        # Sin salida de arranque no hay frescura que fingir: panel
+        # manual/banco declara procedencia por pieza (D1).
+        if avisos_datos and not confirmar_datos_viejos:
+            raise ValueError(
+                "Antes de exportar, ten en cuenta: "
+                + " ".join(avisos_datos)
+                + " Si quieres exportar así, confirma que aceptas "
+                "exportar con estos datos; el aviso irá impreso en "
+                "el documento. No se ha compuesto ninguna foto "
+                "todavía.")
+        # Personales D2: detección por nombres conocidos declarados
+        # sobre las columnas de las salidas del panel, las recetas
+        # y las tablas manuales; valores recogidos para taparlos
+        # también en etiquetas, títulos y recorte.
+        nombres_columnas: list[str] = []
+        for salida_id in salida_ids:
+            for columna in (perfiles.get(salida_id) or {}).get(
+                    "columnas") or []:
+                nombres_columnas.append(columna["nombre"])
+        for elemento in (definicion_viva.get("piezas") or []) \
+                + (definicion_viva.get("filtros") or []):
+            receta = (elemento.get("opciones") or {}).get("arranque") or {}
+            for clave in ("columna", "medida"):
+                if receta.get(clave):
+                    nombres_columnas.append(receta[clave])
+            datos_elemento = elemento.get("datos") or {}
+            for columna in datos_elemento.get("columnas") or []:
+                if isinstance(columna, dict) and columna.get("nombre"):
+                    nombres_columnas.append(columna["nombre"])
+        for clave in ("cruce", "comparacion"):
+            columna = (interaccion.get(clave) or {}).get("columna")
+            if columna:
+                nombres_columnas.append(columna)
+        personales_detectadas = columnas_personales(nombres_columnas)
+        valores_personales: set[str] = set()
+        if personales_detectadas and not incluir_personales:
+            for salida_id in salida_ids:
+                for fila in (finales.get(salida_id) or {}).get(
+                        "filas") or []:
+                    for columna in personales_detectadas:
+                        valor = fila.get(columna)
+                        if valor is not None and str(valor).strip():
+                            valores_personales.add(str(valor).strip())
+            for pieza in definicion_viva.get("piezas") or []:
+                for fila in (pieza.get("datos") or {}).get("filas") or []:
+                    if isinstance(fila, dict):
+                        for columna in personales_detectadas:
+                            valor = fila.get(columna)
+                            if valor is not None and str(valor).strip():
+                                valores_personales.add(str(valor).strip())
+        # Las cifras: mismo productor y mismo recorte que pantalla.
+        panel_foto = {"definicion": deepcopy(definicion_viva)}
+        self._rellenar_piezas_arranque(
+            [panel_foto], proyecto_id, finales=finales, perfiles=perfiles)
+        contextos_por_salida = {}
+        for salida_id in salida_ids:
+            _perfil, contexto = self._perfil_contexto_salida(
+                arranque, salida_id)
+            if contexto:
+                contextos_por_salida[salida_id] = contexto
+        piezas_foto = []
+        num_arranque = 0
+        for pieza in panel_foto["definicion"].get("piezas") or []:
+            receta = (pieza.get("opciones") or {}).get("arranque") or {}
+            datos, acotado = self._acotar_listas_exportacion(
+                _jsonable_foto(pieza.get("datos") or {}))
+            if receta.get("rol"):
+                num_arranque += 1
+                contexto_pieza = contextos_por_salida.get(
+                    receta.get("salida_id"))
+                procedencia_pieza = (
+                    contexto_pieza.get("procedencia")
+                    if contexto_pieza else
+                    "La salida de la que salía esta pieza ya no "
+                    "está en el proyecto.")
+                origen_pieza = (
+                    contexto_pieza.get("que_se_mira")
+                    if contexto_pieza else None)
+            else:
+                procedencia_pieza = (
+                    (pieza.get("opciones") or {}).get("procedencia")
+                    or "Pieza manual o de banco: se congela el "
+                       "agregado que enseñaba, tal como lo calculó "
+                       "su productor; el recorte del panel no la "
+                       "recorta.")
+                origen_pieza = None
+            aviso_pieza = None
+            if datos.get("aviso") or datos.get("sin_datos"):
+                aviso_pieza = (
+                    datos.get("texto") or datos.get("resumen")
+                    or "Esta pieza no tiene cifra que congelar.")
+            piezas_foto.append({
+                "id": pieza["id"],
+                "titulo": pieza.get("titulo"),
+                "tipo": pieza.get("tipo"),
+                "posicion": _jsonable_foto(pieza.get("posicion")),
+                "rol": receta.get("rol"),
+                "receta": {
+                    "rol": receta.get("rol"),
+                    "medida": receta.get("medida"),
+                    "columna": receta.get("columna"),
+                    "agregacion": receta.get("agregacion"),
+                    "subtipo": receta.get("subtipo"),
+                },
+                "salida": origen_pieza,
+                "procedencia": procedencia_pieza,
+                "datos": datos,
+                "cifra": self._cifra_pieza_foto(pieza),
+                "aviso_en_su_hueco": aviso_pieza,
+                "declaracion": (
+                    f"Serie o detalle acotados en la foto a "
+                    f"{_MAX_ELEMENTOS_AGREGADO_FOTO} elementos por "
+                    "lista; el resto no viaja y se declara aquí."
+                    if acotado else None),
+            })
+        # Detalle con total y muestra declarados (punto 10), por el
+        # mismo camino que bajar al detalle en pantalla (F3).
+        detalle_foto: dict = {
+            "total_filas": None, "mostradas": 0, "filas": [],
+            "columnas": [],
+            "declaracion": (
+                "Panel manual o de banco: no hay recorte único ni "
+                "detalle único que congelar; cada pieza lleva su "
+                "procedencia y su agregado tal como se veía."),
+        }
+        pieza_detalle = next(
+            (p for p in definicion_viva.get("piezas") or []
+             if ((p.get("opciones") or {}).get("arranque") or {}).get(
+                 "rol") == "detalle"), None) or next(
+            (p for p in definicion_viva.get("piezas") or []
+             if str(((p.get("opciones") or {}).get("arranque")
+                     or {}).get("rol") or "").startswith("indicador")),
+            None)
+        if pieza_detalle is not None:
+            try:
+                detalle = self.detalle_interaccion_dashboard(
+                    proyecto_id, deepcopy(definicion_viva),
+                    pieza_detalle["id"])
+            except ValueError as error:
+                detalle_foto = {
+                    "total_filas": None, "mostradas": 0, "filas": [],
+                    "columnas": [],
+                    "declaracion": (
+                        "Sin detalle que congelar: "
+                        + str(error)),
+                }
+            else:
+                total = detalle["total_filas"]
+                mostradas = detalle["mostradas"]
+                detalle_foto = {
+                    "pieza_id": detalle.get("pieza_id"),
+                    "titulo": detalle.get("titulo"),
+                    "columnas": detalle.get("columnas") or [],
+                    "filas": _jsonable_foto(detalle.get("filas") or []),
+                    "total_filas": total,
+                    "mostradas": mostradas,
+                    "limite_muestra": 100,
+                    "medida": detalle.get("medida"),
+                    "medida_llana": detalle.get("medida_llana"),
+                    "suma_medida": detalle.get("suma_medida"),
+                    "agregacion": detalle.get("agregacion"),
+                    "formato": detalle.get("formato"),
+                    "completo": detalle.get("completo"),
+                    "declaracion": (
+                        f"El detalle lleva {mostradas} de {total} "
+                        "filas del recorte"
+                        + (" (todas)." if mostradas >= total else
+                           " (muestra declarada: no es el todo).")
+                        + " La suma de la medida se calcula sobre "
+                        f"todas las {total} filas filtradas, no solo "
+                        "sobre la muestra, y cuadra con el indicador."),
+                }
+        # Recorte declarado entero y en llano (punto 2), con la
+        # comparación detallada y no solo su modo.
+        recorte = self._filtros_declarados_foto(
+            definicion_viva, interaccion, periodo_etiqueta)
+        comparacion = interaccion.get("comparacion")
+        if comparacion:
+            recorte = [
+                linea for linea in recorte
+                if not linea.startswith("Comparación puesta: modo")]
+            if comparacion.get("modo") == "objetivo":
+                recorte.append(
+                    "Comparación puesta: contra el objetivo "
+                    f"{comparacion.get('objetivo')}")
+            elif comparacion.get("modo") == "categoria":
+                recorte.append(
+                    "Comparación puesta: contra otra categoría, "
+                    f"{comparacion.get('columna')} = "
+                    f"{comparacion.get('valor')}"
+                    + (" (la cifra es la elegida)"
+                       if comparacion.get("elegida") else
+                       " (la cifra es el resto)"))
+        # Comparación contra foto F4 congelada entera (punto 13):
+        # ambas cifras, fecha de la foto y los dos recortes, sin
+        # restar recortes distintos como si fueran el mismo.
+        comparacion_foto = None
+        if foto_comparada is not None:
+            procedencia_foto = foto_comparada.get("procedencia") or {}
+            interaccion_foto = procedencia_foto.get("interaccion") or {}
+            recorte_distinto = self._recorte_foto(
+                interaccion_foto) != self._recorte_foto(interaccion)
+            agregados_foto = {
+                a["id"]: a for a in foto_comparada.get("agregados") or []}
+            filas_comparacion = []
+            for pieza in panel_foto["definicion"].get("piezas") or []:
+                receta = (pieza.get("opciones") or {}).get(
+                    "arranque") or {}
+                agregado = agregados_foto.get(pieza["id"])
+                cifra_hoy = self._cifra_pieza_foto(pieza)
+                fila = {
+                    "pieza_id": pieza["id"],
+                    "titulo": pieza.get("titulo"),
+                    "hoy": {"cifra": cifra_hoy,
+                            "periodo": periodo_etiqueta},
+                    "foto": None,
+                    "diferencia": None,
+                    "declaracion": None,
+                }
+                if agregado is None:
+                    fila["declaracion"] = (
+                        "Pieza añadida después de la foto: no tiene "
+                        "pareja en la foto y no se inventa su cifra "
+                        "de entonces.")
+                    filas_comparacion.append(fila)
+                    continue
+                fila["foto"] = {
+                    "cifra": agregado.get("cifra"),
+                    "periodo": foto_comparada["periodo_etiqueta"],
+                    "tomada_texto": self._momento_madrid_texto(
+                        foto_comparada["tomada_en"]),
+                }
+                receta_foto = agregado.get("receta") or {}
+                receta_viva = {
+                    "rol": receta.get("rol"),
+                    "medida": receta.get("medida"),
+                    "columna": receta.get("columna"),
+                    "agregacion": receta.get("agregacion"),
+                }
+                if receta_foto != receta_viva:
+                    fila["declaracion"] = (
+                        "La receta de esta pieza cambió desde la "
+                        "foto: se enseñan las dos cifras fechadas, "
+                        "pero no se restan como si fueran la misma.")
+                elif recorte_distinto:
+                    fila["declaracion"] = (
+                        "Las cifras no son del mismo recorte "
+                        "(filtros o cruce distintos entre la foto y "
+                        "hoy): se enseñan fechadas y no se restan "
+                        "como si lo fueran.")
+                elif cifra_hoy and agregado.get("cifra"):
+                    diferencia = cifra_hoy["valor"] \
+                        - agregado["cifra"]["valor"]
+                    decimales = int(cifra_hoy.get("decimales") or 0)
+                    texto = ("+" if diferencia > 0 else "") \
+                        + _numero_llano_foto(diferencia, decimales)
+                    if cifra_hoy.get("moneda") == "EUR":
+                        texto += " €"
+                    elif cifra_hoy.get("formato") == "porcentaje":
+                        texto += " %"
+                    fila["diferencia"] = {
+                        "valor": diferencia, "texto": texto}
+                else:
+                    fila["declaracion"] = (
+                        "Esta pieza no tiene una cifra única "
+                        "comparable: se enseñan las dos verdades "
+                        "fechadas sin restar lo que no es una sola "
+                        "cifra.")
+                filas_comparacion.append(fila)
+            recorte.append(
+                "Comparación puesta: contra la foto histórica de "
+                + self._momento_madrid_texto(
+                    foto_comparada["tomada_en"])
+                + f" ({foto_comparada['periodo_etiqueta']})")
+            comparacion_foto = {
+                "foto_tomada_en": foto_comparada["tomada_en"].isoformat(),
+                "foto_tomada_texto": self._momento_madrid_texto(
+                    foto_comparada["tomada_en"]),
+                "foto_periodo": foto_comparada["periodo_etiqueta"],
+                "recorte_foto": procedencia_foto.get(
+                    "filtros_declarados") or [],
+                "recorte_vivo": list(recorte),
+                "recorte_distinto": recorte_distinto,
+                "declaracion": (
+                    "Comparación contra la foto de "
+                    + self._momento_madrid_texto(
+                        foto_comparada["tomada_en"])
+                    + f" ({foto_comparada['periodo_etiqueta']}): "
+                    "ambas cifras y los dos recortes van declarados; "
+                    "recortes distintos no se restan como si fueran "
+                    "el mismo."),
+                "filas": filas_comparacion,
+            }
+        total_piezas = len(piezas_foto)
+        if num_arranque == total_piezas:
+            tipo_panel = "arranque"
+            declaracion_alcance = (
+                "Panel de arranque: un solo recorte declarado para "
+                "todo el panel.")
+        elif num_arranque == 0:
+            tipo_panel = "manual_banco"
+            declaracion_alcance = (
+                "Panel manual o de banco: no hay recorte único; "
+                "cada pieza declara su procedencia y se congela "
+                "tal como se veía.")
+        else:
+            tipo_panel = "mixto"
+            declaracion_alcance = (
+                "Panel mixto: las piezas de arranque siguen el "
+                "recorte declarado; las manuales o de banco "
+                "declaran su procedencia y no las recorta.")
+        exportada_en = self._ahora()
+        foto = {
+            "tipo": "foto_exportacion_panel",
+            "version_esquema": 1,
+            "proyecto": {"nombre": proyecto.nombre},
+            "panel": {"nombre": panel["nombre"]},
+            "exportada_en": exportada_en.isoformat(),
+            "exportada_texto": self._momento_madrid_texto(exportada_en),
+            "zona": "Europe/Madrid",
+            "alcance": {
+                "tipo_panel": tipo_panel,
+                "declaracion": declaracion_alcance,
+            },
+            "contexto": {
+                "que_se_mira": (
+                    contexto_principal.get("que_se_mira")
+                    if contexto_principal else panel["nombre"]),
+                "periodo": periodo_etiqueta,
+                "recorte_declarado": recorte,
+                "interaccion": _jsonable_foto({
+                    "seleccion_periodo": interaccion["seleccion_periodo"],
+                    "filtros_extra": interaccion["filtros_extra"],
+                    "cruce": interaccion["cruce"],
+                    "comparacion": interaccion["comparacion"],
+                }),
+            },
+            "piezas": piezas_foto,
+            "detalle": detalle_foto,
+            "salidas": salidas_procedencia,
+            "avisos_datos": avisos_datos,
+            "datos_viejos_confirmados": bool(
+                avisos_datos and confirmar_datos_viejos),
+            "comparacion_foto": comparacion_foto,
+            "personales": {
+                "ocultadas": ([] if incluir_personales
+                              else personales_detectadas),
+                "incluidas": (personales_detectadas
+                              if incluir_personales else []),
+                "criterio": (
+                    "Detección por nombres conocidos declarados "
+                    "(dni/nie/pasaporte, correo/email, "
+                    "teléfono/móvil, iban/tarjeta, "
+                    "nombre/apellidos de persona, dirección, "
+                    "nacimiento y equivalentes en llano), ocultos "
+                    "por defecto; incluirlos exige pedirlo "
+                    "expresamente. Un nombre raro no detectado "
+                    "puede no caer en la detección: revísalo "
+                    "antes de entregar el documento."),
+                "declaracion": (
+                    "Columnas personales incluidas porque se pidió "
+                    "expresamente: "
+                    + ", ".join(personales_detectadas) + "."
+                    if incluir_personales and personales_detectadas
+                    else "Columnas personales ocultadas: "
+                    + (", ".join(personales_detectadas)
+                       if personales_detectadas else "ninguna")
+                    + ". Sus valores no viajan en la foto."),
+            },
+            "limites": {
+                "detalle_muestra_maxima": 100,
+                "elementos_maximos_por_lista":
+                    _MAX_ELEMENTOS_AGREGADO_FOTO,
+                "declaracion": (
+                    "El detalle declara total y muestra; las "
+                    "series o listas largas se acotan a "
+                    f"{_MAX_ELEMENTOS_AGREGADO_FOTO} elementos por "
+                    "lista y la pieza lo declara en su hueco. "
+                    "Nunca se finge que la muestra es el todo."),
+            },
+            "declaracion_archivo_local": (
+                "Foto para archivo local: no contiene enlaces del "
+                "programa ni exige conectarse a ETLMaster para "
+                "entenderse; nadie se conecta a tu programa."),
+        }
+        if not incluir_personales and personales_detectadas:
+            foto = ocultar_valores_personales(
+                foto, personales_detectadas, valores_personales)
+            # La lista de ocultadas nombra las columnas (eso sí se
+            # declara); la ocultación no debe comérsela.
+            foto["personales"]["ocultadas"] = personales_detectadas
+        return sin_enlaces_ni_rutas(foto)
 
     def _detalles_informes_dashboard(self, proyecto_id: str) -> list[dict]:
         """Detalle calculado de cada informe enviado al dashboard."""

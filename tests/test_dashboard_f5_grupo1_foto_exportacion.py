@@ -1,0 +1,552 @@
+"""F5 Grupo 1: foto de exportación, la verdad congelada (matriz 18).
+
+D1/D2/D7 recomendadas de la matriz: todo panel visible (arranque
+con recorte único, manual/banco con procedencia por pieza),
+personales por nombres conocidos declarados ocultos por defecto e
+incluir solo confirmando expresamente, datos viejos exportar
+confirmando con aviso impreso. Sin formato aún (G2-G5), sin
+ventana (G2), sin registro (G6), sin tocar Programar.
+Cuentas a mano: marzo Sevilla web = 10; marzo Sevilla = 10+20 = 30;
+marzo entero = 10+20+30 = 60; febrero = 5.
+"""
+import json
+import time
+from copy import deepcopy
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from etlmaster import __version__
+from etlmaster.api import crear_app
+from etlmaster.aplicacion import Servicio
+from etlmaster.dashboard_exportacion import es_columna_personal
+from etlmaster.persistencia import crear_repositorio
+
+RAIZ = Path(__file__).resolve().parents[1]
+HTML = (RAIZ / "src/etlmaster/interfaz.html").read_text(encoding="utf-8")
+API = (RAIZ / "src/etlmaster/api.py").read_text(encoding="utf-8")
+AHORA = datetime(2026, 12, 18, 10, 0, tzinfo=UTC)
+
+CSV = (
+    b"fecha,canal,provincia,cliente_nombre,cliente_email,dni,importe\n"
+    b"2026-01-05,web,Sevilla,Persona Secreta0,secreta0@ejemplo.es,"
+    b"11111110A,3\n"
+    b"2026-02-10,web,Sevilla,Persona Secreta1,secreta1@ejemplo.es,"
+    b"11111111B,5\n"
+    b"2026-03-05,web,Sevilla,Persona Secreta2,secreta2@ejemplo.es,"
+    b"11111112C,10\n"
+    b"2026-03-12,tienda,Sevilla,Persona Secreta3,secreta3@ejemplo.es,"
+    b"11111113D,20\n"
+    b"2026-03-20,web,Malaga,Persona Secreta4,secreta4@ejemplo.es,"
+    b"11111114E,30\n"
+    b"2026-04-15,web,Sevilla,Persona Secreta5,secreta5@ejemplo.es,"
+    b"11111115F,7\n"
+    b"2026-05-15,web,Sevilla,Persona Secreta6,secreta6@ejemplo.es,"
+    b"11111116G,7\n"
+    b"2026-06-15,web,Sevilla,Persona Secreta7,secreta7@ejemplo.es,"
+    b"11111117H,7\n"
+)
+SECRETOS_PERSONALES = (
+    "Persona Secreta", "secreta2@ejemplo.es", "11111112C")
+
+
+@pytest.fixture()
+def entorno(tmp_path):
+    repo = crear_repositorio(f"sqlite:///{tmp_path}/f5g1.db")
+    reloj = {"ahora": AHORA}
+    servicio = Servicio(
+        repo, retencion_cargas=0, reloj=lambda: reloj["ahora"])
+    yield servicio, reloj
+    repo.cerrar()
+
+
+def _proyecto(servicio, csv=CSV, ejecutar=True, nombre="Tienda"):
+    pid = servicio.crear_proyecto(nombre)["id"]
+    servicio.subir_fuente(pid, "ventas.csv", csv)
+    flujo = servicio.obtener_flujo(pid)
+    fuente = next(n for n in flujo["nodos"] if n["tipo"] == "fuente")
+    salida_nodo = f"salida-{pid[:8]}"
+    nodos = list(flujo["nodos"]) + [{
+        "id": salida_nodo, "tipo": "salida", "accion": None,
+        "fuente_id": None, "nombre": "resultado", "parametros": {},
+        "x": 600, "y": 40}]
+    servicio.guardar_flujo(pid, nodos, [{
+        "id": f"c-{pid[:8]}", "origen_id": fuente["id"],
+        "destino_id": salida_nodo, "salida": "correcta", "puerto": 0}])
+    if ejecutar:
+        servicio.ejecutar_transformacion(pid)
+    salida_id = servicio.repo.listar_salidas(pid)[0].id
+    return pid, fuente["fuente_id"], salida_id
+
+
+def _definicion_marzo(panel, provincia=True, cruce=True):
+    """Estado vivo sin guardar: marzo + Sevilla + cruce canal=web."""
+    definicion = deepcopy(panel["definicion"])
+    for filtro in definicion["filtros"]:
+        receta = (filtro.get("opciones") or {}).get("arranque") or {}
+        if receta.get("rol") == "filtro_periodo":
+            filtro["datos"]["seleccion"] = "2026-03"
+        if provincia and receta.get("rol") == "filtro_categoria":
+            filtro["datos"]["seleccion"] = ["Sevilla"]
+    definicion.setdefault("arranque", {})["interaccion"] = {
+        "cruce": ({"columna": "canal", "valor": "web",
+                   "pieza_id": "arranque-desglose"} if cruce else None),
+        "comparacion": None,
+    }
+    return definicion
+
+
+def _cifra(foto, pieza_id="arranque-medida"):
+    pieza = next(p for p in foto["piezas"] if p["id"] == pieza_id)
+    return pieza["cifra"]["valor"]
+
+
+def test_p1_p2_p10_cifras_pantalla_recorte_y_detalle(entorno):
+    servicio, _reloj = entorno
+    pid, _fuente, _salida = _proyecto(servicio)
+    panel = servicio.crear_panel_arranque(pid)
+    definicion = _definicion_marzo(panel)
+    # Pantalla: recalcular con el mismo estado vivo da 10.
+    pantalla = servicio.recalcular_interaccion_dashboard(
+        pid, deepcopy(definicion), ["arranque-medida"])
+    assert pantalla["piezas"][0]["datos"]["valor"] == 10
+    foto = servicio.componer_foto_exportacion(
+        pid, panel["id"], definicion=definicion)
+    assert _cifra(foto) == 10
+    assert foto["contexto"]["recorte_declarado"] == [
+        "Periodo: marzo de 2026", "Provincia: Sevilla",
+        "Cruce puesto: canal = web"]
+    assert foto["detalle"]["total_filas"] == 1
+    assert foto["detalle"]["mostradas"] == 1
+    assert foto["detalle"]["suma_medida"] == 10
+    assert "1 de 1 filas" in foto["detalle"]["declaracion"]
+    # Rango y comparación también se declaran enteros.
+    definicion2 = _definicion_marzo(panel, cruce=False)
+    for filtro in definicion2["filtros"]:
+        receta = (filtro.get("opciones") or {}).get("arranque") or {}
+        if receta.get("rol") == "filtro_rango":
+            filtro["datos"]["seleccion"] = {"desde": 15, "hasta": 25}
+    definicion2["arranque"]["interaccion"]["comparacion"] = {
+        "modo": "categoria", "columna": "canal", "valor": "tienda"}
+    foto2 = servicio.componer_foto_exportacion(
+        pid, panel["id"], definicion=definicion2)
+    recorte2 = foto2["contexto"]["recorte_declarado"]
+    assert any("de 15 a 25" in linea for linea in recorte2)
+    assert any("contra otra categoría, canal = tienda" in linea
+               for linea in recorte2)
+    # Sin nada puesto se declara que no hay recorte.
+    foto3 = servicio.componer_foto_exportacion(pid, panel["id"])
+    assert any("Sin filtro" in linea
+               for linea in foto3["contexto"]["recorte_declarado"])
+
+
+def test_p2_cruce_el_resto_declarado(entorno):
+    servicio, _reloj = entorno
+    pid, _f, _s = _proyecto(servicio)
+    panel = servicio.crear_panel_arranque(pid)
+    definicion = _definicion_marzo(panel, provincia=False)
+    definicion["arranque"]["interaccion"]["cruce"] = {
+        "columna": "canal", "valor": "web", "excluir": True,
+        "pieza_id": "arranque-desglose"}
+    foto = servicio.componer_foto_exportacion(
+        pid, panel["id"], definicion=definicion)
+    # Marzo sin web = tienda 20.
+    assert _cifra(foto) == 20
+    assert "Cruce puesto: canal = web (el resto)" in \
+        foto["contexto"]["recorte_declarado"]
+
+
+def test_p3_p4_cambiar_vista_cambia_foto_y_foto_no_se_mueve(entorno):
+    servicio, _reloj = entorno
+    pid, fuente_id, _s = _proyecto(servicio)
+    panel = servicio.crear_panel_arranque(pid)
+    con_cruce = servicio.componer_foto_exportacion(
+        pid, panel["id"], definicion=_definicion_marzo(panel))
+    otra_vez = servicio.componer_foto_exportacion(
+        pid, panel["id"], definicion=_definicion_marzo(panel))
+    sin_cruce = servicio.componer_foto_exportacion(
+        pid, panel["id"],
+        definicion=_definicion_marzo(panel, cruce=False))
+    assert _cifra(con_cruce) == 10
+    assert _cifra(sin_cruce) == 30
+    # Misma vista, misma foto salvo la fecha de exportación.
+    a, b = deepcopy(con_cruce), deepcopy(otra_vez)
+    a.pop("exportada_en"); b.pop("exportada_en")
+    a.pop("exportada_texto"); b.pop("exportada_texto")
+    assert a == b
+    # Recargar y reejecutar después no mueve la foto ya compuesta;
+    # una nueva sí cuenta la verdad nueva (marzo Sevilla web 10->90).
+    corregido = CSV.replace(b"11111112C,10", b"11111112C,90")
+    servicio.recargar_fuente(pid, fuente_id, "ventas.csv", corregido)
+    servicio.ejecutar_transformacion(pid)
+    assert _cifra(con_cruce) == 10
+    nueva = servicio.componer_foto_exportacion(
+        pid, panel["id"], definicion=_definicion_marzo(panel))
+    assert _cifra(nueva) == 90
+
+
+def test_p5_fecha_exportacion_y_frescura_f4(entorno):
+    servicio, reloj = entorno
+    reloj["ahora"] = AHORA - timedelta(days=10)
+    pid, _f, _s = _proyecto(servicio)
+    panel = servicio.crear_panel_arranque(pid)
+    reloj["ahora"] = AHORA
+    foto = servicio.componer_foto_exportacion(
+        pid, panel["id"], definicion=_definicion_marzo(panel))
+    assert foto["exportada_en"] == AHORA.isoformat()
+    assert "18/12/2026" in foto["exportada_texto"]
+    assert "hora de Madrid" in foto["exportada_texto"]
+    salida = foto["salidas"][0]
+    # Llegada y ejecución de hace 10 días, exportación de hoy:
+    # tres fechas separadas, ninguna se disfraza de otra.
+    assert salida["llegada_en"] == (AHORA - timedelta(days=10)).isoformat()
+    assert salida["ejecutado_en"] == \
+        (AHORA - timedelta(days=10)).isoformat()
+    assert foto["exportada_en"] != salida["llegada_en"]
+    assert salida["fuentes"][0]["nombre"] == "ventas.csv"
+    assert salida["fuentes"][0]["llegada_en"] == salida["llegada_en"]
+    assert "actualizado ahora" not in json.dumps(
+        foto, ensure_ascii=False).casefold()
+
+
+def test_p6_cambios_sin_ejecutar_confirmando(entorno):
+    servicio, _reloj = entorno
+    pid, fuente_id, _s = _proyecto(servicio)
+    panel = servicio.crear_panel_arranque(pid)
+    servicio.recargar_fuente(
+        pid, fuente_id, "ventas.csv",
+        CSV.replace(b"11111112C,10", b"11111112C,90"))
+    with pytest.raises(ValueError, match="cambios sin ejecutar"):
+        servicio.componer_foto_exportacion(
+            pid, panel["id"], definicion=_definicion_marzo(panel))
+    foto = servicio.componer_foto_exportacion(
+        pid, panel["id"], definicion=_definicion_marzo(panel),
+        confirmar_datos_viejos=True)
+    assert foto["datos_viejos_confirmados"] is True
+    assert any("cambios sin ejecutar" in aviso
+               for aviso in foto["avisos_datos"])
+    # Lo congelado es la ejecución anterior: 10, no 90.
+    assert _cifra(foto) == 10
+
+
+def test_p6_fuente_tarde_confirmando(entorno):
+    servicio, reloj = entorno
+    reloj["ahora"] = AHORA - timedelta(days=10)
+    pid, _f, salida_id = _proyecto(servicio)
+    panel = servicio.crear_panel_arranque(pid)
+    servicio.guardar_cadencia_fuente(pid, salida_id, "ventas.csv", 7)
+    reloj["ahora"] = AHORA
+    with pytest.raises(ValueError, match="llega tarde"):
+        servicio.componer_foto_exportacion(
+            pid, panel["id"], definicion=_definicion_marzo(panel))
+    foto = servicio.componer_foto_exportacion(
+        pid, panel["id"], definicion=_definicion_marzo(panel),
+        confirmar_datos_viejos=True)
+    assert any("llega tarde" in aviso for aviso in foto["avisos_datos"])
+    assert foto["salidas"][0]["fuentes"][0]["tarde"] is True
+
+
+def test_p7_sin_ejecutar_se_dice_no_se_inventa(entorno):
+    servicio, _reloj = entorno
+    pid, _f, salida_id = _proyecto(servicio, ejecutar=False)
+    panel = servicio.crear_panel_dashboard(
+        pid, nombre="Sin ejecutar", definicion={
+            "piezas": [{
+                "id": "p1", "tipo": "indicador", "titulo": "Importe",
+                "posicion": {"x": 0, "y": 0, "ancho": 4, "alto": 2},
+                "datos": {},
+                "opciones": {"arranque": {
+                    "rol": "indicador_medida", "salida_id": salida_id,
+                    "medida": "importe"}},
+            }],
+            "filtros": [],
+            "arranque": {"salida_id": salida_id},
+        })
+    with pytest.raises(ValueError, match="sin ejecutar"):
+        servicio.componer_foto_exportacion(pid, panel["id"])
+    foto = servicio.componer_foto_exportacion(
+        pid, panel["id"], confirmar_datos_viejos=True)
+    assert foto["salidas"][0]["estado_codigo"] == "sin_ejecutar"
+    assert foto["piezas"][0]["aviso_en_su_hueco"]
+    assert foto["piezas"][0]["cifra"] is None
+    assert foto["detalle"]["total_filas"] is None
+    assert "Sin detalle que congelar" in foto["detalle"]["declaracion"]
+
+
+def test_p8_p9_personales_ocultos_e_incluir_explicito(entorno):
+    servicio, _reloj = entorno
+    pid, _f, _s = _proyecto(servicio)
+    panel = servicio.crear_panel_arranque(pid)
+    foto = servicio.componer_foto_exportacion(
+        pid, panel["id"], definicion=_definicion_marzo(panel))
+    texto = json.dumps(foto, ensure_ascii=False)
+    for secreto in SECRETOS_PERSONALES:
+        assert secreto not in texto
+    assert foto["personales"]["ocultadas"] == [
+        "cliente_nombre", "cliente_email", "dni"]
+    assert foto["personales"]["incluidas"] == []
+    columnas_detalle = [c["nombre"] for c in foto["detalle"]["columnas"]]
+    assert not set(columnas_detalle) & {
+        "cliente_nombre", "cliente_email", "dni"}
+    # Incluir solo pidiéndolo expresamente, y queda declarado.
+    incluida = servicio.componer_foto_exportacion(
+        pid, panel["id"], definicion=_definicion_marzo(panel),
+        incluir_personales=True)
+    texto_incluida = json.dumps(incluida, ensure_ascii=False)
+    assert "secreta2@ejemplo.es" in texto_incluida
+    assert incluida["personales"]["incluidas"] == [
+        "cliente_nombre", "cliente_email", "dni"]
+    assert "incluidas porque se pidió expresamente" in \
+        incluida["personales"]["declaracion"]
+
+
+def test_p8_deteccion_nombres_conocidos_declarada():
+    for nombre in ("cliente_nombre", "nombre_cliente", "cliente_email",
+                   "email", "dni", "telefono_movil", "iban",
+                   "fecha_nacimiento", "direccion", "apellidos"):
+        assert es_columna_personal(nombre), nombre
+    for nombre in ("importe", "canal", "provincia", "nombre_producto",
+                   "fecha", "unidades"):
+        assert not es_columna_personal(nombre), nombre
+
+
+def test_p10_detalle_total_mayor_que_muestra(entorno):
+    servicio, _reloj = entorno
+    filas = [b"fecha,canal,importe"]
+    for indice in range(300):
+        filas.append(f"2026-03-{(indice % 28) + 1:02d},web,2".encode())
+    for mes in ("01", "02", "04", "05", "06"):
+        filas.append(f"2026-{mes}-15,web,2".encode())
+    pid, _f, _s = _proyecto(servicio, b"\n".join(filas) + b"\n")
+    panel = servicio.crear_panel_arranque(pid)
+    definicion = deepcopy(panel["definicion"])
+    for filtro in definicion["filtros"]:
+        receta = (filtro.get("opciones") or {}).get("arranque") or {}
+        if receta.get("rol") == "filtro_periodo":
+            filtro["datos"]["seleccion"] = "2026-03"
+    foto = servicio.componer_foto_exportacion(
+        pid, panel["id"], definicion=definicion)
+    # Marzo: 300 filas de 2 = 600; la muestra es 100 y se declara.
+    assert _cifra(foto) == 600
+    assert foto["detalle"]["total_filas"] == 300
+    assert foto["detalle"]["mostradas"] == 100
+    assert len(foto["detalle"]["filas"]) == 100
+    assert foto["detalle"]["suma_medida"] == 600
+    assert "100 de 300 filas" in foto["detalle"]["declaracion"]
+    assert "muestra declarada: no es el todo" in \
+        foto["detalle"]["declaracion"]
+
+
+def test_p11_p12_todas_las_piezas_y_rota_en_su_hueco(entorno):
+    servicio, _reloj = entorno
+    pid, _f, _s = _proyecto(servicio)
+    panel = servicio.crear_panel_arranque(pid)
+    definicion = _definicion_marzo(panel)
+    definicion["piezas"].append({
+        "id": "rota", "tipo": "indicador", "titulo": "Pieza rota",
+        "posicion": {"x": 0, "y": 9, "ancho": 4, "alto": 2},
+        "datos": {},
+        "opciones": {"arranque": {
+            "rol": "indicador_medida",
+            "salida_id": "salida-que-ya-no-esta",
+            "medida": "importe"}},
+    })
+    definicion["piezas"].append({
+        "id": "nota", "tipo": "texto", "titulo": "Nota",
+        "posicion": {"x": 4, "y": 9, "ancho": 4, "alto": 2},
+        "datos": {"texto": "Revisar en marzo."}, "opciones": {},
+    })
+    foto = servicio.componer_foto_exportacion(
+        pid, panel["id"], definicion=definicion,
+        confirmar_datos_viejos=True)
+    assert [p["id"] for p in foto["piezas"]] == \
+        [p["id"] for p in definicion["piezas"]]
+    assert all(p["titulo"] for p in foto["piezas"])
+    rota = next(p for p in foto["piezas"] if p["id"] == "rota")
+    assert rota["aviso_en_su_hueco"]
+    assert rota["cifra"] is None
+    nota = next(p for p in foto["piezas"] if p["id"] == "nota")
+    assert nota["datos"]["texto"] == "Revisar en marzo."
+    # El resto se compone igual: marzo Sevilla web = 10.
+    assert _cifra(foto) == 10
+
+
+def test_p13_comparacion_contra_foto_f4_entera(entorno):
+    servicio, _reloj = entorno
+    pid, fuente_id, _s = _proyecto(servicio)
+    panel = servicio.crear_panel_arranque(pid)
+    guardado = servicio.guardar_panel_dashboard(
+        pid, panel["id"], definicion=_definicion_marzo(panel))
+    historica = servicio.guardar_foto_panel(pid, panel["id"])
+    servicio.recargar_fuente(
+        pid, fuente_id, "ventas.csv",
+        CSV.replace(b"11111112C,10", b"11111112C,90"))
+    servicio.ejecutar_transformacion(pid)
+    foto = servicio.componer_foto_exportacion(
+        pid, panel["id"], definicion=_definicion_marzo(guardado),
+        foto_comparada_id=historica["id"])
+    comparacion = foto["comparacion_foto"]
+    fila = next(f for f in comparacion["filas"]
+                if f["pieza_id"] == "arranque-medida")
+    assert fila["hoy"]["cifra"]["valor"] == 90
+    assert fila["foto"]["cifra"]["valor"] == 10
+    assert fila["diferencia"] == {"valor": 80.0, "texto": "+80 €"}
+    assert comparacion["foto_periodo"] == "marzo de 2026"
+    assert comparacion["recorte_foto"]
+    assert comparacion["recorte_vivo"]
+    assert comparacion["recorte_distinto"] is False
+    # Con otro recorte vivo no se resta como si fuera el mismo.
+    otra = servicio.componer_foto_exportacion(
+        pid, panel["id"],
+        definicion=_definicion_marzo(guardado, cruce=False),
+        foto_comparada_id=historica["id"])
+    fila2 = next(f for f in otra["comparacion_foto"]["filas"]
+                 if f["pieza_id"] == "arranque-medida")
+    assert otra["comparacion_foto"]["recorte_distinto"] is True
+    assert fila2["diferencia"] is None
+    assert "no son del mismo recorte" in fila2["declaracion"]
+
+
+def test_p14_p17_sin_secretos_ni_enlaces(entorno):
+    servicio, _reloj = entorno
+    pid, _f, salida_id = _proyecto(servicio)
+    panel = servicio.crear_panel_arranque(pid)
+    definicion = _definicion_marzo(panel)
+    definicion["piezas"].append({
+        "id": "nota", "tipo": "texto", "titulo": "Nota con enlace",
+        "posicion": {"x": 0, "y": 9, "ancho": 4, "alto": 2},
+        "datos": {"texto": "Ver https://secreto.example/x y "
+                           "/home/angel/secreto.txt"},
+        "opciones": {},
+    })
+    foto = servicio.componer_foto_exportacion(
+        pid, panel["id"], definicion=definicion)
+    texto = json.dumps(foto, ensure_ascii=False)
+    assert "http://" not in texto and "https://" not in texto
+    assert "secreto.example" not in texto
+    assert "/home/angel" not in texto
+    assert salida_id not in texto
+    assert "salida_id" not in texto
+    assert "detalle\"" not in json.dumps(foto["salidas"])
+    assert foto["salidas"][0]["procedencia"]
+    assert all(p["procedencia"] for p in foto["piezas"])
+
+
+def test_p15_sin_foto_ajena_y_panel_manual(entorno):
+    servicio, _reloj = entorno
+    pid, _f, _s = _proyecto(servicio)
+    panel = servicio.crear_panel_arranque(pid)
+    pid2, _f2, _s2 = _proyecto(
+        servicio, CSV.replace(b"11111112C,10", b"11111112C,40"),
+        nombre="Otra tienda")
+    panel2 = servicio.crear_panel_arranque(pid2)
+    foto = servicio.componer_foto_exportacion(
+        pid, panel["id"], definicion=_definicion_marzo(panel))
+    foto2 = servicio.componer_foto_exportacion(
+        pid2, panel2["id"], definicion=_definicion_marzo(panel2))
+    assert foto["proyecto"]["nombre"] == "Tienda"
+    assert foto2["proyecto"]["nombre"] == "Otra tienda"
+    assert _cifra(foto) == 10 and _cifra(foto2) == 40
+    # Foto histórica de otro panel: rechazo en llano.
+    historica = servicio.guardar_foto_panel(pid, panel["id"])
+    with pytest.raises(ValueError, match="no existe en este panel"):
+        servicio.componer_foto_exportacion(
+            pid2, panel2["id"], foto_comparada_id=historica["id"])
+    # Panel manual: procedencia por pieza, sin recorte único.
+    manual = servicio.crear_panel_dashboard(
+        pid, nombre="Manual", definicion={
+            "piezas": [{
+                "id": "nota", "tipo": "texto", "titulo": "Nota",
+                "posicion": {"x": 0, "y": 0, "ancho": 4, "alto": 2},
+                "datos": {"texto": "Hola."}, "opciones": {},
+            }],
+            "filtros": [],
+        })
+    foto_manual = servicio.componer_foto_exportacion(pid, manual["id"])
+    assert foto_manual["alcance"]["tipo_panel"] == "manual_banco"
+    assert "no hay recorte único" in \
+        foto_manual["alcance"]["declaracion"]
+    assert foto_manual["piezas"][0]["procedencia"]
+    assert foto_manual["detalle"]["total_filas"] is None
+
+
+def test_p16_panel_grande_responde_y_fallo_en_llano(entorno):
+    servicio, _reloj = entorno
+    filas = [b"fecha,canal,importe"]
+    for indice in range(20000):
+        filas.append(
+            f"2026-{(indice % 6) + 1:02d}-15,web,1".encode())
+    pid, _f, _s = _proyecto(servicio, b"\n".join(filas) + b"\n")
+    panel = servicio.crear_panel_arranque(pid)
+    inicio = time.time()
+    foto = servicio.componer_foto_exportacion(pid, panel["id"])
+    assert time.time() - inicio < 20
+    assert foto["detalle"]["total_filas"] > 0
+    # Fallo provocado: panel que no existe, en llano y sin tocar nada.
+    with pytest.raises(ValueError, match="no existe"):
+        servicio.componer_foto_exportacion(pid, "panel-que-no-esta")
+    with pytest.raises(ValueError, match="no tiene piezas"):
+        vacio = servicio.crear_panel_dashboard(
+            pid, nombre="Vacío", definicion={"piezas": [], "filtros": []})
+        servicio.componer_foto_exportacion(pid, vacio["id"])
+
+
+def test_p18_nada_mas_se_mueve(entorno):
+    servicio, _reloj = entorno
+    pid, _f, _s = _proyecto(servicio)
+    panel = servicio.crear_panel_arranque(pid)
+    antes = servicio.dashboard(pid)
+    definicion = _definicion_marzo(panel)
+    copia_definicion = deepcopy(definicion)
+    servicio.componer_foto_exportacion(
+        pid, panel["id"], definicion=definicion)
+    # Ni la definición viva que mandó el cliente se muta.
+    assert definicion == copia_definicion
+    despues = servicio.dashboard(pid)
+    assert antes["paneles"][0]["definicion"] == \
+        despues["paneles"][0]["definicion"]
+    assert antes["arranque"]["contexto"]["reloj"] == \
+        despues["arranque"]["contexto"]["reloj"]
+
+
+def test_api_foto_exportacion_y_rechazo_d7(entorno):
+    servicio, _reloj = entorno
+    pid, fuente_id, _s = _proyecto(servicio)
+    panel = servicio.crear_panel_arranque(pid)
+    cliente = TestClient(crear_app(servicio))
+    ruta = (f"/api/proyectos/{pid}/dashboard/paneles/"
+            f"{panel['id']}/foto-exportacion")
+    respuesta = cliente.post(
+        ruta, json={"definicion": _definicion_marzo(panel)})
+    assert respuesta.status_code == 200
+    foto = respuesta.json()
+    assert foto["tipo"] == "foto_exportacion_panel"
+    assert _cifra(foto) == 10
+    # Datos viejos sin confirmar: 422 en llano, sin foto.
+    servicio.recargar_fuente(
+        pid, fuente_id, "ventas.csv",
+        CSV.replace(b"11111112C,10", b"11111112C,90"))
+    rechazo = cliente.post(
+        ruta, json={"definicion": _definicion_marzo(panel)})
+    assert rechazo.status_code == 422
+    assert "cambios sin ejecutar" in rechazo.json()["detail"]
+    confirmado = cliente.post(ruta, json={
+        "definicion": _definicion_marzo(panel),
+        "confirmar_datos_viejos": True})
+    assert confirmado.status_code == 200
+    assert confirmado.json()["datos_viejos_confirmados"] is True
+    # Sin cuerpo también compone desde la definición guardada.
+    servicio.ejecutar_transformacion(pid)
+    assert cliente.post(ruta).status_code == 200
+
+
+def test_version_y_sin_formato_ni_ventana_todavia():
+    assert __version__ == "0.11.145"
+    assert 'version = "0.11.145"' in \
+        (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.145" in HTML
+    assert "/foto-exportacion" in API
+    # G1 no adelanta ventana ni formatos: eso es G2-G5.
+    assert "foto-exportacion-descargar" not in API

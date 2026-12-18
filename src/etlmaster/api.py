@@ -141,6 +141,21 @@ class InteraccionDashboardEntrada(BaseModel):
     contexto: dict[str, Any] | None = None
 
 
+class FotoExportacionEntrada(BaseModel):
+    """Cuerpo de componer la foto de exportación (F5 G1).
+
+    La definición viaja tal como se está viendo (periodo, filtros,
+    cruce y comparación puestos sin guardar), como en recalcular/
+    detalle F3. Confirmar datos viejos (D7) e incluir personales
+    (D2) son sí/no explícitos; por defecto, no y no.
+    """
+
+    definicion: dict[str, Any] | None = None
+    confirmar_datos_viejos: bool = False
+    incluir_personales: bool = False
+    foto_comparada_id: str | None = None
+
+
 class CadenciaFuenteEntrada(BaseModel):
     """Cuerpo de declarar la cadencia de una fuente (F4 G3, D1 A).
 
@@ -2526,6 +2541,37 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         return _a_jsonable(
             servicio.comparar_foto_panel(proyecto_id, panel_id, foto_id)
         )
+
+    # F5 G1 (D1/D2/D7 recomendadas): foto de exportación, la
+    # verdad congelada del panel tal como se ve. Solo compone y
+    # devuelve el payload: sin ventana ni archivo todavía (G2-G5),
+    # sin registro (G6) y sin enlaces (archivo local).
+    @app.post(
+        "/api/proyectos/{proyecto_id}/dashboard/paneles/{panel_id}"
+        "/foto-exportacion"
+    )
+    def foto_exportacion_dashboard(
+        proyecto_id: str, panel_id: str,
+        entrada: FotoExportacionEntrada | None = None,
+    ) -> Any:
+        """Compone la foto de exportación; no ejecuta ni recarga."""
+        entrada = entrada or FotoExportacionEntrada()
+        try:
+            return _a_jsonable(
+                servicio.componer_foto_exportacion(
+                    proyecto_id,
+                    panel_id,
+                    definicion=entrada.definicion,
+                    confirmar_datos_viejos=(
+                        entrada.confirmar_datos_viejos),
+                    incluir_personales=entrada.incluir_personales,
+                    foto_comparada_id=entrada.foto_comparada_id,
+                )
+            )
+        except ValueError as error:
+            return _error_llano(
+                error, "No se ha podido componer la foto de "
+                "exportación.")
 
     @app.post("/api/proyectos/{proyecto_id}/guardar-cierre")
     def guardar_cierre(proyecto_id: str) -> Any:
