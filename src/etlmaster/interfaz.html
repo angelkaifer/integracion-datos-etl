@@ -3897,6 +3897,64 @@ button.desglose-otros:hover{
   max-height:min(88vh,760px);overflow:auto}
 #dialogo-detalle-cifra::backdrop{background:rgb(15 23 42 / .45)}
 #dialogo-detalle-cifra .tabla-envoltura{max-height:46vh;overflow:auto}
+/* F5 G2 (visual A de Angel): ventana flotante «Exportar esta vista
+   como documento». Opaca, con variables de tema (claro/oscuro) y
+   sin scroll horizontal a 320: opciones en tarjetas, incluye y
+   confirmaciones en llano, trabajando/cancelable. */
+#dialogo-exportar-panel{width:min(750px,94vw);
+  max-height:min(90vh,820px);overflow:auto;
+  background:var(--superficie);color:var(--tinta);
+  border:2px solid var(--flujo);border-radius:var(--radio);
+  box-shadow:0 18px 50px rgb(0 0 0 / .35);padding:1.2rem 1.3rem}
+#dialogo-exportar-panel::backdrop{background:rgb(15 23 42 / .45)}
+#dialogo-exportar-panel h2{margin:.1rem 0 .4rem;font-size:1.3rem}
+.exportar-opciones{display:grid;gap:.55rem;margin:.7rem 0;border:0;
+  padding:0;min-width:0}
+.exportar-opciones legend{font-weight:700;margin-bottom:.35rem}
+.exportar-opcion{display:flex;gap:.6rem;align-items:flex-start;
+  border:1.5px solid var(--linea);border-radius:var(--radio);
+  padding:.65rem .8rem;background:var(--lienzo);cursor:pointer;
+  min-height:44px;box-sizing:border-box}
+.exportar-opcion:has(input:checked){border-color:var(--flujo);
+  outline:2px solid var(--flujo);outline-offset:-2px}
+.exportar-opcion.no-disponible{opacity:.72;cursor:not-allowed}
+.exportar-opcion input{margin-top:.25rem;flex:0 0 auto}
+.exportar-opcion b{display:block}
+.exportar-opcion span{color:var(--tinta-suave,var(--tinta));
+  font-size:.92em}
+.exportar-incluye{border:1.5px solid var(--linea);
+  border-radius:var(--radio);padding:.65rem .8rem;margin:.6rem 0;
+  background:var(--lienzo)}
+.exportar-incluye h3{margin:.1rem 0 .35rem;font-size:1rem}
+.exportar-incluye ul{margin:.2rem 0 .2rem 1.1rem;padding:0}
+.exportar-aviso{border:2px solid var(--aviso,#b45309);
+  border-radius:var(--radio);padding:.65rem .8rem;margin:.6rem 0}
+.exportar-error{border:2px solid var(--error-borde,#b91c1c);
+  border-radius:var(--radio);padding:.65rem .8rem;margin:.6rem 0;
+  font-weight:600}
+.exportar-confirmar{display:flex;gap:.55rem;align-items:flex-start;
+  margin:.55rem 0;min-height:44px;cursor:pointer}
+.exportar-confirmar input{margin-top:.2rem;flex:0 0 auto}
+#dialogo-exportar-panel .campo-titulo{display:grid;gap:.3rem;
+  font-weight:600;margin:.6rem 0}
+#dialogo-exportar-panel .campo-titulo input{width:100%;
+  box-sizing:border-box;min-height:44px}
+.exportar-estado{font-weight:600;margin:.6rem 0}
+/* El pie de la ventana (estado trabajando, error y botones) se
+   queda a la vista aunque el «qué incluye» desplace: cancelar no
+   puede quedar bajo el scroll. */
+.exportar-pie{position:sticky;bottom:-1.2rem;
+  background:var(--superficie);padding:.5rem 0 1.2rem;
+  margin-top:.4rem;border-top:1.5px solid var(--linea)}
+@media (min-width:640px){
+  .exportar-opciones{grid-template-columns:1fr 1fr}
+  .exportar-opciones legend{grid-column:1/-1}
+  .exportar-incluye{font-size:.94em;line-height:1.38}
+}
+@media (max-width:480px){
+  #dialogo-exportar-panel{padding:.9rem .8rem}
+  #dialogo-exportar-panel .fila-botones .boton{flex:1 1 auto}
+}
 /* E3A: mini-tendencia y «Antes» entero junto al delta. */
 .mini-tendencia{display:inline-flex;vertical-align:middle;
   margin:.1rem 0}
@@ -5193,10 +5251,11 @@ button.desglose-otros:hover{
           <button type="button" class="boton secundario" id="imprimir-informes">Imprimir o guardar foto</button>
         </div>
       </div>
+      <button type="button" class="boton secundario" id="dashboard-exportar" aria-haspopup="dialog">Exportar</button>
       <button type="button" class="boton" id="dashboard-ejecutar" hidden>▶ Ejecutar transformación</button>
       <button type="button" class="boton secundario" id="dashboard-propuestas-boton" hidden>✦ Propuestas según tus datos</button>
       <button type="button" class="boton secundario" id="dashboard-deshacer" disabled title="Deshacer el último cambio de esta sesión de edición (Ctrl+Z)">Deshacer</button>
-      <button type="button" class="ayuda-info ayuda-dashboard" data-ayuda-titulo="Dashboard" data-ayuda-texto="Panel guiado: se lee como un informe terminado, sin controles de composición a la vista. Pulsa «Editar panel» para componer en la rejilla de 12 columnas con imán suave: añadir piezas por lo que quieres ver, mover, redimensionar, duplicar, bloquear, renombrar y quitar, con deshacer solo dentro de la sesión de edición y guardado al pulsar «Guardar» o «Guardar y salir» (sin guardado automático mientras editas); al guardar, Deshacer ya no vuelve atrás y para volver está «Restaurar una versión pasada». En la barra de edición cambias también la vista y, con «Modificar» en cada pieza, sus cifras. Puedes tener varios paneles por proyecto y copiarlos a otro proyecto; cada panel es un resumen de una pantalla y el detalle vive en su tabla. Modos de vista del mismo panel: Panel guiado, Historia para leer y compartir, Centro de mando con alertas primero y Taller con inspector al editar. Atajos: E editar, + añadir pieza editando, Ctrl+Z deshacer en la sesión, Ctrl+S guardar, Ctrl+D duplicar la pieza enfocada, Supr quitarla editando, Esc salir de pantalla completa. Todos los atajos, por bancos, están en Ajustes y ayuda. «Actualizar ahora», en la cabecera del panel de arranque, trae datos nuevos de las fuentes conectadas de esa salida (base de datos, API, dirección web o Sheets) y después recalcula; los archivos se vuelven a cargar en «2 · Llegada de datos» y una foto fija no se actualiza. La contraseña de una base de datos de servidor se pide en el momento y no se guarda. «▶ Ejecutar transformación» solo recalcula con lo ya cargado. El histórico del panel (en el detalle de fuentes al pulsar el reloj, o en Editar → «Histórico del panel (fotos)») guarda fotos fechadas e inmutables del panel —definición, agregados y procedencia de ese momento— para comparar tal como se vio aunque el origen se corrija: automática al cerrar cada periodo de comparación (se comprueba al abrir el Dashboard, al ejecutar y al actualizar, con su fecha real de toma declarada) y manual con «Guardar foto de hoy»; se conservan 13 meses y comparar contra una foto no sustituye a la cifra viva ni resta recortes distintos sin declararlo. Las propiedades del proyecto no viven aquí: están en Proyectos, en su dashboard de calidad de datos." aria-label="Ayuda: Dashboard">ⓘ</button>
+      <button type="button" class="ayuda-info ayuda-dashboard" data-ayuda-titulo="Dashboard" data-ayuda-texto="Panel guiado: se lee como un informe terminado, sin controles de composición a la vista. Pulsa «Editar panel» para componer en la rejilla de 12 columnas con imán suave: añadir piezas por lo que quieres ver, mover, redimensionar, duplicar, bloquear, renombrar y quitar, con deshacer solo dentro de la sesión de edición y guardado al pulsar «Guardar» o «Guardar y salir» (sin guardado automático mientras editas); al guardar, Deshacer ya no vuelve atrás y para volver está «Restaurar una versión pasada». En la barra de edición cambias también la vista y, con «Modificar» en cada pieza, sus cifras. Puedes tener varios paneles por proyecto y copiarlos a otro proyecto; cada panel es un resumen de una pantalla y el detalle vive en su tabla. Modos de vista del mismo panel: Panel guiado, Historia para leer y compartir, Centro de mando con alertas primero y Taller con inspector al editar. Atajos: E editar, + añadir pieza editando, Ctrl+Z deshacer en la sesión, Ctrl+S guardar, Ctrl+D duplicar la pieza enfocada, Supr quitarla editando, Esc salir de pantalla completa. Todos los atajos, por bancos, están en Ajustes y ayuda. «Actualizar ahora», en la cabecera del panel de arranque, trae datos nuevos de las fuentes conectadas de esa salida (base de datos, API, dirección web o Sheets) y después recalcula; los archivos se vuelven a cargar en «2 · Llegada de datos» y una foto fija no se actualiza. La contraseña de una base de datos de servidor se pide en el momento y no se guarda. «▶ Ejecutar transformación» solo recalcula con lo ya cargado. El histórico del panel (en el detalle de fuentes al pulsar el reloj, o en Editar → «Histórico del panel (fotos)») guarda fotos fechadas e inmutables del panel —definición, agregados y procedencia de ese momento— para comparar tal como se vio aunque el origen se corrija: automática al cerrar cada periodo de comparación (se comprueba al abrir el Dashboard, al ejecutar y al actualizar, con su fecha real de toma declarada) y manual con «Guardar foto de hoy»; se conservan 13 meses y comparar contra una foto no sustituye a la cifra viva ni resta recortes distintos sin declararlo. «Exportar», en la barra del panel, congela la vista tal como se está viendo (periodo, filtros, cruce y comparación puestos) en un documento PDF A4 apaisado con anexo de detalle, para enviar o imprimir: es un archivo local, nadie se conecta a tu programa, los datos personales detectados van ocultos por defecto y la procedencia y la frescura van impresas en el pie; no es la copia de un informe ni «Imprimir o guardar foto», que siguen siendo lo suyo. Las propiedades del proyecto no viven aquí: están en Proyectos, en su dashboard de calidad de datos." aria-label="Ayuda: Dashboard">ⓘ</button>
       <span class="suave" id="dashboard-guardado" role="status"></span>
       <span class="suave" id="dashboard-una-pantalla" role="status" hidden></span>
     </div>
@@ -5313,6 +5372,65 @@ button.desglose-otros:hover{
       <p class="suave" id="detalle-cifra-filtros"></p>
       <div id="detalle-cifra-cuerpo"></div>
       <form method="dialog"><button type="submit" class="boton secundario">Cerrar</button></form>
+    </dialog>
+    <!-- F5 G2 (visual A): exportar la vista como documento. PDF ya
+         construido; PNG, HTML y CSV/Excel se declaran aún no, sin
+         botón que finja. Compartir es entregar el archivo: nadie
+         se conecta a tu programa. -->
+    <dialog id="dialogo-exportar-panel" aria-labelledby="exportar-panel-titulo">
+      <h2 id="exportar-panel-titulo">Exportar esta vista como documento</h2>
+      <p>Foto congelada con los filtros y la fecha de ahora. Es un
+        documento, no una ventana: no cambia aunque los datos cambien
+        después. Se descarga un archivo para enviar o imprimir;
+        nadie se conecta a tu programa.</p>
+      <fieldset class="exportar-opciones">
+        <legend>Formato del documento</legend>
+        <label class="exportar-opcion">
+          <input type="radio" name="exportar-formato" value="pdf" checked>
+          <span><b>PDF A4 apaisado + anexo de detalle</b>
+          <span>Resumen en una página y el detalle detrás, con su
+            total y su muestra declarados. Para enviar e imprimir.</span></span>
+        </label>
+        <label class="exportar-opcion no-disponible">
+          <input type="radio" name="exportar-formato" value="png" disabled>
+          <span><b>Imagen PNG</b>
+          <span>La vista tal cual, para pegar en un correo o una
+            presentación. Aún no: llegará en su grupo.</span></span>
+        </label>
+        <label class="exportar-opcion no-disponible">
+          <input type="radio" name="exportar-formato" value="html" disabled>
+          <span><b>HTML congelado</b>
+          <span>Se abre en cualquier navegador sin ETLMaster, con
+            filtros y fecha escritos. Aún no: llegará en su grupo.</span></span>
+        </label>
+        <label class="exportar-opcion no-disponible">
+          <input type="radio" name="exportar-formato" value="datos" disabled>
+          <span><b>Datos CSV / Excel</b>
+          <span>El detalle visible con su total y la muestra
+            declarada, sin fingir totalidad.
+            Aún no: llegará en su grupo.</span></span>
+        </label>
+      </fieldset>
+      <div class="exportar-incluye" id="exportar-incluye">
+        <h3>Qué incluye</h3>
+        <div id="exportar-incluye-cuerpo">
+          <p>Comprobando qué incluye…</p>
+        </div>
+      </div>
+      <div id="exportar-avisos"></div>
+      <div id="exportar-personales"></div>
+      <label class="campo-titulo" for="exportar-titulo">Título del documento
+        <input type="text" id="exportar-titulo" maxlength="160"
+          autocomplete="off">
+      </label>
+      <div class="exportar-pie">
+        <p class="exportar-estado" id="exportar-estado" role="status"></p>
+        <div class="exportar-error" id="exportar-error" role="alert" hidden></div>
+        <div class="fila-botones">
+          <button type="button" class="boton" id="exportar-confirmar" disabled>Exportar PDF</button>
+          <button type="button" class="boton secundario" id="exportar-cancelar">Cancelar</button>
+        </div>
+      </div>
     </dialog>
     <dialog id="dialogo-modificar-pieza" class="inspector-flotante" aria-labelledby="modificar-pieza-titulo">
       <div class="inspector-cabecera">
@@ -23103,6 +23221,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.148"></script>
+<script src="/activos/dashboard.js?v=0.11.149"></script>
 </body>
 </html>

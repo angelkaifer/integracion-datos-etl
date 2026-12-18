@@ -156,6 +156,26 @@ class FotoExportacionEntrada(BaseModel):
     foto_comparada_id: str | None = None
 
 
+class ImagenGraficoEntrada(BaseModel):
+    """Imagen PNG de un gráfico ECharts, tal como se ve (D4 A)."""
+
+    pieza_id: str = Field(min_length=1, max_length=200)
+    png_base64: str = Field(max_length=3_400_000)
+
+
+class ExportarPdfEntrada(FotoExportacionEntrada):
+    """Cuerpo de exportar el panel a PDF (F5 G2).
+
+    Título del documento e imágenes de los gráficos del cliente;
+    las confirmaciones D7/personales viajan como sí/no explícitos
+    y el servidor las exige igual que la foto G1.
+    """
+
+    titulo: str = Field(default="", max_length=200)
+    imagenes: list[ImagenGraficoEntrada] = Field(
+        default_factory=list, max_length=24)
+
+
 class CadenciaFuenteEntrada(BaseModel):
     """Cuerpo de declarar la cadencia de una fuente (F4 G3, D1 A).
 
@@ -2572,6 +2592,60 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
             return _error_llano(
                 error, "No se ha podido componer la foto de "
                 "exportación.")
+
+    # F5 G2 (ventana A + PDF D3/D4): preparar declara qué incluye
+    # sin entregar documento; exportar-pdf compone la foto G1 con
+    # las confirmaciones y devuelve el archivo local. Sin
+    # registro (G6) y sin enlaces: nadie se conecta.
+    @app.post(
+        "/api/proyectos/{proyecto_id}/dashboard/paneles/{panel_id}"
+        "/preparar-exportacion"
+    )
+    def preparar_exportacion_dashboard(
+        proyecto_id: str, panel_id: str,
+        entrada: FotoExportacionEntrada | None = None,
+    ) -> Any:
+        """Declara qué incluiría la exportación; no exporta nada."""
+        entrada = entrada or FotoExportacionEntrada()
+        try:
+            return _a_jsonable(
+                servicio.preparar_exportacion_panel(
+                    proyecto_id,
+                    panel_id,
+                    definicion=entrada.definicion,
+                    foto_comparada_id=entrada.foto_comparada_id,
+                )
+            )
+        except ValueError as error:
+            return _error_llano(
+                error, "No se ha podido preparar la exportación.")
+
+    @app.post(
+        "/api/proyectos/{proyecto_id}/dashboard/paneles/{panel_id}"
+        "/exportar-pdf"
+    )
+    def exportar_pdf_dashboard(
+        proyecto_id: str, panel_id: str,
+        entrada: ExportarPdfEntrada | None = None,
+    ) -> Any:
+        """Genera el PDF resumen + anexo desde la foto G1."""
+        entrada = entrada or ExportarPdfEntrada()
+        try:
+            datos, nombre, mime = servicio.exportar_panel_pdf(
+                proyecto_id,
+                panel_id,
+                definicion=entrada.definicion,
+                titulo=entrada.titulo,
+                confirmar_datos_viejos=entrada.confirmar_datos_viejos,
+                incluir_personales=entrada.incluir_personales,
+                foto_comparada_id=entrada.foto_comparada_id,
+                imagenes=[imagen.model_dump()
+                          for imagen in entrada.imagenes],
+            )
+        except ValueError as error:
+            return _error_llano(
+                error, "No se ha podido generar el PDF.")
+        return _respuesta_archivo(datos, nombre, mime)
 
     @app.post("/api/proyectos/{proyecto_id}/guardar-cierre")
     def guardar_cierre(proyecto_id: str) -> Any:

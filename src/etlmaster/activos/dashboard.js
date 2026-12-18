@@ -71,6 +71,12 @@ const PanelDashboard = (() => {
      repintar solo el historial y solo de la misma salida. */
   let detalleCifraAbierto = null;
   let flotanteProcedenciaModo = null;
+  /* F5 G2: ventana de exportar (preparación, trabajando y
+     cancelación de la generación del PDF). */
+  const exportacionPanel = {
+    preparacion: null, trabajando: false, control: null,
+    secuencia: 0, cierreAnunciado: false,
+  };
   const MODOS = {
     panel: "Panel guiado",
     historia: "Historia (leer y compartir)",
@@ -318,8 +324,10 @@ const PanelDashboard = (() => {
     document.querySelectorAll(
       "#dialogo-historial-panel, #dialogo-catalogo-dashboard, " +
       "#dialogo-plantillas-panel, #dialogo-modificar-pieza, " +
-      "#dialogo-detalle-cifra, #dialogo-salir-sin-guardar")
+      "#dialogo-detalle-cifra, #dialogo-salir-sin-guardar, " +
+      "#dialogo-exportar-panel")
       .forEach((dialogo) => { if (dialogo.open) dialogo.close(); });
+    if (exportacionPanel.control) exportacionPanel.control.abort();
     const procedencia = $("dashboard-procedencia-flotante");
     if (procedencia) procedencia.hidden = true;
     flotanteProcedenciaModo = null;
@@ -10870,6 +10878,374 @@ const PanelDashboard = (() => {
     anunciar("Panel en blanco en esta sesión. Deshacer lo devuelve; " +
       "guarda el panel para que quede así.");
   }
+  /* ---------- F5 G2 · Exportar esta vista como documento ----------
+     Ventana flotante A: PDF A4 apaisado + anexo ya construido;
+     PNG/HTML/CSV se declaran aún no. La verdad la compone el
+     servidor desde la foto G1 con la definición viva tal como se
+     ve; el cliente solo entrega la imagen de cada gráfico
+     ECharts (D4 A) y las confirmaciones D7/personales. */
+  function rutaExportarPanel(sufijo) {
+    return rutaPaneles() + "/" + encodeURIComponent(PD.panel.id) +
+      sufijo;
+  }
+  function cuerpoExportarPanel(extra) {
+    return Object.assign({
+      definicion: JSON.parse(JSON.stringify(definicion())),
+      foto_comparada_id: comparacionFotoAbierta,
+    }, extra || {});
+  }
+  function errorExportar(texto) {
+    const caja = $("exportar-error");
+    if (!caja) return;
+    caja.textContent = texto || "";
+    caja.hidden = !texto;
+  }
+  function actualizarBotonExportar() {
+    const boton = $("exportar-confirmar");
+    if (!boton) return;
+    const preparacion = exportacionPanel.preparacion;
+    const titulo = ($("exportar-titulo") || {}).value || "";
+    const viejos = $("exportar-confirmar-viejos");
+    const incluir = $("exportar-incluir-personales");
+    const confirmarPersonales = $("exportar-confirmar-personales");
+    boton.disabled = !preparacion || exportacionPanel.trabajando ||
+      !titulo.trim() ||
+      Boolean(preparacion && (preparacion.avisos_datos || []).length &&
+        !(viejos && viejos.checked)) ||
+      Boolean(incluir && incluir.checked &&
+        !(confirmarPersonales && confirmarPersonales.checked));
+  }
+  function pintarPreparacionExportar(datos) {
+    exportacionPanel.preparacion = datos;
+    const cuerpo = $("exportar-incluye-cuerpo");
+    const lineas = [];
+    for (const linea of datos.recorte_declarado || []) {
+      lineas.push("<li>" + escapar(linea) + "</li>");
+    }
+    for (const salida of datos.salidas || []) {
+      const fuentes = (salida.fuentes || []).map((fuente) =>
+        "«" + escapar(fuente.nombre || "Fuente") + "»" +
+        (fuente.sin_cargar ? " aún sin cargar"
+          : fuente.llegada_texto
+            ? " llegó el " + escapar(fuente.llegada_texto) : "") +
+        (fuente.tarde ? " (llega tarde)" : "")).join("; ");
+      lineas.push("<li>Fuente y frescura: salida «" +
+        escapar(salida.salida || "") + "»" +
+        (fuentes ? ": " + fuentes : "") +
+        (salida.ejecutado_texto
+          ? " · ejecutado el " + escapar(salida.ejecutado_texto)
+          : salida.estado_codigo === "sin_ejecutar"
+            ? " · sin ejecutar" : "") + ".</li>");
+      if (salida.frescura) {
+        lineas.push("<li>Frescura: " + escapar(salida.frescura) +
+          "</li>");
+      }
+    }
+    if (datos.alcance && datos.alcance.tipo_panel !== "arranque") {
+      lineas.push("<li>" + escapar(datos.alcance.declaracion || "") +
+        "</li>");
+    }
+    if (datos.detalle && datos.detalle.declaracion) {
+      lineas.push("<li>Detalle en el anexo: " +
+        escapar(datos.detalle.declaracion) + "</li>");
+    }
+    if (datos.comparacion_foto) {
+      lineas.push("<li>" +
+        escapar(datos.comparacion_foto.declaracion || "") + "</li>");
+    }
+    lineas.push("<li>Los gráficos van como imagen tal como se ven, " +
+      "con sus cifras exactas escritas desde los datos en la " +
+      "leyenda y en el anexo.</li>");
+    const ocultadas = (datos.personales &&
+      datos.personales.ocultadas) || [];
+    if (ocultadas.length) {
+      lineas.push("<li>Personales ocultos por defecto: " +
+        escapar(ocultadas.join(", ")) +
+        ". Un gráfico que agrupe una de esas columnas irá sin " +
+        "imagen, con sus cifras exactas, para que la imagen no " +
+        "enseñe lo oculto.</li>");
+    } else {
+      lineas.push("<li>Sin columnas personales detectadas por " +
+        "nombre conocido; un nombre raro podría no caer en la " +
+        "detección: revísalo antes de entregar el documento.</li>");
+    }
+    cuerpo.innerHTML = "<ul>" + lineas.join("") + "</ul>" +
+      "<p>Procedencia, frescura y recorte van impresos en el pie " +
+      "de cada página.</p>";
+    const avisos = datos.avisos_datos || [];
+    $("exportar-avisos").innerHTML = avisos.length
+      ? '<div class="exportar-aviso"><strong>Antes de exportar, ' +
+        "ten en cuenta:</strong><ul>" +
+        avisos.map((aviso) => "<li>" + escapar(aviso) + "</li>")
+          .join("") + "</ul>" +
+        '<label class="exportar-confirmar">' +
+        '<input type="checkbox" id="exportar-confirmar-viejos">' +
+        "<span>Confirmo que quiero exportar con estos datos; el " +
+        "aviso irá impreso en el documento.</span></label></div>"
+      : "";
+    $("exportar-personales").innerHTML = ocultadas.length
+      ? '<label class="exportar-confirmar">' +
+        '<input type="checkbox" id="exportar-incluir-personales">' +
+        "<span>Incluir también las columnas personales (" +
+        escapar(ocultadas.join(", ")) + ") en el PDF.</span></label>" +
+        '<div class="exportar-aviso" id="exportar-confirmar-' +
+        'personales-caja" hidden>' +
+        '<label class="exportar-confirmar">' +
+        '<input type="checkbox" id="exportar-confirmar-personales">' +
+        "<span>Confirmo que quiero que salgan estos datos " +
+        "personales en el documento: " +
+        escapar(ocultadas.join(", ")) +
+        ". Quien reciba el archivo los verá.</span></label></div>"
+      : "";
+    const viejos = $("exportar-confirmar-viejos");
+    if (viejos) viejos.addEventListener("change",
+      actualizarBotonExportar);
+    const incluir = $("exportar-incluir-personales");
+    if (incluir) incluir.addEventListener("change", () => {
+      const caja = $("exportar-confirmar-personales-caja");
+      if (caja) caja.hidden = !incluir.checked;
+      const confirmar = $("exportar-confirmar-personales");
+      if (confirmar && !incluir.checked) confirmar.checked = false;
+      actualizarBotonExportar();
+    });
+    const confirmarPersonales = $("exportar-confirmar-personales");
+    if (confirmarPersonales) confirmarPersonales.addEventListener(
+      "change", actualizarBotonExportar);
+    const titulo = $("exportar-titulo");
+    if (titulo && datos.titulo_sugerido) {
+      titulo.value = datos.titulo_sugerido;
+    }
+    $("exportar-estado").textContent = "";
+    actualizarBotonExportar();
+  }
+  async function abrirExportarPanel() {
+    const dialogo = $("dialogo-exportar-panel");
+    if (!dialogo) return;
+    exportacionPanel.preparacion = null;
+    exportacionPanel.trabajando = false;
+    exportacionPanel.cierreAnunciado = false;
+    errorExportar("");
+    $("exportar-avisos").innerHTML = "";
+    $("exportar-personales").innerHTML = "";
+    $("exportar-titulo").value = (PD.panel && PD.panel.nombre) || "";
+    $("exportar-confirmar").disabled = true;
+    $("exportar-cancelar").textContent = "Cancelar";
+    abrirDialogoDashboard(dialogo);
+    $("exportar-titulo").focus({ preventScroll: true });
+    if (!PD.panel || PD.blancoSinGuardar) {
+      $("exportar-incluye-cuerpo").innerHTML =
+        "<p>Este panel aún no está guardado.</p>";
+      errorExportar("Guarda primero el panel (Guardar y salir) y " +
+        "después expórtalo: no se ha generado nada.");
+      return;
+    }
+    if (!piezas().length) {
+      $("exportar-incluye-cuerpo").innerHTML =
+        "<p>Este panel no tiene piezas.</p>";
+      errorExportar("Este panel no tiene piezas: añade alguna " +
+        "antes de exportar su vista. No se ha generado nada.");
+      return;
+    }
+    const secuencia = ++exportacionPanel.secuencia;
+    $("exportar-incluye-cuerpo").innerHTML =
+      "<p>Comprobando qué incluye…</p>";
+    $("exportar-estado").textContent =
+      "Comprobando qué incluye la exportación…";
+    anunciar("Comprobando qué incluye la exportación…");
+    try {
+      const datos = await apiJson(
+        rutaExportarPanel("/preparar-exportacion"), "POST",
+        cuerpoExportarPanel());
+      if (secuencia !== exportacionPanel.secuencia || !dialogo.open) {
+        return;
+      }
+      pintarPreparacionExportar(datos);
+      anunciar("Exportar esta vista como documento: revisa qué " +
+        "incluye y pulsa «Exportar PDF».");
+    } catch (error) {
+      if (secuencia !== exportacionPanel.secuencia || !dialogo.open) {
+        return;
+      }
+      $("exportar-incluye-cuerpo").innerHTML =
+        "<p>No se ha podido comprobar qué incluye.</p>";
+      $("exportar-estado").textContent = "";
+      errorExportar(error.message + " Corrige lo que dice y " +
+        "vuelve a abrir «Exportar»; tu vista queda como estaba.");
+      anunciar("No se ha podido preparar la exportación: " +
+        error.message);
+    }
+  }
+  function capturarImagenesGraficos() {
+    const preparacion = exportacionPanel.preparacion || {};
+    const ocultadas = new Set((preparacion.personales &&
+      preparacion.personales.ocultadas) || []);
+    const incluir = $("exportar-incluir-personales");
+    const incluyendo = Boolean(incluir && incluir.checked);
+    const oscuro = document.documentElement.dataset.temaEfectivo ===
+      "oscuro";
+    const imagenes = [];
+    for (const grafico of PD.graficos || []) {
+      const pieza = piezaPorId(grafico.__piezaId);
+      if (!pieza || pieza.tipo !== "grafico") continue;
+      const receta = (pieza.opciones &&
+        pieza.opciones.arranque) || {};
+      const columnaX = pieza.datos && pieza.datos.columna_x;
+      if (!incluyendo && (ocultadas.has(receta.columna) ||
+          ocultadas.has(columnaX))) {
+        continue;
+      }
+      try {
+        const url = grafico.getDataURL({
+          type: "png", pixelRatio: 2,
+          backgroundColor: oscuro ? "#242a32" : "#ffffff",
+        });
+        if (url && url.length <= 3400000) {
+          imagenes.push({ pieza_id: pieza.id, png_base64: url });
+        }
+      } catch (e) { /* sin imagen: cifras exactas declaradas */ }
+    }
+    return imagenes;
+  }
+  async function exportarPdfPanel() {
+    const dialogo = $("dialogo-exportar-panel");
+    if (exportacionPanel.trabajando ||
+        !exportacionPanel.preparacion) return;
+    const titulo = $("exportar-titulo").value.trim();
+    if (!titulo) {
+      errorExportar("Pon un título al documento antes de " +
+        "exportar el PDF: no se ha generado nada.");
+      $("exportar-titulo").focus({ preventScroll: true });
+      return;
+    }
+    errorExportar("");
+    exportacionPanel.trabajando = true;
+    const control = new AbortController();
+    exportacionPanel.control = control;
+    dialogo.setAttribute("aria-busy", "true");
+    for (const nodo of dialogo.querySelectorAll(
+        "input, #exportar-confirmar")) {
+      nodo.disabled = true;
+    }
+    $("exportar-cancelar").textContent = "Cancelar la exportación";
+    $("exportar-estado").textContent =
+      "Generando el PDF… Puedes cancelar; no se descargará nada " +
+      "hasta que termine.";
+    anunciar("Generando el PDF de esta vista…");
+    const viejos = $("exportar-confirmar-viejos");
+    const incluir = $("exportar-incluir-personales");
+    try {
+      const respuesta = await fetch(
+        rutaExportarPanel("/exportar-pdf"), {
+          method: "POST",
+          headers: Object.assign(
+            { "Content-Type": "application/json" },
+            csrfServidor ? { "X-CSRF-Token": csrfServidor } : {}),
+          body: JSON.stringify(cuerpoExportarPanel({
+            titulo,
+            confirmar_datos_viejos: Boolean(viejos && viejos.checked),
+            incluir_personales: Boolean(incluir && incluir.checked),
+            imagenes: capturarImagenesGraficos(),
+          })),
+          signal: control.signal,
+        });
+      if (!respuesta.ok) {
+        const datos = await respuesta.json().catch(() => null);
+        const texto = datos && (datos.detalle || datos.detail);
+        throw new Error(texto && typeof texto === "string" ? texto
+          : "Algo ha fallado y no se ha generado el PDF. " +
+            "Inténtalo de nuevo.");
+      }
+      const cabecera = respuesta.headers.get(
+        "Content-Disposition") || "";
+      const coincidencia = cabecera.match(
+        /filename\*=UTF-8''([^;]+)/) ||
+        cabecera.match(/filename="([^"]+)"/);
+      const nombre = coincidencia
+        ? decodeURIComponent(coincidencia[1]) : "panel.pdf";
+      const enlace = document.createElement("a");
+      enlace.href = URL.createObjectURL(await respuesta.blob());
+      enlace.download = nombre;
+      document.body.appendChild(enlace);
+      enlace.click();
+      enlace.remove();
+      URL.revokeObjectURL(enlace.href);
+      exportacionPanel.cierreAnunciado = true;
+      if (dialogo.open) dialogo.close();
+      mensaje("mensaje-informes",
+        "PDF exportado: «" + nombre + "», con el recorte, la " +
+        "procedencia y la frescura impresos. Es un archivo local " +
+        "para enviar o imprimir.", "exito");
+      anunciar("PDF exportado: " + nombre);
+    } catch (error) {
+      if (error && error.name === "AbortError") {
+        $("exportar-estado").textContent =
+          "Exportación cancelada: no se ha descargado nada y tu " +
+          "vista queda como estaba.";
+        anunciar("Exportación cancelada: no se ha descargado nada.");
+      } else {
+        $("exportar-estado").textContent = "";
+        errorExportar(error.message + " Tu vista queda como " +
+          "estaba; corrige lo que dice y vuelve a intentarlo.");
+        anunciar("No se ha podido generar el PDF: " + error.message);
+      }
+    } finally {
+      exportacionPanel.trabajando = false;
+      exportacionPanel.control = null;
+      dialogo.removeAttribute("aria-busy");
+      if (dialogo.open) {
+        for (const nodo of dialogo.querySelectorAll("input")) {
+          if (nodo.name === "exportar-formato" &&
+              nodo.value !== "pdf") continue;
+          nodo.disabled = false;
+        }
+        $("exportar-cancelar").textContent = "Cancelar";
+        actualizarBotonExportar();
+      }
+    }
+  }
+  function enlazarExportarPanel() {
+    const boton = $("dashboard-exportar");
+    const dialogo = $("dialogo-exportar-panel");
+    if (!boton || !dialogo || boton.dataset.enlazadoExportar) return;
+    boton.dataset.enlazadoExportar = "1";
+    boton.addEventListener("click", abrirExportarPanel);
+    $("exportar-confirmar").addEventListener("click",
+      exportarPdfPanel);
+    $("exportar-cancelar").addEventListener("click", () => {
+      if (exportacionPanel.trabajando &&
+          exportacionPanel.control) {
+        exportacionPanel.control.abort();
+        return;
+      }
+      if (dialogo.open) dialogo.close();
+    });
+    $("exportar-titulo").addEventListener("input",
+      actualizarBotonExportar);
+    dialogo.addEventListener("cancel", (evento) => {
+      /* Escape generando: cancela la generación, no cierra a
+         medias; el siguiente Escape ya cierra sin exportar. */
+      if (exportacionPanel.trabajando &&
+          exportacionPanel.control) {
+        evento.preventDefault();
+        exportacionPanel.control.abort();
+      }
+    });
+    dialogo.addEventListener("close", () => {
+      exportacionPanel.secuencia += 1;
+      if (exportacionPanel.control) {
+        exportacionPanel.control.abort();
+      }
+      const destino = $("dashboard-exportar");
+      if (destino && document.body.contains(destino)) {
+        destino.focus({ preventScroll: true });
+      }
+      if (!exportacionPanel.cierreAnunciado) {
+        anunciar("Ventana de exportar cerrada sin exportar; tu " +
+          "vista queda como estaba.");
+      }
+      exportacionPanel.cierreAnunciado = false;
+    });
+  }
   function enlazar() {
     const editar = $("dashboard-editar");
     if (!editar || editar.dataset.enlazado) return;
@@ -10982,6 +11358,7 @@ const PanelDashboard = (() => {
     $("dashboard-procedencia-flotante").addEventListener("keydown",
       atraparTabProcedencia);
     $("dashboard-deshacer").addEventListener("click", deshacer);
+    enlazarExportarPanel();
     $("dashboard-nombre-panel").addEventListener("change", (evento) => {
       const nombre = evento.target.value.trim();
       if (!nombre) return;

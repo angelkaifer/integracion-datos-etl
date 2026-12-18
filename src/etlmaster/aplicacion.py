@@ -33,6 +33,8 @@ Los errores de negocio son ``ValueError`` con texto llano; el transporte
 los traduce a códigos HTTP (404 si el texto dice «no existe»).
 """
 
+import base64
+import binascii
 import contextlib
 import hashlib
 import json
@@ -83,6 +85,7 @@ from etlmaster.dashboard_exportacion import (
     ocultar_valores_personales,
     sin_enlaces_ni_rutas,
 )
+from etlmaster.dashboard_exportacion_pdf import escribir_pdf_panel
 from etlmaster.dashboard_paneles import (
     MAX_PANELES_PROYECTO,
     MAX_VERSIONES_PANEL,
@@ -15416,6 +15419,159 @@ class Servicio:
             # declara); la ocultación no debe comérsela.
             foto["personales"]["ocultadas"] = personales_detectadas
         return sin_enlaces_ni_rutas(foto)
+
+    def preparar_exportacion_panel(
+        self,
+        proyecto_id: str,
+        panel_id: str,
+        definicion: Any = None,
+        foto_comparada_id: str | None = None,
+    ) -> dict:
+        """Qué incluiría la exportación, declarado para la ventana.
+
+        La ventana A (F5 G2) debe decir antes de exportar el
+        recorte puesto, la fuente y su frescura, los avisos de
+        datos viejos (D7) y qué columnas personales se ocultarán
+        (D2). Preparar no exporta ni entrega documento ni cifras
+        de piezas: compone la foto G1 solo para declarar, y la
+        exportación sigue exigiendo las confirmaciones en la
+        ventana y en servidor. Sin registro (G6) y sin persistir.
+        """
+        foto = self.componer_foto_exportacion(
+            proyecto_id, panel_id, definicion=definicion,
+            confirmar_datos_viejos=True, incluir_personales=False,
+            foto_comparada_id=foto_comparada_id)
+        contexto = foto.get("contexto") or {}
+        periodo = contexto.get("periodo")
+        panel_nombre = (foto.get("panel") or {}).get("nombre") or "Panel"
+        titulo = panel_nombre + (f" · {periodo}" if periodo else "")
+        detalle = foto.get("detalle") or {}
+        return {
+            "proyecto": foto.get("proyecto"),
+            "panel": foto.get("panel"),
+            "titulo_sugerido": titulo,
+            "periodo": periodo,
+            "recorte_declarado": contexto.get("recorte_declarado") or [],
+            "alcance": foto.get("alcance"),
+            "num_piezas": len(foto.get("piezas") or []),
+            "salidas": [
+                {
+                    "salida": salida.get("salida"),
+                    "periodo": salida.get("periodo"),
+                    "frescura": salida.get("frescura"),
+                    "ejecutado_texto": salida.get("ejecutado_texto"),
+                    "llegada_texto": salida.get("llegada_texto"),
+                    "estado_codigo": salida.get("estado_codigo"),
+                    "estado_etiqueta": salida.get("estado_etiqueta"),
+                    "fuentes": [
+                        {
+                            "nombre": fuente.get("nombre"),
+                            "llegada_texto": fuente.get("llegada_texto"),
+                            "sin_cargar": fuente.get("sin_cargar"),
+                            "tarde": fuente.get("tarde"),
+                        }
+                        for fuente in salida.get("fuentes") or []
+                    ],
+                    "avisos": salida.get("avisos") or [],
+                }
+                for salida in foto.get("salidas") or []
+            ],
+            "avisos_datos": foto.get("avisos_datos") or [],
+            "personales": foto.get("personales"),
+            "detalle": {
+                "total_filas": detalle.get("total_filas"),
+                "mostradas": detalle.get("mostradas"),
+                "declaracion": detalle.get("declaracion"),
+            },
+            "comparacion_foto": (
+                {"declaracion": foto["comparacion_foto"].get(
+                    "declaracion")}
+                if foto.get("comparacion_foto") else None),
+        }
+
+    def exportar_panel_pdf(
+        self,
+        proyecto_id: str,
+        panel_id: str,
+        definicion: Any = None,
+        titulo: str = "",
+        confirmar_datos_viejos: bool = False,
+        incluir_personales: bool = False,
+        foto_comparada_id: str | None = None,
+        imagenes: Any = None,
+    ) -> tuple[bytes, str, str]:
+        """PDF A4 apaisado + anexo desde la foto G1 (F5 G2).
+
+        Textos, cifras y pie salen de la foto compuesta en
+        servidor; las imágenes son las de los gráficos ECharts
+        del cliente (D4 A) y solo se incrustan. Una imagen de una
+        pieza que no es gráfico, desmesurada o de un gráfico que
+        agrupa una columna personal oculta se descarta y se
+        declara en su hueco: los píxeles no tapan personales que
+        la foto sí tapa en texto. Sin registro todavía (G6/D8).
+        """
+        if not isinstance(titulo, str) or not titulo.strip():
+            raise ValueError(
+                "Pon un título al documento antes de exportar el "
+                "PDF: no se ha generado nada.")
+        if len(titulo.strip()) > 160:
+            raise ValueError(
+                "El título del documento es demasiado largo "
+                "(máximo 160 caracteres): acórtalo y vuelve a "
+                "intentarlo. No se ha generado nada.")
+        foto = self.componer_foto_exportacion(
+            proyecto_id, panel_id, definicion=definicion,
+            confirmar_datos_viejos=confirmar_datos_viejos,
+            incluir_personales=incluir_personales,
+            foto_comparada_id=foto_comparada_id)
+        piezas_por_id = {pieza["id"]: pieza
+                         for pieza in foto.get("piezas") or []}
+        ocultadas = set((foto.get("personales") or {}).get(
+            "ocultadas") or [])
+        imagenes_png: dict[str, bytes] = {}
+        descartadas: set[str] = set()
+        total_bytes = 0
+        for entrada in imagenes or []:
+            if not isinstance(entrada, dict):
+                raise ValueError(
+                    "Las imágenes de los gráficos no han llegado "
+                    "como se esperaba: no se ha generado el PDF. "
+                    "Vuelve a intentarlo desde la ventana de "
+                    "exportar.")
+            pieza_id = entrada.get("pieza_id")
+            pieza = piezas_por_id.get(pieza_id)
+            if pieza is None or pieza.get("tipo") != "grafico":
+                # Imagen ajena a las piezas del panel: no cuela.
+                continue
+            receta = pieza.get("receta") or {}
+            datos = pieza.get("datos") or {}
+            if not incluir_personales and (
+                    receta.get("columna") in ocultadas
+                    or datos.get("columna_x") in ocultadas):
+                descartadas.add(pieza_id)
+                continue
+            crudo = entrada.get("png_base64") or ""
+            if not isinstance(crudo, str) \
+                    or len(crudo) > 3_400_000:
+                descartadas.add(pieza_id)
+                continue
+            if crudo.startswith("data:"):
+                crudo = crudo.split(",", 1)[-1]
+            try:
+                png = base64.b64decode(crudo, validate=True)
+            except (binascii.Error, ValueError):
+                descartadas.add(pieza_id)
+                continue
+            total_bytes += len(png)
+            if len(png) > 2_500_000 or total_bytes > 8_000_000:
+                descartadas.add(pieza_id)
+                continue
+            imagenes_png[pieza_id] = png
+        contenido = escribir_pdf_panel(
+            foto, titulo.strip(), imagenes_png, descartadas)
+        nombre = _nombre_copia_congelada(
+            titulo.strip(), "pdf", self._ahora())
+        return contenido, nombre, "application/pdf"
 
     def _detalles_informes_dashboard(self, proyecto_id: str) -> list[dict]:
         """Detalle calculado de cada informe enviado al dashboard."""

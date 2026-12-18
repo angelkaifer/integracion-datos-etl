@@ -5,6 +5,29 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.149] - 2026-12-18
+
+### Añadido
+
+- Dashboard F5 Grupo 2: ventana flotante «Exportar esta vista como
+  documento» (visual A) desde el botón «Exportar» de la barra del
+  panel, con las cuatro salidas declaradas (PDF construido; PNG,
+  HTML y CSV/Excel aún no, sin botón que finja), qué incluye con el
+  recorte, la fuente y la frescura reales, título editable y
+  confirmaciones en la ventana para datos viejos (D7) y para
+  incluir personales (D2, ocultos y listados por defecto). El PDF
+  A4 apaisado se compone en servidor desde la foto G1 sin
+  recalcular cifras: resumen con indicadores, gráficos (imagen
+  ECharts del cliente, D4; cifras y leyenda escritas desde la
+  foto), alertas, textos y mapa con leyenda, y anexo de detalle
+  con muestra y total declarados (D3), cifras exactas, procedencia
+  y frescura completas y pie con procedencia/frescura/recorte en
+  cada página. Generando dice que trabaja y se puede cancelar sin
+  descargar nada; un carácter que la fuente del PDF no puede
+  escribir rechaza en llano sin documento cambiado. Sin registro
+  de exportación todavía (G6) y sin tocar Programar. Pendiente de
+  QA ciega del grupo; no se declara cierre.
+
 ## [0.11.148] - 2026-12-18
 
 ### Corregido
