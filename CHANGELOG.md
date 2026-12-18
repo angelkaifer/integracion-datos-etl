@@ -5,6 +5,22 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.154] - 2026-12-18
+
+### Corregido
+
+- Dashboard F5, corrección 2: residual del título con valor
+  personal en PDF/PNG/HTML (Grupos 2-4). La corrección 0.11.153
+  tapó el título solo en datos CSV/Excel; en el PDF, la imagen
+  PNG y el HTML congelado el título viajaba crudo en el documento
+  y en el nombre de archivo. Ahora un solo camino tapa el título
+  en todos los formatos de exportación con la misma red de
+  personales de la foto (también si el valor es de fuera del
+  recorte o va con separadores); con inclusión confirmada no se
+  tapa y cada formato declara la inclusión. Sin tocar Programar.
+  Pendiente de re-QA de parciales y vecinos y de cierre
+  recorriendo los grupos enteros; no se declara 0/0/0.
+
 ## [0.11.153] - 2026-12-18
 
 ### Corregido

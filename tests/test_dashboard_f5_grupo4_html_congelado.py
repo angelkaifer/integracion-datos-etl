@@ -105,10 +105,10 @@ def test_p1_p2_ventana_html_habilitada_y_declarada():
     assert "Detalle como tabla de la muestra declarada" in JS
     assert "pie del archivo" in JS
     assert "AbortController" in JS
-    assert __version__ == "0.11.153"
-    assert 'version = "0.11.153"' in (
+    assert __version__ == "0.11.154"
+    assert 'version = "0.11.154"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.153" in HTML
+    assert "dashboard.js?v=0.11.154" in HTML
 
 
 def test_p5_p6_p14_html_cifras_foto_detalle_y_pie(entorno):
@@ -432,3 +432,39 @@ def test_api_exportar_html(entorno):
     assert respuesta.status_code == 422
     assert "título" in respuesta.json()["detail"]
     assert "/exportar-html" in API
+
+
+# -- Corrección 2 F5 (0.11.154): residual título PDF/PNG/HTML -------
+
+def test_correccion2_titulo_personal_tapado_html(entorno):
+    # Un valor personal escrito en el título no viaja en el HTML
+    # (<title> ni <h1>) ni en el nombre de archivo, tampoco si es
+    # de una fila fuera del recorte (enero) ni si el DNI va con
+    # separadores.
+    servicio, _reloj = entorno
+    pid, _f, _s = _proyecto(servicio)
+    panel = servicio.crear_panel_arranque(pid)
+    documento, nombre, _m = _exportar(
+        servicio, pid, panel, titulo="../Persona Secreta2 y Persona Secreta0 "
+              "11.111.112-C secreta2@ejemplo.es /etc/passwd")
+    for secreto in ("Persona Secreta", "11111112C",
+                    "11.111.112-C", "secreta2@ejemplo.es"):
+        assert secreto not in documento, secreto
+        assert secreto not in nombre, secreto
+    assert "dato personal oculto" in documento
+    assert "dato personal oculto" in nombre
+    assert nombre.endswith("2026-12-18.html")
+    # Con inclusión confirmada el título no se tapa y se declara.
+    documento, nombre, _m = _exportar(
+        servicio, pid, panel, titulo="Persona Secreta2",
+        incluir_personales=True)
+    assert "Persona Secreta2" in documento
+    assert "Persona Secreta2" in nombre
+    assert "Datos personales incluidos" in documento
+    # Sin definición viva (panel guardado) también se tapa: los
+    # valores salen de la definición guardada del panel.
+    datos, nombre, _m = servicio.exportar_panel_html(
+        pid, panel["id"], titulo="Persona Secreta2")
+    assert "Persona Secreta" not in datos.decode("utf-8")
+    assert "Persona Secreta" not in nombre
+    assert "dato personal oculto" in nombre

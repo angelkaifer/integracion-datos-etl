@@ -130,10 +130,10 @@ def test_p1_p2_ventana_png_habilitada_y_declarada():
     assert "Detalle declarado en la imagen, sin filas" in JS
     assert "pie de la imagen" in JS
     assert "AbortController" in JS
-    assert __version__ == "0.11.153"
-    assert 'version = "0.11.153"' in (
+    assert __version__ == "0.11.154"
+    assert 'version = "0.11.154"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.153" in HTML
+    assert "dashboard.js?v=0.11.154" in HTML
     # Atlas de glifos versionado con licencia y huella (sin red).
     manifiesto = json.loads(
         (RAIZ / "src/etlmaster/activos/MANIFIESTO-VENDOR.json")
@@ -544,3 +544,45 @@ def test_decodificar_png_todos_los_filtros():
                + trozo(b"IDAT", zlib.compress(bytes(crudo)))
                + trozo(b"IEND", b""))
         assert decodificar_png(png) == (ancho, alto, b"".join(filas))
+
+
+# -- Corrección 2 F5 (0.11.154): residual título PDF/PNG/HTML -------
+
+def test_correccion2_titulo_personal_tapado_png(entorno):
+    # Un valor personal escrito en el título no viaja en los
+    # píxeles ni en el nombre de archivo, tampoco si es de una
+    # fila fuera del recorte (enero) ni si el DNI va con
+    # separadores. Evidencia de píxeles: exportar con el título
+    # secreto da exactamente la misma imagen que exportar con el
+    # título ya tapado.
+    servicio, _reloj = entorno
+    pid, _f, _s = _proyecto(servicio)
+    panel = servicio.crear_panel_arranque(pid)
+    datos, nombre, _m = _exportar(
+        servicio, pid, panel, titulo="../Persona Secreta2 y Persona Secreta0 "
+              "11.111.112-C secreta2@ejemplo.es /etc/passwd")
+    for secreto in ("Persona Secreta", "11111112C",
+                    "11.111.112-C", "secreta2@ejemplo.es"):
+        assert secreto.encode() not in datos, secreto
+        assert secreto not in nombre, secreto
+    assert "dato personal oculto" in nombre
+    assert nombre.endswith("2026-12-18.png")
+    secreto, nombre_secreto, _m = _exportar(
+        servicio, pid, panel, titulo="Persona Secreta2")
+    tapado, nombre_tapado, _m = _exportar(
+        servicio, pid, panel,
+        titulo="\u2022\u2022\u2022 (dato personal oculto)")
+    assert secreto == tapado
+    assert nombre_secreto == nombre_tapado
+    # Con inclusión confirmada el título no se tapa (la imagen
+    # cambia y el nombre lo lleva) y el pie lo declara.
+    incluido, nombre_incluido, _m = _exportar(
+        servicio, pid, panel, titulo="Persona Secreta2",
+        incluir_personales=True)
+    assert incluido != secreto
+    assert "Persona Secreta2" in nombre_incluido
+    foto = servicio.componer_foto_exportacion(
+        pid, panel["id"], definicion=_definicion_marzo(panel),
+        incluir_personales=True)
+    pie = " ".join(texto for texto, _n in _pie_lineas(foto))
+    assert "Personales incluidos porque se pidió expresamente" in pie

@@ -15568,6 +15568,70 @@ class Servicio:
             "declaracion": declaracion,
         }
 
+    def _titulo_documento_tapado(
+        self,
+        proyecto_id: str,
+        definicion_viva: dict,
+        titulo: str,
+        ocultadas: list[str],
+        incluir_personales: bool,
+        filas_extra: Any = (),
+    ) -> str:
+        """Título del documento sin desnudar personales (F5 G2-G5).
+
+        El título lo escribe la persona en la ventana y no pasa
+        por la foto: sin esto, un valor personal tecleado en él
+        viajaba crudo en el documento y en el nombre de archivo
+        (corrección QA 0.11.152 P4/P14 en datos CSV/Excel y su
+        residual en PDF/PNG/HTML). Se tapa con la misma red y
+        los mismos valores sembrados que recoge la foto: las
+        salidas del panel enteras —no solo el recorte—, las
+        piezas manuales y, en datos, las filas exportadas. Con
+        inclusión confirmada no se tapa: la foto y cada formato
+        declaran que los personales van incluidos porque se
+        pidió expresamente. El título tapado es el único que
+        llega a los escritores y al nombre de archivo.
+        """
+        titulo_documento = titulo.strip()
+        if not ocultadas or incluir_personales:
+            return titulo_documento
+        salida_ids = []
+        for elemento in (definicion_viva.get("piezas") or []) \
+                + (definicion_viva.get("filtros") or []):
+            if not isinstance(elemento, dict):
+                continue
+            receta = (elemento.get("opciones") or {}).get(
+                "arranque") or {}
+            if receta.get("salida_id") \
+                    and receta["salida_id"] not in salida_ids:
+                salida_ids.append(receta["salida_id"])
+        finales = (
+            self._salidas_finales_para_arranque(proyecto_id)
+            if salida_ids else [])
+
+        def _valores_titulo():
+            for fila in filas_extra or []:
+                if isinstance(fila, dict):
+                    for columna in ocultadas:
+                        yield fila.get(columna)
+            for salida in finales:
+                if salida.get("id") not in salida_ids:
+                    continue
+                for fila in salida.get("filas") or []:
+                    for columna in ocultadas:
+                        yield fila.get(columna)
+            for pieza in definicion_viva.get("piezas") or []:
+                if not isinstance(pieza, dict):
+                    continue
+                for fila in (pieza.get("datos") or {}).get(
+                        "filas") or []:
+                    if isinstance(fila, dict):
+                        for columna in ocultadas:
+                            yield fila.get(columna)
+
+        return tapar_valores_personales_en_texto(
+            titulo_documento, ocultadas, _valores_titulo())
+
     def exportar_panel_datos(
         self,
         proyecto_id: str,
@@ -15662,54 +15726,15 @@ class Servicio:
                 and not isinstance(fila.get(medida), bool)]
             if valores_medida:
                 suma_exportada = sum(valores_medida)
-        titulo_documento = titulo.strip()
+        titulo_documento = self._titulo_documento_tapado(
+            proyecto_id, definicion_viva, titulo, ocultadas,
+            incluir_personales, filas_extra=filas)
         if ocultadas and not incluir_personales:
             valores_personales = {
                 str(fila.get(columna)).strip()
                 for fila in filas for columna in ocultadas
                 if fila.get(columna) is not None
                 and str(fila.get(columna)).strip()}
-            # El título tampoco desnuda personales (corrección QA
-            # 0.11.152 P4/P14): se tapa con los valores sembrados de
-            # las salidas del panel enteras —no solo del recorte—,
-            # de las filas exportadas y de las piezas manuales, como
-            # la foto recoge los suyos. El título tapado es el que va
-            # a la declaración y al nombre de archivo.
-            salida_ids = []
-            for elemento in (definicion_viva.get("piezas") or []) \
-                    + (definicion_viva.get("filtros") or []):
-                if not isinstance(elemento, dict):
-                    continue
-                receta = (elemento.get("opciones") or {}).get(
-                    "arranque") or {}
-                if receta.get("salida_id") \
-                        and receta["salida_id"] not in salida_ids:
-                    salida_ids.append(receta["salida_id"])
-            finales = (
-                self._salidas_finales_para_arranque(proyecto_id)
-                if salida_ids else [])
-
-            def _valores_titulo():
-                for fila in filas:
-                    for columna in ocultadas:
-                        yield fila.get(columna)
-                for salida in finales:
-                    if salida.get("id") not in salida_ids:
-                        continue
-                    for fila in salida.get("filas") or []:
-                        for columna in ocultadas:
-                            yield fila.get(columna)
-                for pieza in definicion_viva.get("piezas") or []:
-                    if not isinstance(pieza, dict):
-                        continue
-                    for fila in (pieza.get("datos") or {}).get(
-                            "filas") or []:
-                        if isinstance(fila, dict):
-                            for columna in ocultadas:
-                                yield fila.get(columna)
-
-            titulo_documento = tapar_valores_personales_en_texto(
-                titulo_documento, ocultadas, _valores_titulo())
             filas = ocultar_valores_personales(
                 [dict(fila) for fila in filas],
                 ocultadas, valores_personales)
@@ -15902,20 +15927,32 @@ class Servicio:
                 descartadas.add(pieza_id)
                 continue
             imagenes_png[pieza_id] = png
+        # El título tampoco desnuda personales en PDF/PNG/HTML
+        # (residual de la corrección QA 0.11.152 P4/P14, que solo
+        # tapó datos CSV/Excel): el tapado es el único que llega
+        # al documento —cabecera, <title>/<h1>, píxeles— y al
+        # nombre de archivo. Con inclusión confirmada no se tapa
+        # y cada formato declara la inclusión.
+        definicion_viva = deepcopy(
+            definicion if definicion is not None else
+            self._panel_o_error(proyecto_id, panel_id)["definicion"])
+        titulo_documento = self._titulo_documento_tapado(
+            proyecto_id, definicion_viva, titulo,
+            sorted(ocultadas), incluir_personales)
         if formato == "pdf":
             contenido = escribir_pdf_panel(
-                foto, titulo.strip(), imagenes_png, descartadas)
+                foto, titulo_documento, imagenes_png, descartadas)
             mime = "application/pdf"
         elif formato == "png":
             contenido = escribir_png_panel(
-                foto, titulo.strip(), imagenes_png, descartadas)
+                foto, titulo_documento, imagenes_png, descartadas)
             mime = "image/png"
         else:
             contenido = escribir_html_panel(
-                foto, titulo.strip(), imagenes_png, descartadas)
+                foto, titulo_documento, imagenes_png, descartadas)
             mime = "text/html; charset=utf-8"
         nombre = _nombre_copia_congelada(
-            titulo.strip(), formato, self._ahora())
+            titulo_documento, formato, self._ahora())
         return contenido, nombre, mime
 
     def _detalles_informes_dashboard(self, proyecto_id: str) -> list[dict]:

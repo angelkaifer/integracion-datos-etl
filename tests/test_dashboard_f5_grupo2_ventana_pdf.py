@@ -118,10 +118,10 @@ def test_p1_p19_ventana_a_declarada_en_html_y_js():
     assert "preparar-exportacion" in JS
     assert "exportar-pdf" in JS
     assert "#dialogo-exportar-panel" in JS  # en cerrarDialogos
-    assert __version__ == "0.11.153"
-    assert 'version = "0.11.153"' in (
+    assert __version__ == "0.11.154"
+    assert 'version = "0.11.154"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.153" in HTML
+    assert "dashboard.js?v=0.11.154" in HTML
 
 
 def test_p2_preparar_declara_sin_entregar_documento(entorno):
@@ -445,3 +445,34 @@ def test_api_preparar_y_exportar_pdf(entorno):
     assert "título" in respuesta.json()["detail"]
     assert "/preparar-exportacion" in API
     assert "/exportar-pdf" in API
+
+
+# -- Corrección 2 F5 (0.11.154): residual título PDF/PNG/HTML -------
+
+def test_correccion2_titulo_personal_tapado_pdf(entorno):
+    # Un valor personal escrito en el título no viaja en el PDF ni
+    # en el nombre de archivo, tampoco si es de una fila fuera del
+    # recorte (enero) ni si el DNI va con separadores.
+    servicio, _reloj = entorno
+    pid, _f, _s = _proyecto(servicio)
+    panel = servicio.crear_panel_arranque(pid)
+    datos, nombre, _m = _exportar(
+        servicio, pid, panel, titulo="../Persona Secreta2 y Persona Secreta0 "
+              "11.111.112-C secreta2@ejemplo.es /etc/passwd")
+    texto = _texto_pdf(datos)
+    for secreto in ("Persona Secreta", "11111112C",
+                    "11.111.112-C", "secreta2@ejemplo.es"):
+        assert secreto not in texto, secreto
+        assert secreto.encode() not in datos, secreto
+        assert secreto not in nombre, secreto
+    assert "dato personal oculto" in texto
+    assert "dato personal oculto" in nombre
+    assert nombre.endswith("2026-12-18.pdf")
+    # Con inclusión confirmada el título no se tapa y se declara.
+    datos, nombre, _m = _exportar(
+        servicio, pid, panel, titulo="Persona Secreta2",
+        incluir_personales=True)
+    texto = _texto_pdf(datos)
+    assert "Persona Secreta2" in texto
+    assert "Persona Secreta2" in nombre
+    assert "incluidas porque se pidió expresamente" in texto
