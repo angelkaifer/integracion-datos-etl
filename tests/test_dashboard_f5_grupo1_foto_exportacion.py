@@ -542,11 +542,104 @@ def test_api_foto_exportacion_y_rechazo_d7(entorno):
     assert cliente.post(ruta).status_code == 200
 
 
+def test_correccion_p6_fecha_aviso_en_madrid_no_iso_utc(entorno):
+    # QA 0.11.145 P6: el aviso de fuente tarde (y el de cambios sin
+    # ejecutar) llevaba la fecha ISO UTC cruda; debe ir declarada
+    # en Europe/Madrid, como el resto de fechas de la foto.
+    servicio, reloj = entorno
+    reloj["ahora"] = AHORA - timedelta(days=10)
+    pid, fuente_id, salida_id = _proyecto(servicio)
+    panel = servicio.crear_panel_arranque(pid)
+    servicio.guardar_cadencia_fuente(pid, salida_id, "ventas.csv", 7)
+    reloj["ahora"] = AHORA
+    with pytest.raises(ValueError) as rechazo:
+        servicio.componer_foto_exportacion(
+            pid, panel["id"], definicion=_definicion_marzo(panel))
+    # 08/12 10:00 UTC = 11:00 en Madrid; ni rastro del ISO crudo.
+    assert "08/12/2026 a las 11:00 (hora de Madrid)" in str(rechazo.value)
+    assert "2026-12-08T10:00" not in str(rechazo.value)
+    foto = servicio.componer_foto_exportacion(
+        pid, panel["id"], definicion=_definicion_marzo(panel),
+        confirmar_datos_viejos=True)
+    avisos = " ".join(foto["avisos_datos"])
+    assert "08/12/2026 a las 11:00 (hora de Madrid)" in avisos
+    assert "T10:00" not in avisos and "+00:00" not in avisos
+    # Cambios sin ejecutar: la ejecución anterior también en Madrid.
+    servicio.recargar_fuente(
+        pid, fuente_id, "ventas.csv",
+        CSV.replace(b"11111112C,10", b"11111112C,90"))
+    foto2 = servicio.componer_foto_exportacion(
+        pid, panel["id"], definicion=_definicion_marzo(panel),
+        confirmar_datos_viejos=True)
+    avisos2 = " ".join(foto2["avisos_datos"])
+    assert "cambios sin ejecutar" in avisos2
+    assert "08/12/2026 a las 11:00 (hora de Madrid)" in avisos2
+    assert "T10:00" not in avisos2 and "+00:00" not in avisos2
+
+
+def test_correccion_p8_variantes_caja_acentos_ocultas(entorno):
+    # QA 0.11.145 P8: el valor personal exacto se tapaba, pero sus
+    # variantes de caja/acentos en título y texto se escapaban.
+    servicio, _reloj = entorno
+    csv = CSV.replace(
+        "Persona Secreta2".encode(), "María García".encode())
+    pid, _f, _s = _proyecto(servicio, csv)
+    panel = servicio.crear_panel_arranque(pid)
+    definicion = _definicion_marzo(panel)
+    definicion["piezas"].append({
+        "id": "nota", "tipo": "texto",
+        "titulo": "Ventas de MARIA GARCIA",
+        "posicion": {"x": 0, "y": 9, "ancho": 4, "alto": 2},
+        "datos": {"texto": "maria garcía y María GARCÍA compraron."},
+        "opciones": {},
+    })
+    foto = servicio.componer_foto_exportacion(
+        pid, panel["id"], definicion=definicion)
+    texto = json.dumps(foto, ensure_ascii=False)
+    for variante in ("María García", "MARIA GARCIA", "maria garcía",
+                     "María GARCÍA", "maria garcia"):
+        assert variante not in texto, variante
+    nota = next(p for p in foto["piezas"] if p["id"] == "nota")
+    assert "dato personal oculto" in nota["titulo"]
+    assert nota["datos"]["texto"].count("dato personal oculto") == 2
+    # Incluir expresamente sigue enseñándolo tal cual.
+    incluida = servicio.componer_foto_exportacion(
+        pid, panel["id"], definicion=definicion,
+        incluir_personales=True)
+    assert "MARIA GARCIA" in json.dumps(incluida, ensure_ascii=False)
+
+
+def test_correccion_p10_60000_total_real_y_limite_honesto(entorno):
+    # QA 0.11.145 P10: con 60.000 filas (10.000 en el último
+    # periodo) la foto declaraba «100 de 10000» sin declarar el
+    # acotado ni el total real, contradiciendo la salida (60.000).
+    servicio, _reloj = entorno
+    filas = [b"fecha,canal,importe"]
+    for indice in range(60000):
+        filas.append(
+            f"2026-{(indice % 6) + 1:02d}-15,web,1".encode())
+    pid, _f, _s = _proyecto(servicio, b"\n".join(filas) + b"\n")
+    panel = servicio.crear_panel_arranque(pid)
+    foto = servicio.componer_foto_exportacion(pid, panel["id"])
+    detalle = foto["detalle"]
+    assert detalle["total_filas"] == 10000
+    assert detalle["mostradas"] == 100
+    assert detalle["acotado"] is True
+    assert detalle["total_salida"] == 60000
+    assert detalle["filas_fuera_del_recorte"] == 50000
+    declaracion = detalle["declaracion"]
+    assert "100 de 10.000 filas" in declaracion
+    assert "límite de 100" in declaracion
+    assert "60.000" in declaracion and "50.000" in declaracion
+    assert "10000" not in declaracion
+    assert "acotado a 100" in foto["limites"]["declaracion"]
+
+
 def test_version_y_sin_formato_ni_ventana_todavia():
-    assert __version__ == "0.11.145"
-    assert 'version = "0.11.145"' in \
+    assert __version__ == "0.11.146"
+    assert 'version = "0.11.146"' in \
         (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.145" in HTML
+    assert "dashboard.js?v=0.11.146" in HTML
     assert "/foto-exportacion" in API
     # G1 no adelanta ventana ni formatos: eso es G2-G5.
     assert "foto-exportacion-descargar" not in API

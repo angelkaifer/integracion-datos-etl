@@ -112,30 +112,96 @@ def sin_enlaces_ni_rutas(valor: Any) -> Any:
     return valor
 
 
+def _normalizar_con_mapa(texto: str) -> tuple[str, list[int]]:
+    """Texto sin caja ni acentos y mapa a posiciones del original.
+
+    Cada carácter normalizado recuerda de qué posición del texto
+    original salió, para tapar el tramo original exacto aunque la
+    variante cambie caja o acentos (corrección QA 0.11.145 P8:
+    «MARIA GARCIA» y «maria garcía» son el mismo valor personal
+    que «María García» y no deben escaparse en título o texto).
+    """
+    caracteres: list[str] = []
+    mapa: list[int] = []
+    for indice, caracter in enumerate(texto):
+        for pieza in unicodedata.normalize(
+                "NFKD", caracter.casefold()):
+            if unicodedata.combining(pieza):
+                continue
+            caracteres.append(pieza)
+            mapa.append(indice)
+    return "".join(caracteres), mapa
+
+
+def _tapar_variantes(texto: str, agujas_norm: list[str]) -> str:
+    """Sustituye por la marca todo tramo que case sin caja/acentos.
+
+    Una sola pasada sobre el original: los tramos de todas las
+    agujas se recogen, se quedan los más largos sin solapar y se
+    sustituyen; la marca puesta nunca se vuelve a buscar.
+    """
+    normalizado, mapa = _normalizar_con_mapa(texto)
+    tramos: list[tuple[int, int]] = []
+    for aguja in agujas_norm:
+        inicio = normalizado.find(aguja)
+        while inicio != -1:
+            fin_norm = inicio + len(aguja)
+            fin = mapa[fin_norm - 1] + 1
+            # Acentos combinantes tras el último carácter también
+            # son parte del tramo tapado, no quedan sueltos.
+            while fin < len(texto) \
+                    and unicodedata.combining(texto[fin]):
+                fin += 1
+            tramos.append((mapa[inicio], fin))
+            inicio = normalizado.find(aguja, fin_norm)
+    if not tramos:
+        return texto
+    tramos.sort(key=lambda tramo: (tramo[0], -(tramo[1] - tramo[0])))
+    elegidos: list[tuple[int, int]] = []
+    for tramo in tramos:
+        if elegidos and tramo[0] < elegidos[-1][1]:
+            continue
+        elegidos.append(tramo)
+    partes: list[str] = []
+    cursor = 0
+    for inicio, fin in elegidos:
+        partes.append(texto[cursor:inicio])
+        partes.append(TEXTO_PERSONAL_OCULTO)
+        cursor = fin
+    partes.append(texto[cursor:])
+    return "".join(partes)
+
+
 def ocultar_valores_personales(
     valor: Any, columnas: list[str], valores: set[str]
 ) -> Any:
     """Oculta personales en la foto entera, no solo en el detalle.
 
     - Una clave que es columna personal desaparece (su nombre se
-      declara en la lista de ocultadas, sus valores no viajan).
+      declara en la lista de ocultadas, sus valores no viajan);
+      casa sin caja ni acentos, como los valores.
     - Un texto que contiene un valor personal sembrado (etiqueta de
       gráfico, recorte declarado, título) lo sustituye por la marca
-      de oculto: la cifra agregada queda, la persona no.
+      de oculto: la cifra agregada queda, la persona no. La
+      búsqueda es insensible a caja y acentos: la variante de un
+      título tecleado a mano no se escapa (QA 0.11.145 P8).
     Valores de menos de 3 caracteres no se buscan como subtexto
     (taparían media foto); su columna igualmente desaparece.
     """
     if not columnas:
         return valor
-    columnas_set = set(columnas)
-    agujas = sorted(
-        (v for v in valores if len(v) >= 3), key=len, reverse=True)
+    columnas_norm = {_normalizar(columna) for columna in columnas}
+    agujas_norm = sorted(
+        {_normalizar_con_mapa(v)[0] for v in valores
+         if len(v) >= 3 and len(_normalizar_con_mapa(v)[0]) >= 3},
+        key=len, reverse=True)
 
     def _ocultar(item: Any) -> Any:
         if isinstance(item, dict):
             salida = {}
             for clave, dato in item.items():
-                if clave in columnas_set:
+                if isinstance(clave, str) \
+                        and _normalizar(clave) in columnas_norm:
                     continue
                 if clave in ("columnas", "columnas_vacias") \
                         and isinstance(dato, list):
@@ -144,18 +210,18 @@ def ocultar_valores_personales(
                     dato = [
                         columna for columna in dato
                         if not (isinstance(columna, dict)
-                                and columna.get("nombre") in columnas_set)
+                                and _normalizar(columna.get("nombre"))
+                                in columnas_norm)
                     ]
-                salida[clave] = _ocultar(dato)
+                clave_salida = (
+                    _tapar_variantes(clave, agujas_norm)
+                    if isinstance(clave, str) and agujas_norm else clave)
+                salida[clave_salida] = _ocultar(dato)
             return salida
         if isinstance(item, list | tuple):
             return [_ocultar(dato) for dato in item]
-        if isinstance(item, str) and agujas:
-            texto = item
-            for aguja in agujas:
-                if aguja in texto:
-                    texto = texto.replace(aguja, TEXTO_PERSONAL_OCULTO)
-            return texto
+        if isinstance(item, str) and agujas_norm:
+            return _tapar_variantes(item, agujas_norm)
         return item
 
     return _ocultar(valor)

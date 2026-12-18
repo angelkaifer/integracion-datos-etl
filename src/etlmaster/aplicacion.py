@@ -14883,22 +14883,28 @@ class Servicio:
                         f"la salida «{nombre_salida}» no cuenta con "
                         "sus datos todavía.")
                 elif fuente.get("tarde"):
+                    llegada_texto = self._momento_madrid_desde_iso(
+                        fuente.get("llegada_en"))
                     avisos_salida.append(
                         f"La fuente «{nombre_fuente}» llega tarde: "
                         "esperabas datos nuevos y la última llegada "
-                        f"fue el {fuente.get('llegada_en')}.")
+                        + (f"fue el {llegada_texto}."
+                           if llegada_texto else
+                           "no es de hoy."))
             if estado_codigo == "sin_ejecutar":
                 avisos_salida.append(
                     f"La salida «{nombre_salida}» está sin ejecutar: "
                     "no hay cifras de hoy que congelar de ella.")
             elif estado_codigo == "cambios_sin_ejecutar" \
                     and not reloj.get("solo_recarga_identica"):
+                ejecutado_texto = self._momento_madrid_desde_iso(
+                    contexto.get("ejecutado_en"))
                 avisos_salida.append(
                     f"Hay cambios sin ejecutar en la salida "
                     f"«{nombre_salida}»: lo que se ve es de la "
                     "ejecución anterior"
-                    + (f" ({contexto.get('ejecutado_en')})"
-                       if contexto.get("ejecutado_en") else "") + ".")
+                    + (f" ({ejecutado_texto})"
+                       if ejecutado_texto else "") + ".")
             elif estado_codigo not in (None, "actual"):
                 avisos_salida.append(
                     f"La salida «{nombre_salida}» no está al día: "
@@ -14909,7 +14915,11 @@ class Servicio:
                 "periodo": contexto.get("periodo"),
                 "frescura": contexto.get("frescura"),
                 "ejecutado_en": contexto.get("ejecutado_en"),
+                "ejecutado_texto": self._momento_madrid_desde_iso(
+                    contexto.get("ejecutado_en")),
                 "llegada_en": contexto.get("llegada_en"),
+                "llegada_texto": self._momento_madrid_desde_iso(
+                    contexto.get("llegada_en")),
                 "estado_codigo": estado_codigo,
                 "estado_etiqueta": reloj.get("estado_etiqueta"),
                 "procedencia": contexto.get("procedencia"),
@@ -14925,6 +14935,8 @@ class Servicio:
                             else "una dirección web (sin enlace en "
                                  "la foto: es un archivo local)"),
                         "llegada_en": fuente.get("llegada_en"),
+                        "llegada_texto": self._momento_madrid_desde_iso(
+                            fuente.get("llegada_en")),
                         "num_filas": fuente.get("num_filas"),
                         "sin_cargar": bool(fuente.get("sin_cargar")),
                         "tarde": bool(fuente.get("tarde")),
@@ -15054,7 +15066,8 @@ class Servicio:
         # mismo camino que bajar al detalle en pantalla (F3).
         detalle_foto: dict = {
             "total_filas": None, "mostradas": 0, "filas": [],
-            "columnas": [],
+            "columnas": [], "acotado": False, "total_salida": None,
+            "filas_fuera_del_recorte": None,
             "declaracion": (
                 "Panel manual o de banco: no hay recorte único ni "
                 "detalle único que congelar; cada pieza lleva su "
@@ -15076,7 +15089,9 @@ class Servicio:
             except ValueError as error:
                 detalle_foto = {
                     "total_filas": None, "mostradas": 0, "filas": [],
-                    "columnas": [],
+                    "columnas": [], "acotado": False,
+                    "total_salida": None,
+                    "filas_fuera_del_recorte": None,
                     "declaracion": (
                         "Sin detalle que congelar: "
                         + str(error)),
@@ -15084,6 +15099,63 @@ class Servicio:
             else:
                 total = detalle["total_filas"]
                 mostradas = detalle["mostradas"]
+                completo = bool(detalle.get("completo"))
+                # Total real de la salida, no solo el del recorte
+                # (corrección QA 0.11.145 P10): con 60.000 filas y
+                # 10.000 en el periodo, declarar «100 de 10000» sin
+                # el acotado ni el total real contradecía la
+                # salida declarada en la procedencia.
+                receta_detalle = (
+                    (pieza_detalle.get("opciones") or {}).get(
+                        "arranque") or {})
+                salida_detalle = finales.get(
+                    receta_detalle.get("salida_id")) or {}
+                total_salida = int(
+                    salida_detalle.get("num_filas")
+                    or len(salida_detalle.get("filas") or [])
+                    or total)
+                filas_guardadas = len(
+                    salida_detalle.get("filas") or [])
+                acotado = mostradas < total or not completo
+                fuera = (
+                    max(total_salida - total, 0) if completo else None)
+                if not completo:
+                    declaracion_detalle = (
+                        f"El detalle lleva {_miles(mostradas)} de "
+                        f"{_miles(total)} filas del recorte calculado "
+                        "sobre lo guardado (muestra declarada: no es "
+                        "el todo; acotada al límite de 100 filas de "
+                        "la foto). De la salida solo se guarda una "
+                        f"muestra de {_miles(filas_guardadas)} filas "
+                        f"de {_miles(total_salida)} filas reales: el "
+                        "total real del recorte no se finge. La suma "
+                        "de la medida se calcula sobre las "
+                        f"{_miles(total)} filas filtradas guardadas, "
+                        "no solo sobre la muestra enseñada.")
+                elif mostradas < total:
+                    declaracion_detalle = (
+                        f"El detalle lleva {_miles(mostradas)} de "
+                        f"{_miles(total)} filas del recorte (muestra "
+                        "declarada: no es el todo; acotada al límite "
+                        "de 100 filas de la foto). La salida entera "
+                        f"tiene {_miles(total_salida)} filas"
+                        + (f"; el recorte puesto deja fuera "
+                           f"{_miles(fuera)}." if fuera else ".")
+                        + " La suma de la medida se calcula sobre "
+                        f"todas las {_miles(total)} filas filtradas, "
+                        "no solo sobre la muestra, y cuadra con el "
+                        "indicador.")
+                else:
+                    declaracion_detalle = (
+                        f"El detalle lleva {_miles(mostradas)} de "
+                        f"{_miles(total)} filas del recorte (todas "
+                        "las del recorte). La salida entera tiene "
+                        f"{_miles(total_salida)} filas"
+                        + (f"; el recorte puesto deja fuera "
+                           f"{_miles(fuera)}." if fuera else ".")
+                        + " La suma de la medida se calcula sobre "
+                        f"todas las {_miles(total)} filas filtradas "
+                        "y cuadra con el indicador.")
                 detalle_foto = {
                     "pieza_id": detalle.get("pieza_id"),
                     "titulo": detalle.get("titulo"),
@@ -15092,20 +15164,16 @@ class Servicio:
                     "total_filas": total,
                     "mostradas": mostradas,
                     "limite_muestra": 100,
+                    "acotado": acotado,
+                    "total_salida": total_salida,
+                    "filas_fuera_del_recorte": fuera,
                     "medida": detalle.get("medida"),
                     "medida_llana": detalle.get("medida_llana"),
                     "suma_medida": detalle.get("suma_medida"),
                     "agregacion": detalle.get("agregacion"),
                     "formato": detalle.get("formato"),
                     "completo": detalle.get("completo"),
-                    "declaracion": (
-                        f"El detalle lleva {mostradas} de {total} "
-                        "filas del recorte"
-                        + (" (todas)." if mostradas >= total else
-                           " (muestra declarada: no es el todo).")
-                        + " La suma de la medida se calcula sobre "
-                        f"todas las {total} filas filtradas, no solo "
-                        "sobre la muestra, y cuadra con el indicador."),
+                    "declaracion": declaracion_detalle,
                 }
         # Recorte declarado entero y en llano (punto 2), con la
         # comparación detallada y no solo su modo.
@@ -15309,8 +15377,10 @@ class Servicio:
                 "elementos_maximos_por_lista":
                     _MAX_ELEMENTOS_AGREGADO_FOTO,
                 "declaracion": (
-                    "El detalle declara total y muestra; las "
-                    "series o listas largas se acotan a "
+                    "El detalle va acotado a 100 filas y declara "
+                    "su total del recorte, el total real de la "
+                    "salida y las filas que el recorte deja fuera; "
+                    "las series o listas largas se acotan a "
                     f"{_MAX_ELEMENTOS_AGREGADO_FOTO} elementos por "
                     "lista y la pieza lo declara en su hueco. "
                     "Nunca se finge que la muestra es el todo."),
@@ -16354,6 +16424,22 @@ class Servicio:
             fecha = fecha.replace(tzinfo=UTC)
         return fecha.astimezone(ZoneInfo("Europe/Madrid")).strftime(
             "%d/%m/%Y a las %H:%M (hora de Madrid)")
+
+    @staticmethod
+    def _momento_madrid_desde_iso(valor: Any) -> str | None:
+        """ISO guardado a texto declarado en Madrid, o ``None``.
+
+        Los avisos de la foto nunca llevan el ISO UTC crudo
+        (corrección QA 0.11.145 P6): o va la fecha en
+        Europe/Madrid declarada, o no va fecha.
+        """
+        if not isinstance(valor, str) or not valor.strip():
+            return None
+        try:
+            fecha = datetime.fromisoformat(valor.strip())
+        except ValueError:
+            return None
+        return Servicio._momento_madrid_texto(fecha)
 
     def _error_llano_actualizacion(
         self, fuente: Fuente, error: Exception, contrasena: Any = None

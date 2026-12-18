@@ -300,7 +300,7 @@ def test_p5_p6_p7_p12_js_chip_aviso_y_temporizador():
 
 
 def test_version_01137():
-    assert __version__ == "0.11.145"
-    assert 'version = "0.11.145"' in \
+    assert __version__ == "0.11.146"
+    assert 'version = "0.11.146"' in \
         (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.145" in HTML
+    assert "dashboard.js?v=0.11.146" in HTML

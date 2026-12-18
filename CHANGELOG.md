@@ -5,6 +5,25 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.146] - 2026-12-18
+
+### Corregido
+
+- Dashboard F5 Grupo 1, corrección tras QA 0.11.145 (15 cumple,
+  3 parciales): P6 la fecha del aviso de datos viejos (fuente
+  tarde y cambios sin ejecutar) ya no va en ISO UTC crudo, va
+  declarada en Europe/Madrid como el resto de la foto, y salidas
+  y fuentes llevan su texto en Madrid junto al ISO estructurado.
+  P8 la ocultación de valores personales es insensible a caja y
+  acentos en toda la foto: la variante tecleada en un título o
+  texto («MARIA GARCIA», «maria garcía») se tapa igual que el
+  valor exacto. P10 el detalle declara el límite honesto y el
+  total real: acotado a 100 filas, total del recorte, total real
+  de la salida y filas que el recorte deja fuera, con miles en
+  llano («100 de 10.000» de una salida de 60.000, no «100 de
+  10000» sin explicar). Sin tocar Programar. Pendiente de re-QA
+  del grupo; no se declara cierre.
+
 ## [0.11.145] - 2026-12-18
 
 ### Añadido
