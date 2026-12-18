@@ -5,6 +5,27 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.131] - 2026-12-18
+
+### Corregido
+
+- Dashboard F3, corrección 2 del Grupo 6 (Accesibilidad y
+  respuesta) tras su QA final entera de 0.11.130 (16 = 14 cumple
+  + 2 parcial + 0 defecto), solo G6 y sin elemento visual nuevo.
+  Parcial 10: el valor del chip E1A («provincia = Sevilla») va
+  en negrita dentro del contexto y heredaba el color de título,
+  casi blanco en tema oscuro sobre el crema del chip, así que
+  «Sevilla» no se veía; ahora hereda el marrón del chip en
+  claro y oscuro, igual que la fila elegida ámbar. Parcial 6:
+  la pastilla de la guía minimizada es fija y al tabular el
+  desplazamiento que trae el foco a la vista lo metía bajo ella
+  («De dónde sale» y «Pantalla completa» de «¿% pagado?» a
+  1366×768); ahora, si el elemento enfocado queda bajo la
+  pastilla, esta se recoloca apartándose de él (también si el
+  foco es una tarjeta o un desplegable, con margen para su
+  contorno), y si no lo tapa no se mueve. La guía expandida de
+  primera visita no cambia.
+
 ## [0.11.130] - 2026-12-18
 
 ### Corregido

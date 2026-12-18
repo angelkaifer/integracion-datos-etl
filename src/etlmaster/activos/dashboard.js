@@ -8205,7 +8205,37 @@ const PanelDashboard = (() => {
       posicionarGuia(paso ? destacarGuia(paso[2], false) : null);
     });
   }
-  function posicionarGuia(destacada) {
+  let apartandoGuiaDelFoco = false;
+  function apartarGuiaMinimizadaDelFoco() {
+    /* Corrección 2 G6 F3 (parcial 6): la pastilla minimizada es
+       fija y al tabular el navegador desplaza la página para
+       traer el foco a la vista, metiéndolo bajo la pastilla
+       («De dónde sale» y «Pantalla completa» de «¿% pagado?» a
+       1366×768). La excepción de Angel cubre la guía expandida
+       temporal, no la minimizada: si el elemento enfocado (fuera
+       de la guía) queda bajo la pastilla, esta se recoloca
+       apartándose de él; si no solapa, no se mueve. */
+    if (apartandoGuiaDelFoco) return;
+    apartandoGuiaDelFoco = true;
+    requestAnimationFrame(() => {
+      apartandoGuiaDelFoco = false;
+      const guia = $("dashboard-guia");
+      if (!guia || guia.hidden || !PD.guiaMinimizada) return;
+      const foco = document.activeElement;
+      if (!foco || foco === document.body || guia.contains(foco)) {
+        return;
+      }
+      const cajaGuia = guia.getBoundingClientRect();
+      const cajaFoco = foco.getBoundingClientRect();
+      if (!cajaFoco.width || !cajaFoco.height) return;
+      const solapa = cajaFoco.left - 6 < cajaGuia.right &&
+        cajaFoco.right + 6 > cajaGuia.left &&
+        cajaFoco.top - 6 < cajaGuia.bottom &&
+        cajaFoco.bottom + 6 > cajaGuia.top;
+      if (solapa) posicionarGuia(null, foco);
+    });
+  }
+  function posicionarGuia(destacada, elementoFoco) {
     /* Propuesta C: la ventana flotante no vive anclada en una
        posición; se mueve y adopta la forma que mejor convenga al
        paso y a lo que señala. D7 re-QA 0.11.102: antes se ponía
@@ -8298,6 +8328,20 @@ const PanelDashboard = (() => {
          controles de la cabecera diciendo solape 0. */
       const controles = rectsVisibles(
         "button, select, input, a[href], label, .chip-cruce");
+      /* Corrección 2 G6 F3 (parcial 6): el elemento enfocado es
+         intocable aunque no sea botón/select/input (tarjeta
+         [tabindex], summary, región de tabla), con 6 px de
+         margen para su contorno de foco: la pastilla minimizada
+         se aparta de él igual que de un control. */
+      if (elementoFoco && !zona.contains(elementoFoco)) {
+        const cajaFoco = elementoFoco.getBoundingClientRect();
+        if (cajaFoco.width && cajaFoco.height) {
+          controles.push({
+            left: cajaFoco.left - 6, right: cajaFoco.right + 6,
+            top: cajaFoco.top - 6, bottom: cajaFoco.bottom + 6,
+          });
+        }
+      }
       /* Sin controles medibles (barra aún sin asentar al repintar
          tras quitar el chip) no se mueve: con la lista vacía todo
          candidato parecía libre y la píldora caía sobre
@@ -9059,6 +9103,15 @@ const PanelDashboard = (() => {
     const editar = $("dashboard-editar");
     if (!editar || editar.dataset.enlazado) return;
     editar.dataset.enlazado = "1";
+    /* Corrección 2 G6 F3 (parcial 6): la pastilla minimizada se
+       aparta del foco al tabular (focusin) y cuando el
+       desplazamiento que trae el foco a la vista lo mete bajo
+       ella (scroll, también el de ratón con foco puesto). */
+    document.addEventListener("focusin",
+      apartarGuiaMinimizadaDelFoco);
+    window.addEventListener("scroll",
+      apartarGuiaMinimizadaDelFoco,
+      { capture: true, passive: true });
     editar.addEventListener("click", () => {
       // Salir de editar guarda y cierra la sesión (sin autosave
       // mientras se edita y sin sesión abierta en la vista normal).

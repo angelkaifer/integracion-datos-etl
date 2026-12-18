@@ -4086,6 +4086,15 @@ button.desglose-otros:hover{
 .dashboard-contexto .dashboard-filtros .comparar-ventana select,
 .dashboard-contexto .dashboard-filtros .comparar-ventana input{
   width:100%;min-width:0;max-width:none;box-sizing:border-box}
+/* ===== 0.11.131 · corrección 2 Grupo 6 F3 (QA final entera 0.11.130) ===== */
+/* Parcial 10: el valor del chip E1A va en <strong> dentro del
+   contexto y .dashboard-contexto strong lo pintaba con
+   var(--titulo): en tema oscuro casi blanco (#f2f0ea) sobre el
+   crema #fef3c7 del chip, «provincia =» sin «Sevilla» visible.
+   El valor hereda el marrón #92400e del chip en claro y oscuro
+   (misma especificidad, gana por ir después). La fila elegida
+   E1A comparte fondo crema y texto: su strong también hereda. */
+.chip-cruce strong,.cruce-elegida strong{color:inherit}
 </style>
 </head>
 <body>
@@ -22982,6 +22991,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.130"></script>
+<script src="/activos/dashboard.js?v=0.11.131"></script>
 </body>
 </html>
