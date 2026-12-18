@@ -251,14 +251,34 @@ def _patrones_identificador(
     return tuple(patrones), cubiertos
 
 
+def _es_nombre_estructural(ruta: tuple) -> bool:
+    """¿La clave «nombre» en esta ruta es esquema de la foto?
+
+    ``proyecto.nombre`` y ``panel.nombre`` en raíz, el ``nombre``
+    de cada descriptor de ``columnas``/``columnas_vacias`` y el de
+    cada alimentadora de ``fuentes`` son estructura del documento,
+    no dato de una fila: una columna personal llamada exactamente
+    «Nombre» no debe desnudar la foto perdiéndolos (QA final2
+    0.11.147 P8). Su valor sí se tapa si coincide con un valor
+    personal sembrado, como cualquier texto de la foto.
+    """
+    if ruta in (("proyecto",), ("panel",)):
+        return True
+    return len(ruta) >= 2 and isinstance(ruta[-1], int) \
+        and ruta[-2] in ("columnas", "columnas_vacias", "fuentes")
+
+
 def ocultar_valores_personales(
     valor: Any, columnas: list[str], valores: set[str]
 ) -> Any:
     """Oculta personales en la foto entera, no solo en el detalle.
 
-    - Una clave que es columna personal desaparece (su nombre se
-      declara en la lista de ocultadas, sus valores no viajan);
-      casa sin caja ni acentos, como los valores.
+    - Una clave de dato que es columna personal desaparece (su
+      nombre se declara en la lista de ocultadas, sus valores no
+      viajan); casa sin caja ni acentos, como los valores. La
+      clave «nombre» estructural del esquema (proyecto, panel,
+      descriptores de columnas, fuentes) no es dato y se queda,
+      aunque una columna personal se llame «Nombre».
     - Un texto que contiene un valor personal sembrado (etiqueta de
       gráfico, recorte declarado, título) lo sustituye por la marca
       de oculto: la cifra agregada queda, la persona no. La
@@ -279,31 +299,38 @@ def ocultar_valores_personales(
          if len(v) >= 3 and len(_normalizar_con_mapa(v)[0]) >= 3},
         key=len, reverse=True)
 
-    def _ocultar(item: Any) -> Any:
+    def _ocultar(item: Any, ruta: tuple = ()) -> Any:
         if isinstance(item, dict):
             salida = {}
             for clave, dato in item.items():
                 if isinstance(clave, str) \
-                        and _normalizar(clave) in columnas_norm:
+                        and _normalizar(clave) in columnas_norm \
+                        and not (_normalizar(clave) == "nombre"
+                                 and _es_nombre_estructural(ruta)):
                     continue
                 if clave in ("columnas", "columnas_vacias") \
                         and isinstance(dato, list):
                     # La lista de columnas del detalle/tabla tampoco
                     # enseña la personal: se declara en ocultadas.
+                    # Vale para descriptores y para nombres sueltos.
                     dato = [
                         columna for columna in dato
                         if not (isinstance(columna, dict)
                                 and _normalizar(columna.get("nombre"))
                                 in columnas_norm)
+                        and not (isinstance(columna, str)
+                                 and _normalizar(columna)
+                                 in columnas_norm)
                     ]
                 clave_salida = (
                     _tapar_variantes(clave, agujas_norm, patrones)
                     if isinstance(clave, str)
                     and (agujas_norm or patrones) else clave)
-                salida[clave_salida] = _ocultar(dato)
+                salida[clave_salida] = _ocultar(dato, ruta + (clave,))
             return salida
         if isinstance(item, list | tuple):
-            return [_ocultar(dato) for dato in item]
+            return [_ocultar(dato, ruta + (indice,))
+                    for indice, dato in enumerate(item)]
         if isinstance(item, str) and (agujas_norm or patrones):
             return _tapar_variantes(item, agujas_norm, patrones)
         return item

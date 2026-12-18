@@ -5,6 +5,26 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.148] - 2026-12-18
+
+### Corregido
+
+- Dashboard F5 Grupo 1, corrección 3 tras QA ciega FINAL entera 2
+  0.11.147 (15 cumple, 2 parcial, 1 defecto): P8 una columna
+  personal llamada exactamente «Nombre» ya no desnuda la foto:
+  la ocultación distingue la clave de dato (desaparece, valores
+  tapados) de la clave «nombre» estructural del esquema
+  (proyecto, panel, descriptores de columnas y fuentes se quedan
+  con su nombre; su valor se tapa si coincide con un personal
+  sembrado). P16 un periodo no ofrecido por la pantalla ya no
+  devuelve error interno en inglés: se rechaza en llano nombrando
+  los periodos ofrecidos, sin componer ninguna foto, también por
+  API. P7 el subcaso «fuente sin cargar» con panel ya nacido
+  queda sembrado y probado (rechazo sin confirmar, foto
+  confirmada con aviso impreso y sin cifra inventada). Sin tocar
+  Programar. Pendiente de re-QA de P8/P16/P7 y vecinos; no se
+  declara cierre.
+
 ## [0.11.147] - 2026-12-18
 
 ### Corregido

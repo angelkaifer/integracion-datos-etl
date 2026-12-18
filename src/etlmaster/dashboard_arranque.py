@@ -747,16 +747,37 @@ _MESES_LLANOS = (
 
 
 def etiqueta_periodo_llana(clave: str, granularidad: str) -> str:
-    """Periodo nombrado en llano: «marzo de 2026», «semana del 09/03/2026»."""
-    if granularidad == "mes":
-        ano, mes = clave.split("-")[:2]
-        return f"{_MESES_LLANOS[int(mes) - 1]} de {ano}"
-    if granularidad == "semana":
-        ano, mes, dia = clave.split("-")[:3]
-        return f"semana del {dia}/{mes}/{ano}"
-    if granularidad == "dia":
-        ano, mes, dia = clave.split("-")[:3]
-        return f"{dia}/{mes}/{ano}"
+    """Periodo nombrado en llano: «marzo de 2026», «semana del 09/03/2026».
+
+    Una clave que no encaja con su granularidad (otra granularidad
+    o inventada) se rechaza en llano, nunca con error interno en
+    inglés (corrección QA final2 0.11.147 P16).
+    """
+    partes = str(clave).split("-")
+    try:
+        if granularidad == "mes":
+            ano, mes = partes[:2]
+            if len(partes) < 2 or not 1 <= int(mes) <= 12 \
+                    or not ano.isdigit():
+                raise ValueError(clave)
+            return f"{_MESES_LLANOS[int(mes) - 1]} de {ano}"
+        if granularidad == "semana":
+            ano, mes, dia = partes[:3]
+            if len(partes) < 3:
+                raise ValueError(clave)
+            datetime(int(ano), int(mes), int(dia))
+            return f"semana del {dia}/{mes}/{ano}"
+        if granularidad == "dia":
+            ano, mes, dia = partes[:3]
+            if len(partes) < 3:
+                raise ValueError(clave)
+            datetime(int(ano), int(mes), int(dia))
+            return f"{dia}/{mes}/{ano}"
+    except (ValueError, IndexError):
+        raise ValueError(
+            "Ese periodo no está entre los periodos que ofrecen "
+            "los datos de este panel: elige uno de los periodos "
+            "ofrecidos o todo el periodo.") from None
     return clave
 
 

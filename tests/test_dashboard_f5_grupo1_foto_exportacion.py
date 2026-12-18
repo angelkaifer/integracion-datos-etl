@@ -25,6 +25,7 @@ from etlmaster.dashboard_exportacion import (
     es_columna_personal,
     ocultar_valores_personales,
 )
+from etlmaster.dominio import Columna, Fuente
 from etlmaster.persistencia import crear_repositorio
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -758,11 +759,218 @@ def test_correccion2_p8_cabecera_natural_y_telefono_en_la_foto(entorno):
         "dni"}
 
 
+def test_correccion3_p8_columna_nombre_no_desnuda_la_foto(entorno):
+    # QA final2 0.11.147 P8 (defecto): una columna llamada
+    # exactamente «Nombre» hacía perder TODAS las claves «nombre»
+    # del payload: proyecto {}, panel {}, columnas solo con tipo
+    # y fuentes sin nombre. La clave de dato desaparece; la
+    # estructural del esquema de la foto, no.
+    servicio, _reloj = entorno
+    csv = (
+        "fecha,canal,provincia,Nombre,nombre_producto,importe\n"
+        "2026-02-10,web,Sevilla,Otra Persona,Plato verde,5\n"
+        "2026-03-05,web,Sevilla,María García,Taza azul,10\n"
+        "2026-03-12,tienda,Sevilla,Otra Persona,Plato verde,20\n"
+        "2026-04-15,web,Sevilla,Otra Persona,Plato verde,7\n"
+        "2026-05-15,web,Sevilla,Otra Persona,Plato verde,7\n"
+        "2026-06-15,web,Sevilla,Otra Persona,Plato verde,7\n"
+    ).encode()
+    pid, _f, _s = _proyecto(servicio, csv)
+    panel = servicio.crear_panel_arranque(pid)
+    foto = servicio.componer_foto_exportacion(
+        pid, panel["id"], definicion=_definicion_marzo(panel, provincia=False))
+    # Estructura entera: proyecto, panel, columnas y fuentes con
+    # su clave «nombre» y su valor.
+    assert foto["proyecto"] == {"nombre": "Tienda"}
+    assert foto["panel"] == {"nombre": panel["nombre"]}
+    columnas_detalle = [c["nombre"] for c in foto["detalle"]["columnas"]]
+    assert columnas_detalle == [
+        "fecha", "canal", "provincia", "nombre_producto", "importe"]
+    assert foto["salidas"][0]["fuentes"][0]["nombre"] == "ventas.csv"
+    # El dato personal sigue sin viajar: ni valor ni clave en filas.
+    texto = json.dumps(foto, ensure_ascii=False)
+    assert "María García" not in texto
+    assert "Otra Persona" not in texto
+    assert foto["personales"]["ocultadas"] == ["Nombre"]
+    assert all("Nombre" not in fila for fila in foto["detalle"]["filas"])
+    # nombre_producto es negocio: viaja con su valor.
+    assert "Taza azul" in texto
+    # Incluir expresamente sigue enseñándolo todo (P9).
+    incluida = servicio.componer_foto_exportacion(
+        pid, panel["id"],
+        definicion=_definicion_marzo(panel, provincia=False),
+        incluir_personales=True)
+    assert incluida["proyecto"] == {"nombre": "Tienda"}
+    assert "María García" in json.dumps(incluida, ensure_ascii=False)
+    assert incluida["personales"]["incluidas"] == ["Nombre"]
+
+
+def test_correccion3_p8_ocultar_distingue_dato_de_estructura():
+    # La misma distinción en la pieza pura: «nombre» estructural
+    # (proyecto/panel, descriptores de columnas, fuentes) se queda;
+    # «Nombre» de fila y cualquier otra clave de dato personal
+    # desaparecen; el valor estructural que coincide con un valor
+    # personal sembrado se tapa igual.
+    foto = {
+        "proyecto": {"nombre": "Tienda"},
+        "panel": {"nombre": "María García"},
+        "detalle": {
+            "columnas": [{"nombre": "fecha", "tipo": "fecha"},
+                         {"nombre": "Nombre", "tipo": "texto"}],
+            "filas": [{"fecha": "2026-03-05", "Nombre": "María García",
+                       "dni": "12345678Z"}],
+        },
+        "salidas": [{"fuentes": [{"nombre": "ventas.csv"}]}],
+        "piezas": [{"datos": {
+            "columnas": ["Nombre", "importe"],
+            "filas": [{"Nombre": "María García", "importe": 10}],
+        }}],
+    }
+    oculta = ocultar_valores_personales(
+        foto, ["Nombre", "dni"], {"María García", "12345678Z"})
+    assert oculta["proyecto"] == {"nombre": "Tienda"}
+    assert "nombre" in oculta["panel"]
+    assert "María García" not in oculta["panel"]["nombre"]
+    assert oculta["detalle"]["columnas"] == [
+        {"nombre": "fecha", "tipo": "fecha"}]
+    assert oculta["detalle"]["filas"] == [{"fecha": "2026-03-05"}]
+    assert oculta["salidas"][0]["fuentes"][0]["nombre"] == "ventas.csv"
+    assert oculta["piezas"][0]["datos"]["columnas"] == ["importe"]
+    assert oculta["piezas"][0]["datos"]["filas"] == [{"importe": 10}]
+
+
+def test_correccion3_p16_periodo_no_ofrecido_en_llano(entorno):
+    # QA final2 0.11.147 P16 (parcial): un periodo no ofrecido por
+    # la pantalla (2026-03 en proyecto de un solo mes) devolvía
+    # error interno en inglés («not enough values to unpack…»).
+    # Debe rechazarse en llano, sin componer nada, también por API.
+    servicio, _reloj = entorno
+    pid, _f, _s = _proyecto(servicio)
+    panel = servicio.crear_panel_arranque(pid)
+    for seleccion in ("2025-12", "2026-13", "ayer", "no-ofrecido"):
+        definicion = _definicion_marzo(panel)
+        for filtro in definicion["filtros"]:
+            receta = (filtro.get("opciones") or {}).get("arranque") or {}
+            if receta.get("rol") == "filtro_periodo":
+                filtro["datos"]["seleccion"] = seleccion
+        with pytest.raises(ValueError) as rechazo:
+            servicio.componer_foto_exportacion(
+                pid, panel["id"], definicion=definicion)
+        mensaje = str(rechazo.value)
+        assert "no está entre los periodos" in mensaje, seleccion
+        assert "No se ha compuesto" in mensaje
+        for ingles in ("not enough", "invalid literal", "out of range",
+                       "unpack"):
+            assert ingles not in mensaje
+    # El caso de la QA: un solo mes de datos y selección de mes
+    # que la pantalla no ofrece (ofrece días/semanas).
+    filas = [b"fecha,canal,importe"]
+    for dia in (2, 9, 16, 23):
+        filas.append(f"2026-03-{dia:02d},web,10".encode())
+    pid2, _f2, _s2 = _proyecto(servicio, b"\n".join(filas) + b"\n",
+                               nombre="Un mes")
+    panel2 = servicio.crear_panel_arranque(pid2)
+    definicion2 = deepcopy(panel2["definicion"])
+    for filtro in definicion2["filtros"]:
+        receta = (filtro.get("opciones") or {}).get("arranque") or {}
+        if receta.get("rol") == "filtro_periodo":
+            filtro["datos"]["seleccion"] = "2026-03"
+    with pytest.raises(ValueError, match="no está entre los periodos"):
+        servicio.componer_foto_exportacion(
+            pid2, panel2["id"], definicion=definicion2)
+    # Por API: 422 con detail en llano, sin inglés interno.
+    cliente = TestClient(crear_app(servicio))
+    ruta = (f"/api/proyectos/{pid}/dashboard/paneles/"
+            f"{panel['id']}/foto-exportacion")
+    definicion = _definicion_marzo(panel)
+    for filtro in definicion["filtros"]:
+        receta = (filtro.get("opciones") or {}).get("arranque") or {}
+        if receta.get("rol") == "filtro_periodo":
+            filtro["datos"]["seleccion"] = "2025-12"
+    respuesta = cliente.post(ruta, json={"definicion": definicion})
+    assert respuesta.status_code == 422
+    assert "no está entre los periodos" in respuesta.json()["detail"]
+    # El periodo ofrecido sigue componiendo igual (marzo = 10).
+    foto = servicio.componer_foto_exportacion(
+        pid, panel["id"], definicion=_definicion_marzo(panel))
+    assert _cifra(foto) == 10
+    assert foto["contexto"]["periodo"] == "marzo de 2026"
+
+
+def test_correccion3_p7_fuente_sin_cargar_panel_nacido(entorno):
+    # QA final2 0.11.147 P7 (parcial): el subcaso «fuente sin
+    # cargar» con panel ya nacido quedó sin evidencia porque por
+    # API pública de archivo no se siembra un hueco. Se siembra
+    # aquí como lo siembra plantilla (fuente sin carga + nodo
+    # fuente → su salida) tras nacer el panel de la salida
+    # cargada, con una pieza de esa salida en la definición viva.
+    servicio, _reloj = entorno
+    pid, _f, _s = _proyecto(servicio)
+    panel = servicio.crear_panel_arranque(pid)
+    servicio.repo.guardar_fuente(Fuente(
+        id="hueco-sin-cargar-c3", proyecto_id=pid, nombre="gastos.csv",
+        tipo_archivo="csv", huella_sha256="hueco-sin-cargar-c3",
+        columnas=(Columna("fecha", "fecha"),
+                  Columna("importe", "numero")),
+        creado_en=AHORA, origen="archivo",
+        detalle={"hueco": "Suelta aquí gastos.csv. Aún sin cargar"}))
+    flujo = servicio.obtener_flujo(pid)
+    nodos = list(flujo["nodos"]) + [
+        {"id": "nodo-hueco-c3", "tipo": "fuente", "accion": None,
+         "fuente_id": "hueco-sin-cargar-c3", "nombre": "gastos.csv",
+         "parametros": {}, "x": 40, "y": 220},
+        {"id": "salida-gastos-c3", "tipo": "salida", "accion": None,
+         "fuente_id": None, "nombre": "gastos", "parametros": {},
+         "x": 600, "y": 220}]
+    conexiones = list(flujo["conexiones"]) + [{
+        "id": "c-hueco-c3", "origen_id": "nodo-hueco-c3",
+        "destino_id": "salida-gastos-c3", "salida": "correcta",
+        "puerto": 0}]
+    servicio.guardar_flujo(pid, nodos, conexiones)
+    salida_gastos = next(
+        salida.id for salida in servicio.repo.listar_salidas(pid)
+        if salida.nombre == "gastos")
+    definicion = _definicion_marzo(panel)
+    definicion["piezas"].append({
+        "id": "gastos-sin-cargar", "tipo": "indicador",
+        "titulo": "Gastos",
+        "posicion": {"x": 0, "y": 12, "ancho": 4, "alto": 2},
+        "datos": {},
+        "opciones": {"arranque": {
+            "rol": "indicador_medida", "salida_id": salida_gastos,
+            "medida": "importe"}},
+    })
+    # Sin confirmar: rechazo en llano nombrando la fuente sin
+    # cargar; no hay foto.
+    with pytest.raises(ValueError, match="aún sin cargar"):
+        servicio.componer_foto_exportacion(
+            pid, panel["id"], definicion=deepcopy(definicion))
+    # Confirmando: aviso impreso, fuente declarada sin cargar y
+    # sin llegada inventada, pieza sin cifra en su hueco y el
+    # resto compone con su verdad (marzo Sevilla web = 10).
+    foto = servicio.componer_foto_exportacion(
+        pid, panel["id"], definicion=definicion,
+        confirmar_datos_viejos=True)
+    assert any("«gastos.csv» aún sin cargar" in aviso
+               for aviso in foto["avisos_datos"])
+    salida = next(s for s in foto["salidas"] if s["salida"] == "gastos")
+    assert salida["fuentes"][0]["nombre"] == "gastos.csv"
+    assert salida["fuentes"][0]["sin_cargar"] is True
+    assert salida["fuentes"][0]["llegada_en"] is None
+    assert salida["estado_codigo"] == "sin_ejecutar"
+    pieza = next(p for p in foto["piezas"]
+                 if p["id"] == "gastos-sin-cargar")
+    assert pieza["cifra"] is None
+    assert pieza["aviso_en_su_hueco"]
+    assert "sin cargar" in pieza["procedencia"]
+    assert _cifra(foto) == 10
+
+
 def test_version_y_sin_formato_ni_ventana_todavia():
-    assert __version__ == "0.11.147"
-    assert 'version = "0.11.147"' in \
+    assert __version__ == "0.11.148"
+    assert 'version = "0.11.148"' in \
         (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.147" in HTML
+    assert "dashboard.js?v=0.11.148" in HTML
     assert "/foto-exportacion" in API
     # G1 no adelanta ventana ni formatos: eso es G2-G5.
     assert "foto-exportacion-descargar" not in API

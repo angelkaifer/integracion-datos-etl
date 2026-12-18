@@ -14843,6 +14843,25 @@ class Servicio:
         salida_principal = self._salida_principal_panel(definicion_viva)
         perfil_principal, contexto_principal = self._perfil_contexto_salida(
             arranque, salida_principal)
+        # Periodo no ofrecido: rechazo en llano antes de componer
+        # (corrección QA final2 0.11.147 P16). Una clave de otra
+        # granularidad o inventada no debe explotar en inglés ni
+        # componer fingiendo un recorte que la pantalla no ofrece.
+        seleccion_periodo = interaccion["seleccion_periodo"]
+        if perfil_principal is not None and seleccion_periodo \
+                not in (None, "", "todo", "ultimo"):
+            ofrecidos = (perfil_principal.get("periodos") or [])
+            if seleccion_periodo not in [
+                    periodo.get("valor") for periodo in ofrecidos]:
+                etiquetas = ", ".join(
+                    str(periodo.get("etiqueta") or periodo.get("valor"))
+                    for periodo in ofrecidos)
+                raise ValueError(
+                    "Ese periodo no está entre los periodos que "
+                    "ofrecen los datos de este panel"
+                    + (f" ({etiquetas})" if etiquetas else "")
+                    + ": elige uno de los periodos ofrecidos o todo "
+                    "el periodo. No se ha compuesto ninguna foto.")
         periodo_etiqueta = self._periodo_etiqueta_seleccion(
             interaccion["seleccion_periodo"], perfil_principal)
         # Salidas que alimentan el panel (piezas y filtros), en orden.
