@@ -1977,6 +1977,28 @@ body:has(#etapa-informes.visible) .franja{padding-top:.15rem;padding-bottom:.15r
   width:5.5rem}
 .dashboard-procedencia-flotante .cadencia-error{
   color:var(--error);font-weight:600}
+/* F4 G5 (D3 A): histórico de fotos del panel y comparación contra
+   foto dentro del detalle C; envuelve en 320, nunca solo color. */
+.dashboard-procedencia-flotante .historico-fotos{
+  border-top:1px solid var(--linea);margin-top:.7rem;padding-top:.55rem}
+.dashboard-procedencia-flotante .historico-fotos h4{
+  margin:.1rem 0 .3rem;font-size:1rem;overflow-wrap:anywhere}
+.dashboard-procedencia-flotante .historico-fotos p{
+  margin:.3rem 0;overflow-wrap:anywhere}
+.dashboard-procedencia-flotante .lista-fotos-panel{
+  margin:.3rem 0 .3rem 1.1rem;padding:0}
+.dashboard-procedencia-flotante .lista-fotos-panel li{
+  margin:.45rem 0;overflow-wrap:anywhere}
+.dashboard-procedencia-flotante .lista-fotos-panel details{
+  margin:.25rem 0}
+.dashboard-procedencia-flotante .comparacion-foto{
+  border-top:1px solid var(--linea);margin-top:.7rem;padding-top:.55rem}
+.dashboard-procedencia-flotante .comparacion-foto h5{
+  margin:.1rem 0 .3rem;font-size:1rem;overflow-wrap:anywhere}
+.dashboard-procedencia-flotante .comparacion-foto ul{
+  margin:.3rem 0 .3rem 1.1rem;padding:0}
+.dashboard-procedencia-flotante .comparacion-foto li{
+  margin:.45rem 0;overflow-wrap:anywhere}
 /* F4 G4 (D2 A): «Actualizar ahora» en cabecera (envuelve en
    estrecho, nunca solo icono), diálogo de contraseña en el
    momento y resumen por fuente legible en claro/oscuro/320. */
@@ -5143,6 +5165,7 @@ button.desglose-otros:hover{
             cambiar la vista, guardar y restaurar una versión.</p>
           <button type="button" class="boton secundario solo-edicion-dashboard" hidden data-accion-panel="duplicar">Duplicar panel</button>
           <button type="button" class="boton secundario" data-accion-panel="historial">Restaurar una versión pasada…</button>
+          <button type="button" class="boton secundario" data-historico-panel>Histórico del panel (fotos)…</button>
           <button type="button" class="boton secundario" id="dashboard-repetir-visita">Repetir la visita guiada</button>
           <button type="button" class="boton secundario" id="dashboard-panel-blanco">Nuevo panel en blanco</button>
           <button type="button" class="boton secundario" id="dashboard-borrar-todo">Borrar todo y empezar en blanco</button>
@@ -5173,7 +5196,7 @@ button.desglose-otros:hover{
       <button type="button" class="boton" id="dashboard-ejecutar" hidden>▶ Ejecutar transformación</button>
       <button type="button" class="boton secundario" id="dashboard-propuestas-boton" hidden>✦ Propuestas según tus datos</button>
       <button type="button" class="boton secundario" id="dashboard-deshacer" disabled title="Deshacer el último cambio de esta sesión de edición (Ctrl+Z)">Deshacer</button>
-      <button type="button" class="ayuda-info ayuda-dashboard" data-ayuda-titulo="Dashboard" data-ayuda-texto="Panel guiado: se lee como un informe terminado, sin controles de composición a la vista. Pulsa «Editar panel» para componer en la rejilla de 12 columnas con imán suave: añadir piezas por lo que quieres ver, mover, redimensionar, duplicar, bloquear, renombrar y quitar, con deshacer solo dentro de la sesión de edición y guardado al pulsar «Guardar» o «Guardar y salir» (sin guardado automático mientras editas); al guardar, Deshacer ya no vuelve atrás y para volver está «Restaurar una versión pasada». En la barra de edición cambias también la vista y, con «Modificar» en cada pieza, sus cifras. Puedes tener varios paneles por proyecto y copiarlos a otro proyecto; cada panel es un resumen de una pantalla y el detalle vive en su tabla. Modos de vista del mismo panel: Panel guiado, Historia para leer y compartir, Centro de mando con alertas primero y Taller con inspector al editar. Atajos: E editar, + añadir pieza editando, Ctrl+Z deshacer en la sesión, Ctrl+S guardar, Ctrl+D duplicar la pieza enfocada, Supr quitarla editando, Esc salir de pantalla completa. Todos los atajos, por bancos, están en Ajustes y ayuda. «Actualizar ahora», en la cabecera del panel de arranque, trae datos nuevos de las fuentes conectadas de esa salida (base de datos, API, dirección web o Sheets) y después recalcula; los archivos se vuelven a cargar en «2 · Llegada de datos» y una foto fija no se actualiza. La contraseña de una base de datos de servidor se pide en el momento y no se guarda. «▶ Ejecutar transformación» solo recalcula con lo ya cargado. Las propiedades del proyecto no viven aquí: están en Proyectos, en su dashboard de calidad de datos." aria-label="Ayuda: Dashboard">ⓘ</button>
+      <button type="button" class="ayuda-info ayuda-dashboard" data-ayuda-titulo="Dashboard" data-ayuda-texto="Panel guiado: se lee como un informe terminado, sin controles de composición a la vista. Pulsa «Editar panel» para componer en la rejilla de 12 columnas con imán suave: añadir piezas por lo que quieres ver, mover, redimensionar, duplicar, bloquear, renombrar y quitar, con deshacer solo dentro de la sesión de edición y guardado al pulsar «Guardar» o «Guardar y salir» (sin guardado automático mientras editas); al guardar, Deshacer ya no vuelve atrás y para volver está «Restaurar una versión pasada». En la barra de edición cambias también la vista y, con «Modificar» en cada pieza, sus cifras. Puedes tener varios paneles por proyecto y copiarlos a otro proyecto; cada panel es un resumen de una pantalla y el detalle vive en su tabla. Modos de vista del mismo panel: Panel guiado, Historia para leer y compartir, Centro de mando con alertas primero y Taller con inspector al editar. Atajos: E editar, + añadir pieza editando, Ctrl+Z deshacer en la sesión, Ctrl+S guardar, Ctrl+D duplicar la pieza enfocada, Supr quitarla editando, Esc salir de pantalla completa. Todos los atajos, por bancos, están en Ajustes y ayuda. «Actualizar ahora», en la cabecera del panel de arranque, trae datos nuevos de las fuentes conectadas de esa salida (base de datos, API, dirección web o Sheets) y después recalcula; los archivos se vuelven a cargar en «2 · Llegada de datos» y una foto fija no se actualiza. La contraseña de una base de datos de servidor se pide en el momento y no se guarda. «▶ Ejecutar transformación» solo recalcula con lo ya cargado. El histórico del panel (en el detalle de fuentes al pulsar el reloj, o en Editar → «Histórico del panel (fotos)») guarda fotos fechadas e inmutables del panel —definición, agregados y procedencia de ese momento— para comparar tal como se vio aunque el origen se corrija: automática al cerrar cada periodo de comparación (se comprueba al abrir el Dashboard, al ejecutar y al actualizar, con su fecha real de toma declarada) y manual con «Guardar foto de hoy»; se conservan 13 meses y comparar contra una foto no sustituye a la cifra viva ni resta recortes distintos sin declararlo. Las propiedades del proyecto no viven aquí: están en Proyectos, en su dashboard de calidad de datos." aria-label="Ayuda: Dashboard">ⓘ</button>
       <span class="suave" id="dashboard-guardado" role="status"></span>
       <span class="suave" id="dashboard-una-pantalla" role="status" hidden></span>
     </div>
@@ -21855,7 +21878,16 @@ async function cargarInformes() {
     anunciar("Dashboard listo.");
     pintarDashboard();
     pintarFormularioInforme();
-    mensaje("mensaje-informes", "", "exito");
+    /* F4 G5: la foto automática de cierre tomada al abrir se
+       declara con su fecha real, no nace en silencio. */
+    const fotosCreadas = dashboard.fotos_historicas_creadas || [];
+    if (fotosCreadas.length) {
+      const textoFotos = fotosCreadas.map((foto) => foto.anuncio).join(" ");
+      mensaje("mensaje-informes", textoFotos, "exito");
+      anunciar(textoFotos);
+    } else {
+      mensaje("mensaje-informes", "", "exito");
+    }
   } catch (error) {
     if (secuencia === secuenciaCargaDashboard &&
         proyectoId === estado.proyectoId) {
@@ -23071,6 +23103,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.142"></script>
+<script src="/activos/dashboard.js?v=0.11.143"></script>
 </body>
 </html>

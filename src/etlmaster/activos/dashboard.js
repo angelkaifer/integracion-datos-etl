@@ -7725,13 +7725,15 @@ const PanelDashboard = (() => {
       if (accion === "duplicar") {
         const copia = await apiJson(rutaPaneles() + "/" +
           encodeURIComponent(PD.panel.id) + "/duplicar", "POST", {});
-        mensaje("mensaje-informes", "Panel duplicado: «" + copia.nombre + "».", "exito");
+        mensaje("mensaje-informes", "Panel duplicado: «" + copia.nombre +
+          "», sin las fotos históricas del original.", "exito");
         await cargarInformes();
       } else if (accion === "borrar") {
         if (!await confirmarDashboard("Borrar panel",
           "¿Borrar el panel «" + PD.panel.nombre +
-          "»? Sus piezas y su historial de versiones se van con él; " +
-          "los resultados del proyecto no se tocan.",
+          "»? Sus piezas, su historial de versiones y sus fotos " +
+          "históricas se van con él; los resultados del proyecto " +
+          "no se tocan.",
           "Borrar panel", "Cancelar")) return;
         await api(rutaPaneles() + "/" + encodeURIComponent(PD.panel.id),
           { method: "DELETE" });
@@ -7743,12 +7745,17 @@ const PanelDashboard = (() => {
           mensaje("mensaje-informes", "Elige primero el proyecto destino.", "fallo");
           return;
         }
+        if (!await confirmarDashboard("Copiar panel a otro proyecto",
+          "Se copia solo la composición del panel «" + PD.panel.nombre +
+          "»: no viajan cifras ni fotos históricas de este proyecto.",
+          "Copiar panel", "Cancelar")) return;
         const copia = await apiJson(rutaPaneles() + "/" +
           encodeURIComponent(PD.panel.id) + "/copiar", "POST",
           { proyecto_destino_id: destino });
         mensaje("mensaje-informes",
           "Panel copiado al otro proyecto como «" + copia.nombre +
-          "», sin cifras de este proyecto.", "exito");
+          "», sin cifras ni fotos históricas de este proyecto.",
+          "exito");
       } else if (accion === "historial") {
         await abrirHistorial();
       }
@@ -8403,7 +8410,298 @@ const PanelDashboard = (() => {
         " de cada fuente y las anteriores se purgan al recargar."
       : "Se conservan todas las cargas de cada fuente: el historial " +
         "no se purga.") + "</p>");
+    /* F4 G5 (D3 A): histórico de fotos del panel dentro del mismo
+       detalle C. Se rellena al abrir (lectura; no ejecuta ni
+       recarga nada) y comparar contra una foto vive aquí dentro:
+       la cabecera y el reloj siguen diciendo la frescura viva. */
+    partes.push(historicoFotosPlaceholderHtml());
     return partes.join("");
+  }
+  let historicoFotosSeq = 0;
+  let comparacionFotoAbierta = null;
+  let historicoFocoPendiente = null;
+  function historicoFotosPlaceholderHtml() {
+    const nombre = (PD.panel && PD.panel.nombre) || "Panel";
+    return '<section class="historico-fotos" data-historico-fotos>' +
+      "<h4>Histórico del panel «" + escapar(nombre) + "»</h4>" +
+      "<p>Cargando las fotos históricas…</p></section>";
+  }
+  function rutaFotosPanel() {
+    return rutaPaneles() + "/" + encodeURIComponent(PD.panel.id) +
+      "/fotos";
+  }
+  function tamanoFotoLlano(bytes) {
+    const valor = Number(bytes || 0);
+    if (valor < 1024) return valor + " bytes";
+    return (valor / 1024).toLocaleString("es-ES",
+      { maximumFractionDigits: 1 }) + " KB";
+  }
+  function cifraFotoLlana(cifra, resumen) {
+    if (cifra && cifra.valor_formateado) {
+      return cifra.valor_formateado +
+        (cifra.etiqueta ? " (" + cifra.etiqueta + ")" : "");
+    }
+    if (cifra && typeof cifra.valor === "number") {
+      return String(cifra.valor) +
+        (cifra.etiqueta ? " (" + cifra.etiqueta + ")" : "");
+    }
+    return resumen || "sin cifra única";
+  }
+  function historicoFotosHtml(datos) {
+    const panel = datos.panel || {};
+    const fotos = datos.fotos || [];
+    let html = "<h4>Histórico del panel «" +
+      escapar(panel.nombre || "") + "»</h4>" +
+      "<p>Fotos fechadas e inmutables de este panel (definición, " +
+      "agregados y procedencia de ese momento) para comparar tal " +
+      "como se vio, aunque el origen se corrija después. No " +
+      "sustituyen a la cifra viva ni restauran el panel.</p>" +
+      "<p>" + escapar((datos.automatica || {}).texto || "") + "</p>" +
+      "<p>" + escapar(datos.limite_automatica || "") + "</p>" +
+      "<p>" + escapar((datos.retencion || {}).texto || "") + "</p>" +
+      "<p>" + escapar((datos.limites || {}).texto || "") + "</p>";
+    if (Number(panel.num_piezas || 0) > 0) {
+      html += '<button type="button" class="boton" ' +
+        'data-guardar-foto-hoy>Guardar foto de hoy del panel «' +
+        escapar(panel.nombre || "") + "»</button>";
+    } else {
+      html += '<button type="button" class="boton" disabled ' +
+        'data-guardar-foto-hoy>Guardar foto de hoy del panel «' +
+        escapar(panel.nombre || "") + "»</button>" +
+        "<p>Este panel no tiene piezas: añade alguna antes de " +
+        "guardar su foto de hoy.</p>";
+    }
+    html += '<p data-historico-mensaje role="status"></p>';
+    if (!fotos.length) {
+      html += "<p>Todavía no hay fotos guardadas de este panel: el " +
+        "histórico nace vacío. Guarda la foto de hoy o espera al " +
+        "cierre del periodo de comparación.</p>";
+    } else {
+      html += '<ul class="lista-fotos-panel">' + fotos.map((foto) => {
+        const procedencia = foto.procedencia || {};
+        const salidas = (procedencia.salidas || []).map((salida) =>
+          "<p>Salida «" + escapar(salida.salida || "") + "» · " +
+          escapar(salida.periodo || "") + " · " +
+          escapar(salida.frescura || "") + "</p>" +
+          (salida.fuentes || []).map((fuente) =>
+            "<p>Fuente «" + escapar(fuente.nombre || "") + "»" +
+            (fuente.de_donde
+              ? ": " + escapar(fuente.de_donde) : "") +
+            (fuente.llegada_en
+              ? " · llegó el " +
+                escapar(momentoMadridLlano(Date.parse(fuente.llegada_en)))
+              : " · aún sin cargar") + ".</p>").join("")
+        ).join("");
+        const piezas = (foto.piezas || []).map((pieza) =>
+          "<li>«" + escapar(pieza.titulo || "") + "»: " +
+          escapar(cifraFotoLlana(pieza.cifra, pieza.resumen)) +
+          (pieza.declaracion
+            ? " " + escapar(pieza.declaracion) : "") + "</li>").join("");
+        return "<li><strong>" + escapar(foto.periodo_etiqueta) +
+          "</strong> · foto " + escapar(foto.disparador_texto) +
+          " · tomada el " + escapar(foto.tomada_texto) + " · " +
+          escapar(tamanoFotoLlano(foto.tamano_bytes)) + " · " +
+          Number(foto.num_piezas || 0) + " piezas" +
+          "<p>" + escapar((foto.filtros_declarados || []).join(" · ")) +
+          "</p>" +
+          "<details><summary>Procedencia y cifras guardadas de " +
+          "esta foto</summary>" + salidas +
+          "<p>" + escapar(procedencia.nota || "") + "</p>" +
+          "<ul>" + piezas + "</ul></details>" +
+          '<button type="button" class="boton secundario" ' +
+          'data-comparar-foto="' + escapar(foto.id) + '" ' +
+          'aria-label="Comparar lo vivo de hoy con la foto de ' +
+          escapar(foto.periodo_etiqueta) + " tomada el " +
+          escapar(foto.tomada_texto) + '">Comparar con hoy</button>' +
+          "</li>";
+      }).join("") + "</ul>";
+    }
+    html += '<div data-comparacion-foto></div>';
+    return html;
+  }
+  function comparacionFotoHtml(datos) {
+    const foto = datos.foto || {};
+    let html = '<section class="comparacion-foto">' +
+      '<h5 tabindex="-1" data-comparacion-titulo>Comparando con ' +
+      "la foto de " + escapar(foto.periodo_etiqueta || "") +
+      " tomada el " + escapar(foto.tomada_texto || "") + "</h5>" +
+      "<p>" + escapar(datos.declaracion || "") + "</p><ul>";
+    for (const fila of datos.filas || []) {
+      html += "<li><strong>«" + escapar(fila.titulo || "") +
+        "»</strong>";
+      if (fila.hoy) {
+        html += "<p>Hoy (" + escapar(fila.hoy.periodo || "") +
+          "): " + escapar(cifraFotoLlana(fila.hoy.cifra,
+            fila.hoy.resumen)) + ".</p>";
+      }
+      if (fila.foto) {
+        html += "<p>Foto (" + escapar(fila.foto.periodo || "") +
+          ", tomada el " + escapar(fila.foto.tomada_texto || "") +
+          "): " + escapar(cifraFotoLlana(fila.foto.cifra,
+            fila.foto.resumen)) + ".</p>";
+      }
+      if (fila.diferencia) {
+        html += "<p><strong>Diferencia hoy − foto: " +
+          escapar(fila.diferencia.texto) + ".</strong></p>";
+      }
+      if (fila.declaracion) {
+        html += "<p>" + escapar(fila.declaracion) + "</p>";
+      }
+      html += "</li>";
+    }
+    html += "</ul>" +
+      '<button type="button" class="boton secundario" ' +
+      'data-salir-comparacion-foto>Salir de la comparación</button>' +
+      "<p>Al salir, la vista viva queda intacta, con sus filtros, " +
+      "cruce y comparación como estaban.</p></section>";
+    return html;
+  }
+  async function cargarHistoricoFotos(zona, opciones) {
+    const seq = ++historicoFotosSeq;
+    const opts = opciones || {};
+    if (!PD.panel) return;
+    if (!PD.panel.guardado) {
+      /* Panel compuesto aún sin guardar: no se guarda en silencio
+         al abrir; guardar la foto guarda antes el panel, declarado. */
+      zona.innerHTML = "<h4>Histórico del panel «" +
+        escapar(PD.panel.nombre || "") + "»</h4>" +
+        "<p>Este panel aún no está guardado, así que todavía no " +
+        "tiene histórico ni foto automática. Se conservan las " +
+        "fotos de los últimos 13 meses desde su fecha de toma. " +
+        "Al pulsar «Guardar foto de hoy» se guarda primero el " +
+        "panel y después su foto.</p>" +
+        '<button type="button" class="boton" ' +
+        'data-guardar-foto-hoy>Guardar foto de hoy del panel «' +
+        escapar(PD.panel.nombre || "") + "»</button>" +
+        '<p data-historico-mensaje role="status"></p>' +
+        '<div data-comparacion-foto></div>';
+      enlazarBotonesHistorico(zona);
+      return;
+    }
+    try {
+      const datos = await api(rutaFotosPanel());
+      if (seq !== historicoFotosSeq || !zona.isConnected) return;
+      zona.innerHTML = historicoFotosHtml(datos);
+      enlazarBotonesHistorico(zona);
+      if (opts.mensaje) {
+        const mensaje = zona.querySelector("[data-historico-mensaje]");
+        if (mensaje) mensaje.textContent = opts.mensaje;
+      }
+      if (opts.enfocarGuardar) {
+        const boton = zona.querySelector("[data-guardar-foto-hoy]");
+        if (boton) boton.focus({ preventScroll: true });
+      }
+      if (comparacionFotoAbierta) {
+        await mostrarComparacionFoto(zona, comparacionFotoAbierta,
+          { sinFoco: true });
+      }
+      if (historicoFocoPendiente) {
+        const destino = zona.querySelector(historicoFocoPendiente);
+        historicoFocoPendiente = null;
+        if (destino) destino.focus({ preventScroll: true });
+      }
+    } catch (error) {
+      if (seq !== historicoFotosSeq || !zona.isConnected) return;
+      zona.innerHTML = "<h4>Histórico del panel</h4><p>No se ha " +
+        "podido cargar el histórico: " +
+        escapar(detalleErrorLlano(error)) +
+        " Las cifras vivas no se han tocado.</p>";
+    }
+  }
+  async function mostrarComparacionFoto(zona, fotoId, opciones) {
+    const opts = opciones || {};
+    const destino = zona.querySelector("[data-comparacion-foto]");
+    if (!destino) return;
+    destino.innerHTML = "<p>Comparando con la foto…</p>";
+    try {
+      const datos = await api(rutaFotosPanel() + "/" +
+        encodeURIComponent(fotoId) + "/comparar");
+      if (!destino.isConnected) return;
+      comparacionFotoAbierta = fotoId;
+      destino.innerHTML = comparacionFotoHtml(datos);
+      const salir = destino.querySelector(
+        "[data-salir-comparacion-foto]");
+      if (salir) salir.addEventListener("click", () => {
+        comparacionFotoAbierta = null;
+        destino.innerHTML = "";
+        const boton = zona.querySelector(
+          '[data-comparar-foto="' + CSS.escape(fotoId) + '"]');
+        if (boton) boton.focus({ preventScroll: true });
+        anunciar("Comparación contra la foto cerrada. La vista " +
+          "viva sigue intacta.");
+      });
+      if (!opts.sinFoco) {
+        const titulo = destino.querySelector(
+          "[data-comparacion-titulo]");
+        if (titulo) titulo.focus({ preventScroll: true });
+        anunciar("Comparación contra la foto abierta. La cabecera " +
+          "sigue diciendo la frescura viva de hoy.");
+      }
+    } catch (error) {
+      if (!destino.isConnected) return;
+      destino.innerHTML = "<p>No se ha podido comparar con la " +
+        "foto: " + escapar(detalleErrorLlano(error)) + "</p>";
+    }
+  }
+  function enlazarBotonesHistorico(zona) {
+    const guardar = zona.querySelector("[data-guardar-foto-hoy]");
+    if (guardar && !guardar.disabled) {
+      guardar.addEventListener("click", async () => {
+        guardar.disabled = true;
+        guardar.textContent = "Guardando foto…";
+        try {
+          if (!await asegurarPanelGuardado()) {
+            throw new Error("No se ha podido guardar el panel " +
+              "antes de su foto; no se ha guardado ninguna foto.");
+          }
+          const respuesta = await apiJson(rutaFotosPanel(), "POST", {});
+          anunciar(respuesta.anuncio || "Foto de hoy guardada.");
+          await cargarHistoricoFotos(zona, {
+            mensaje: respuesta.anuncio || "Foto de hoy guardada.",
+            enfocarGuardar: true,
+          });
+        } catch (error) {
+          const texto = detalleErrorLlano(error);
+          const mensaje = zona.querySelector(
+            "[data-historico-mensaje]");
+          if (mensaje) mensaje.textContent = texto;
+          anunciar(texto);
+          guardar.disabled = false;
+          guardar.textContent = "Guardar foto de hoy del panel «" +
+            ((PD.panel && PD.panel.nombre) || "") + "»";
+          guardar.focus({ preventScroll: true });
+        }
+      });
+    }
+    zona.querySelectorAll("[data-comparar-foto]")
+      .forEach((boton) => boton.addEventListener("click", () =>
+        mostrarComparacionFoto(zona, boton.dataset.compararFoto)));
+  }
+  function enlazarHistoricoFotos() {
+    const cuerpo = $("procedencia-flotante-cuerpo");
+    if (!cuerpo) return;
+    const zona = cuerpo.querySelector("[data-historico-fotos]");
+    if (zona) cargarHistoricoFotos(zona);
+  }
+  function abrirHistoricoPanel(boton) {
+    /* Entrada al histórico también en paneles manuales o de banco,
+       sin contexto de salida: misma flotante C, mismo foco/Esc. */
+    const zonaFlotante = $("dashboard-procedencia-flotante");
+    if (!PD.panel || !zonaFlotante) return;
+    cerrarMenus();
+    flotanteProcedenciaModo = { tipo: "historico" };
+    focoAntesProcedencia = boton || document.activeElement;
+    selectorFocoProcedencia = "[data-historico-panel]";
+    $("procedencia-flotante-titulo").textContent =
+      "Histórico del panel «" + PD.panel.nombre + "»";
+    $("procedencia-flotante-cuerpo").innerHTML =
+      historicoFotosPlaceholderHtml();
+    enlazarHistoricoFotos();
+    zonaFlotante.hidden = false;
+    posicionarFlotante(zonaFlotante, boton);
+    $("procedencia-flotante-cerrar").focus({ preventScroll: true });
+    anunciar("Histórico del panel abierto. Ciérralo con Esc o " +
+      "con «Cerrar».");
   }
   function actualizarCadenciaEnMemoria(nombre, respuesta) {
     /* Todas las copias de la fuente en el payload cargado dicen lo
@@ -8563,6 +8861,7 @@ const PanelDashboard = (() => {
           const contextoActual = (actual && actual.contexto) || contexto;
           cuerpo.innerHTML = detalleFuentesHtml(contextoActual);
           enlazarCadenciaFuentes(contextoActual);
+          enlazarHistoricoFotos();
           const guardar = cuerpo.querySelector(
             '[data-cadencia-guardar="' + indice + '"]');
           if (guardar) guardar.focus({ preventScroll: true });
@@ -8602,6 +8901,7 @@ const PanelDashboard = (() => {
     $("procedencia-flotante-cuerpo").innerHTML =
       detalleFuentesHtml(contexto);
     enlazarCadenciaFuentes(contexto);
+    enlazarHistoricoFotos();
     zonaFlotante.hidden = false;
     posicionarFlotante(zonaFlotante, boton);
     $("procedencia-flotante-cerrar").focus({ preventScroll: true });
@@ -8648,10 +8948,13 @@ const PanelDashboard = (() => {
         activo.hasAttribute) {
       for (const atributo of ["data-cadencia-select",
           "data-cadencia-dias", "data-cadencia-guardar",
-          "data-cadencia-propuesta"]) {
+          "data-cadencia-propuesta", "data-guardar-foto-hoy",
+          "data-comparar-foto", "data-salir-comparacion-foto"]) {
         if (activo.hasAttribute(atributo)) {
-          selectorFoco = "[" + atributo + '="' +
-            activo.getAttribute(atributo) + '"]';
+          const valorAtributo = activo.getAttribute(atributo);
+          selectorFoco = valorAtributo
+            ? "[" + atributo + '="' + valorAtributo + '"]'
+            : "[" + atributo + "]";
           break;
         }
       }
@@ -8700,6 +9003,10 @@ const PanelDashboard = (() => {
           try { destino.setSelectionRange(cursorFoco, cursorFoco); }
           catch (e) { /* foco basta */ }
         }
+      } else if (selectorFoco.includes("foto")) {
+        /* El histórico se rellena al llegar su lectura: el foco
+           vuelve a su botón equivalente cuando aparece. */
+        historicoFocoPendiente = selectorFoco;
       }
     }
     return true;
@@ -9125,6 +9432,7 @@ const PanelDashboard = (() => {
     if (estado.proyectoId === proyectoId && PD.panel &&
         PD.panel.id === panelId) {
       historialRepintado = repintarHistorialFuentesAbierto();
+      if (historialRepintado) enlazarHistoricoFotos();
       detalleRepintado = await repintarDetalleCifraAbierto();
     }
     pintarResumenActualizacion(estadoFinal);
@@ -10663,6 +10971,8 @@ const PanelDashboard = (() => {
       cerrarMenus();
       abrirGuia(true);
     });
+    document.querySelectorAll("[data-historico-panel]").forEach((boton) =>
+      boton.addEventListener("click", () => abrirHistoricoPanel(boton)));
     $("dashboard-borrar-todo").addEventListener("click", borrarTodoPanel);
     $("dashboard-panel-blanco").addEventListener("click", crearPanelEnBlanco);
     $("modificar-panel-blanco").addEventListener("click", crearPanelEnBlanco);

@@ -2500,6 +2500,33 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
             servicio.restaurar_version_panel_dashboard(proyecto_id, panel_id, version_id)
         )
 
+    # F4 G5 (D3 A): fotos históricas del panel. Listar/comparar solo
+    # lee; guardar es la foto manual de hoy. La automática de cierre
+    # se comprueba al abrir el Dashboard, al ejecutar y al
+    # actualizar, sin ruta propia ni Programar. Sin ruta de edición
+    # ni de restauración: la foto es inmutable.
+    @app.get("/api/proyectos/{proyecto_id}/dashboard/paneles/{panel_id}/fotos")
+    def listar_fotos_panel_dashboard(proyecto_id: str, panel_id: str) -> Any:
+        return _a_jsonable(servicio.listar_fotos_panel(proyecto_id, panel_id))
+
+    @app.post(
+        "/api/proyectos/{proyecto_id}/dashboard/paneles/{panel_id}/fotos",
+        status_code=201,
+    )
+    def guardar_foto_panel_dashboard(proyecto_id: str, panel_id: str) -> Any:
+        return _a_jsonable(servicio.guardar_foto_panel(proyecto_id, panel_id))
+
+    @app.get(
+        "/api/proyectos/{proyecto_id}/dashboard/paneles/{panel_id}"
+        "/fotos/{foto_id}/comparar"
+    )
+    def comparar_foto_panel_dashboard(
+        proyecto_id: str, panel_id: str, foto_id: str
+    ) -> Any:
+        return _a_jsonable(
+            servicio.comparar_foto_panel(proyecto_id, panel_id, foto_id)
+        )
+
     @app.post("/api/proyectos/{proyecto_id}/guardar-cierre")
     def guardar_cierre(proyecto_id: str) -> Any:
         """«Guardar y cerrar» de Informes: cierre registrado con hora."""

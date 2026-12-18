@@ -5,6 +5,32 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.143] - 2026-12-18
+
+### Añadido
+
+- Dashboard F4, Grupo 5 Histórico (D3 A): fotos fechadas e
+  inmutables del panel para comparar tal como se vio, aunque el
+  origen se corrija después. Foto automática al cerrar cada periodo
+  de comparación (semana lunes–domingo, mes de calendario o año,
+  según la granularidad existente) con comprobación perezosa al
+  abrir el Dashboard, al ejecutar y al «Actualizar ahora», fecha
+  real de toma declarada y límite honesto si la aplicación estaba
+  cerrada en el cierre (nunca fechada atrás, sin Programar ni
+  proceso de fondo nuevo), y botón «Guardar foto de hoy» en el
+  detalle C nombrando el panel. La foto guarda definición +
+  agregados ya calculados de cada pieza (detalle sin filas,
+  declarado) + procedencia/frescura de ese momento, sin secretos
+  ni ids técnicos; retención de 13 meses declarada en el propio
+  histórico, límites acotados por panel y por foto también en
+  servidor, migración 0016 con índice único parcial que hace la
+  automática idempotente en la base. Comparar contra una foto
+  enseña hoy, foto con su fecha y diferencia por pieza, declara
+  sin pareja y no resta recortes distintos sin declararlo; la
+  cabecera y el reloj siguen diciendo la frescura viva. Borrar un
+  panel se lleva sus fotos (avisado antes) y copiarlo a otro
+  proyecto no copia cifras ni fotos (declarado antes).
+
 ## [0.11.142] - 2026-12-18
 
 ### Corregido

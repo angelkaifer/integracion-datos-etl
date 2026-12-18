@@ -32,6 +32,7 @@ from sqlalchemy import (
     Column,
     Float,
     ForeignKey,
+    Index,
     Integer,
     MetaData,
     String,
@@ -42,6 +43,7 @@ from sqlalchemy import (
     func,
     insert,
     select,
+    text,
     update,
 )
 from sqlalchemy import Table as TablaSql
@@ -636,6 +638,54 @@ tabla_dashboard_versiones = TablaSql(
     Column("orden", Integer, nullable=False),
 )
 
+# F4 G5 (D3 A): foto histórica del panel. No es una versión (solo
+# composición, restaurable y podada a 30) ni una copia de informe
+# (filas congeladas): guarda definición + agregados ya calculados +
+# procedencia/frescura de ese momento, inmutable, con retención de
+# 13 meses. La automática es una por panel y periodo cerrado: el
+# índice único parcial hace la idempotencia en la propia base, no
+# solo en código. Las manuales no llevan clave de periodo y pueden
+# repetirse.
+tabla_dashboard_fotos_panel = TablaSql(
+    "dashboard_fotos_panel",
+    metadatos,
+    Column("id", String, primary_key=True),
+    Column(
+        "panel_id",
+        String,
+        ForeignKey("dashboard_paneles.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column(
+        "proyecto_id",
+        String,
+        ForeignKey("proyectos.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("disparador", String, nullable=False),
+    Column("clave_periodo", String, nullable=True),
+    Column("granularidad", String, nullable=True),
+    Column("periodo_etiqueta", String, nullable=False),
+    Column("tomada_en", String, nullable=False),
+    Column("definicion_json", Text, nullable=False),
+    Column("agregados_json", Text, nullable=False),
+    Column("procedencia_json", Text, nullable=False),
+    Column("version_esquema", Integer, nullable=False, server_default="1"),
+    Column("tamano_bytes", Integer, nullable=False, server_default="0"),
+    Column("orden", Integer, nullable=False),
+    Index(
+        "uq_dashboard_fotos_cierre",
+        "panel_id",
+        "clave_periodo",
+        "granularidad",
+        unique=True,
+        sqlite_where=text("disparador = 'cierre'"),
+        postgresql_where=text("disparador = 'cierre'"),
+    ),
+)
+
 
 
 def _fecha_a_texto(fecha: datetime) -> str:
@@ -1110,6 +1160,26 @@ def _panel_dashboard_de_fila(fila: Any) -> dict:
         "orden": fila.orden,
         "creado_en": _fecha_de_texto(fila.creado_en),
         "actualizado_en": _fecha_de_texto(fila.actualizado_en),
+    }
+
+
+def _foto_panel_de_fila(fila: Any) -> dict:
+    """Fila de dashboard_fotos_panel a dict con sus tres documentos."""
+    return {
+        "id": fila.id,
+        "panel_id": fila.panel_id,
+        "proyecto_id": fila.proyecto_id,
+        "disparador": fila.disparador,
+        "clave_periodo": fila.clave_periodo,
+        "granularidad": fila.granularidad,
+        "periodo_etiqueta": fila.periodo_etiqueta,
+        "tomada_en": _fecha_de_texto(fila.tomada_en),
+        "definicion": json.loads(fila.definicion_json),
+        "agregados": json.loads(fila.agregados_json),
+        "procedencia": json.loads(fila.procedencia_json),
+        "version_esquema": fila.version_esquema,
+        "tamano_bytes": fila.tamano_bytes,
+        "orden": fila.orden,
     }
 
 
@@ -2728,6 +2798,107 @@ class RepositorioSql:
             }
             for fila in filas
         ]
+
+    # -- Fotos históricas del panel (F4 G5, D3 A) -----------------------
+
+    def guardar_foto_panel_dashboard(self, foto: dict) -> bool:
+        """Guarda una foto histórica inmutable; True si quedó guardada.
+
+        La automática de un cierre ya fotografiado no se duplica: si
+        ya existe foto de cierre de ese panel, periodo y
+        granularidad, devuelve False sin tocar la existente (el
+        índice único parcial lo garantiza también entre procesos).
+        Nunca actualiza una foto: no hay camino de edición.
+        """
+        from sqlalchemy.exc import IntegrityError
+
+        with _sin_espacio_en_llano(), self.motor.begin() as conexion:
+            if foto.get("disparador") == "cierre":
+                existe = conexion.execute(
+                    select(tabla_dashboard_fotos_panel.c.id).where(
+                        tabla_dashboard_fotos_panel.c.panel_id == foto["panel_id"],
+                        tabla_dashboard_fotos_panel.c.disparador == "cierre",
+                        tabla_dashboard_fotos_panel.c.clave_periodo
+                        == foto.get("clave_periodo"),
+                        tabla_dashboard_fotos_panel.c.granularidad
+                        == foto.get("granularidad"),
+                    )
+                ).first()
+                if existe:
+                    return False
+            orden = conexion.execute(
+                select(
+                    func.coalesce(func.max(tabla_dashboard_fotos_panel.c.orden), 0)
+                ).where(tabla_dashboard_fotos_panel.c.panel_id == foto["panel_id"])
+            ).scalar_one()
+            try:
+                with conexion.begin_nested():
+                    conexion.execute(
+                        insert(tabla_dashboard_fotos_panel).values(
+                            id=foto["id"],
+                            panel_id=foto["panel_id"],
+                            proyecto_id=foto["proyecto_id"],
+                            disparador=foto["disparador"],
+                            clave_periodo=foto.get("clave_periodo"),
+                            granularidad=foto.get("granularidad"),
+                            periodo_etiqueta=foto["periodo_etiqueta"],
+                            tomada_en=_fecha_a_texto(foto["tomada_en"]),
+                            definicion_json=json.dumps(
+                                foto["definicion"], ensure_ascii=False),
+                            agregados_json=json.dumps(
+                                foto["agregados"], ensure_ascii=False),
+                            procedencia_json=json.dumps(
+                                foto["procedencia"], ensure_ascii=False),
+                            version_esquema=int(foto.get("version_esquema") or 1),
+                            tamano_bytes=int(foto.get("tamano_bytes") or 0),
+                            orden=int(orden) + 1,
+                        )
+                    )
+            except IntegrityError:
+                if foto.get("disparador") == "cierre":
+                    return False
+                raise
+        return True
+
+    def listar_fotos_panel_dashboard(self, panel_id: str) -> list[dict]:
+        """Fotos históricas del panel, la más reciente primero."""
+        with self.motor.connect() as conexion:
+            filas = conexion.execute(
+                select(tabla_dashboard_fotos_panel)
+                .where(tabla_dashboard_fotos_panel.c.panel_id == panel_id)
+                .order_by(tabla_dashboard_fotos_panel.c.orden.desc())
+            ).all()
+        return [_foto_panel_de_fila(fila) for fila in filas]
+
+    def obtener_foto_panel_dashboard(self, foto_id: str) -> dict | None:
+        """Una foto histórica por id, o None si no existe."""
+        with self.motor.connect() as conexion:
+            fila = conexion.execute(
+                select(tabla_dashboard_fotos_panel).where(
+                    tabla_dashboard_fotos_panel.c.id == foto_id)
+            ).first()
+        return _foto_panel_de_fila(fila) if fila else None
+
+    def purgar_fotos_panel_dashboard(
+        self, panel_id: str, limite: datetime
+    ) -> int:
+        """Purga las fotos tomadas antes del límite de retención.
+
+        La foto que cumple exactamente el límite se conserva: solo
+        se purga la que lo supera (más de 13 meses, F4 G5).
+
+        Returns:
+            Cuántas fotos se purgaron.
+        """
+        with self.motor.begin() as conexion:
+            resultado = conexion.execute(
+                delete(tabla_dashboard_fotos_panel).where(
+                    tabla_dashboard_fotos_panel.c.panel_id == panel_id,
+                    tabla_dashboard_fotos_panel.c.tomada_en
+                    < _fecha_a_texto(limite),
+                )
+            )
+        return int(resultado.rowcount or 0)
 
     def espacio_libre_bytes(self) -> int | None:
         """Bytes libres en el disco del archivo SQLite, o ``None``.

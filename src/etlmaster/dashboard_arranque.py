@@ -740,6 +740,112 @@ def _periodo_anterior(inicio: datetime, granularidad: str) -> datetime:
     return inicio.replace(year=inicio.year - 1)
 
 
+_MESES_LLANOS = (
+    "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+    "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+)
+
+
+def etiqueta_periodo_llana(clave: str, granularidad: str) -> str:
+    """Periodo nombrado en llano: «marzo de 2026», «semana del 09/03/2026»."""
+    if granularidad == "mes":
+        ano, mes = clave.split("-")[:2]
+        return f"{_MESES_LLANOS[int(mes) - 1]} de {ano}"
+    if granularidad == "semana":
+        ano, mes, dia = clave.split("-")[:3]
+        return f"semana del {dia}/{mes}/{ano}"
+    if granularidad == "dia":
+        ano, mes, dia = clave.split("-")[:3]
+        return f"{dia}/{mes}/{ano}"
+    return clave
+
+
+def _inicio_de_clave_periodo(clave: str, granularidad: str) -> datetime | None:
+    """Inicio de calendario de una clave de periodo, o None si no encaja."""
+    try:
+        if granularidad == "mes":
+            ano, mes = clave.split("-")[:2]
+            return datetime(int(ano), int(mes), 1)
+        if granularidad in ("semana", "dia"):
+            ano, mes, dia = clave.split("-")[:3]
+            return datetime(int(ano), int(mes), int(dia))
+        if granularidad == "ano":
+            return datetime(int(clave), 1, 1)
+    except (ValueError, IndexError):
+        return None
+    return None
+
+
+def periodo_cerrado_para_foto(perfil: dict, ahora: datetime) -> dict:
+    """Periodo de comparación ya cerrado que toca fotografiar (F4 G5).
+
+    Se apoya en la granularidad de comparación existente del perfil
+    (semana lunes–domingo, mes de calendario, año), sin calendario
+    paralelo. Candidato: el periodo más reciente presente en los
+    datos cuyo cierre ya pasó según ``ahora`` (fecha de negocio,
+    Europe/Madrid, sin zona). Sin periodo fiable no se inventa:
+    sin columna de tiempo, con un solo periodo, sin ejecutar o con
+    granularidad diaria/horaria se devuelve el motivo en llano.
+
+    Returns:
+        Dict {clave, granularidad, etiqueta, inicio, fin} del periodo
+        cerrado, o {motivo} en llano si no hay foto automática.
+    """
+    rango = perfil.get("rango_tiempo") or {}
+    granularidad = rango.get("granularidad_comparacion")
+    if not perfil.get("temporal") or not granularidad:
+        if perfil.get("temporal_rota"):
+            return {"motivo": (
+                "La columna de tiempo de esta salida está rota, así que "
+                "no hay periodo de comparación fiable y no se guarda "
+                "foto automática al cerrar el periodo. La foto manual "
+                "de hoy sigue disponible.")}
+        return {"motivo": (
+            "Esta salida no tiene columna de tiempo, así que no hay "
+            "periodo de comparación que cerrar y no se guarda foto "
+            "automática. La foto manual de hoy sigue disponible.")}
+    estado = perfil.get("estado_datos") or {}
+    if estado.get("codigo") == "sin_ejecutar" or not estado.get("ejecutado_en"):
+        return {"motivo": (
+            "La salida aún no se ha ejecutado: sin cifras ejecutadas "
+            "no se guarda foto automática al cerrar el periodo. "
+            "Ejecuta la transformación y la comprobación se hará "
+            "entonces; la foto manual de hoy sigue disponible.")}
+    periodos = perfil.get("periodos") or []
+    if len(periodos) < 2:
+        return {"motivo": (
+            "Solo hay un periodo en los datos: sin periodo anterior "
+            "con el que comparar no se guarda foto automática al "
+            "cerrar el periodo. La foto manual de hoy sigue "
+            "disponible.")}
+    if granularidad not in ("semana", "mes", "ano"):
+        return {"motivo": (
+            "El periodo de comparación de estos datos es diario, así "
+            "que no se guarda foto automática al cerrar el periodo "
+            "(la automática es de semana, mes o año). La foto manual "
+            "de hoy sigue disponible.")}
+    ahora_sin_zona = ahora.replace(tzinfo=None) if ahora.tzinfo else ahora
+    for periodo in reversed(periodos):
+        clave = str(periodo.get("valor") or "")
+        inicio = _inicio_de_clave_periodo(clave, granularidad)
+        if inicio is None:
+            continue
+        fin = _siguiente_periodo(inicio, granularidad)
+        if fin <= ahora_sin_zona:
+            return {
+                "clave": clave,
+                "granularidad": granularidad,
+                "etiqueta": etiqueta_periodo_llana(clave, granularidad),
+                "inicio": inicio.isoformat(),
+                "fin": fin.isoformat(),
+            }
+    return {"motivo": (
+        "El periodo de comparación más reciente aún no ha cerrado: "
+        "la foto automática se guardará cuando cierre y se abra el "
+        "Dashboard, se ejecute o se actualice. La foto manual de "
+        "hoy sigue disponible.")}
+
+
 def _imposible_rapido(valor: Any, tipo: str) -> bool | None:
     """Imposible seguro sin clasificar; None = hay que preguntar a encaja."""
     if tipo in ("numero", "porcentaje"):
