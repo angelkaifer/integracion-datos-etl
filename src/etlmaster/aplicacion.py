@@ -15455,10 +15455,25 @@ class Servicio:
                     + ": las cifras siguen siendo las de la última "
                     "ejecución completa.")
             if traidas:
+                # La coletilla dice lo que pasó de verdad: detenida
+                # no es caída y no se habla de una fuente caída que
+                # no cayó (QA 0.11.138, P14).
+                if fallos and detenida:
+                    cuando = (
+                        "cuando la fuente caída vuelva, pulsa "
+                        "«Actualizar ahora» otra vez para traer lo "
+                        "que falta, o")
+                elif fallos:
+                    cuando = (
+                        "cuando la fuente caída vuelva, pulsa "
+                        "«Actualizar ahora» otra vez o")
+                else:
+                    cuando = (
+                        "cuando quieras, pulsa «Actualizar ahora» "
+                        "otra vez para traer lo que falta, o")
                 partes.append(
                     "Lo que sí ha llegado queda en el historial como "
-                    "dato nuevo sin ejecutar; cuando la fuente caída "
-                    "vuelva, pulsa «Actualizar ahora» otra vez o "
+                    "dato nuevo sin ejecutar; " + cuando + " "
                     "«▶ Ejecutar transformación» para recalcular con "
                     "lo cargado.")
             registro["resumen"] = " ".join(partes)
@@ -15496,6 +15511,15 @@ class Servicio:
         ejecucion = resultado.get("ejecucion") or {}
         registro["ejecutado"] = True
         registro["ejecucion_resumen"] = ejecucion.get("resumen") or ""
+        # Detener corta entre pasos: si se pidió cuando ya no
+        # quedaban pasos por cortar, el recálculo completa y se
+        # declara, no se calla ni se finge detenido (P14).
+        nota_detener_tarde = (
+            " Se pidió detener, pero el recálculo ya estaba "
+            "terminando y ha completado entre pasos sin nada a "
+            "medias."
+            if detener.is_set()
+            and ejecucion.get("estado") != "detenida" else "")
         if ejecucion.get("estado") == "detenida":
             registro["detenida"] = True
             registro["resumen"] = (
@@ -15533,6 +15557,7 @@ class Servicio:
                 "ya cargado; la llegada de cada fuente sigue siendo "
                 "la de antes. "
                 + str(registro["ejecucion_resumen"]))
+        registro["resumen"] += nota_detener_tarde
 
     def _texto_no_traida(
         self, fuente: Fuente, clase: str, *, solo_recalcular: bool
@@ -15610,11 +15635,25 @@ class Servicio:
         registro = self._actualizaciones_en_curso.get(proyecto_id)
         if registro is not None:
             registro["detener"].set()
-            registro["resumen"] = (
-                "Deteniendo: la fuente que esté llegando termina su "
-                "espera (hasta 15 s en web, 10 s en base de datos) y "
-                "lo ya llegado quedará declarado; no se traerá "
-                "ninguna más ni se recalculará a medias.")
+            # El texto dice la fase real (QA 0.11.138, P14): ya
+            # recalculando no hay ninguna fuente llegando; se corta
+            # entre pasos y, si ya está terminando, puede completar
+            # y el resumen final lo declarará.
+            if registro.get("fase") == "ejecutando":
+                registro["resumen"] = (
+                    "Deteniendo el recálculo: se cortará entre "
+                    "pasos, como el Detener de siempre, y el "
+                    "resultado anterior se conservará marcado; si "
+                    "ya está terminando puede completar y el "
+                    "resumen lo declarará. Ningún resultado a "
+                    "medias se presentará como bueno.")
+            else:
+                registro["resumen"] = (
+                    "Deteniendo: la fuente que esté llegando "
+                    "termina su espera (hasta 15 s en web, 10 s en "
+                    "base de datos) y lo ya llegado quedará "
+                    "declarado; no se traerá ninguna más ni se "
+                    "recalculará a medias.")
         return self.estado_actualizacion(proyecto_id)
 
     def dashboard(self, proyecto_id: str) -> dict:

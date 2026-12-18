@@ -9,6 +9,7 @@ Sheets se siembra con el arnés simulado existente (cliente Google
 falso); Sheets real queda declarado como hueco en el informe.
 """
 import json
+import socket
 import sqlite3
 import time
 from datetime import UTC, datetime, timedelta
@@ -436,6 +437,10 @@ def test_p14_detener_entre_fuentes_honesto(servicio, monkeypatch):
     estados = [f["estado"] for f in estado["fuentes"]]
     assert "detenida" in estados
     assert "detenida" in estado["resumen"].lower()
+    # Detenida no es caída: el resumen no habla de una fuente caída
+    # que no cayó (parcial P14 de la QA 0.11.138).
+    assert "fuente caída" not in estado["resumen"]
+    assert "cuando quieras" in estado["resumen"]
     # Lo ya llegado queda en el historial, declarado.
     historiales = [f["historial_total"]
                    for f in _contexto(servicio, pid)["fuentes"]]
@@ -568,7 +573,18 @@ def test_p1_p12_p15_p19_js_boton_dialogo_resumen_y_f3():
     assert "filtrosAntes" in JS
     assert "interaccionAntes" in JS
     assert "descriptorFocoActual" in JS
-    assert "restaurarFoco(foco)" in JS
+    assert "restaurarFocoActualizacion(foco)" in JS
+    # Una sola restaurarFoco (la de zona de F2/F3): la de G4 se llama
+    # restaurarFocoActualizacion y no la sombrea por hoisting, que
+    # rompía la devolución del foco al repintar (P15).
+    assert JS.count("function restaurarFoco(") == 1
+    assert "function restaurarFocoActualizacion(descriptor)" in JS
+    # El anuncio al detener es el resumen del servidor, honesto por
+    # fase, no un texto fijo de «la fuente que esté llegando» (P14).
+    detener_js = JS.split("async function detenerActualizacion()", 1)[1]
+    detener_js = detener_js.split("async function", 1)[0]
+    assert "estadoNuevo.resumen" in detener_js
+    assert "fuente que esté" not in detener_js
     # Resumen por fuente que no caduca y se anuncia.
     assert "resumen-actualizacion" in JS
     assert "resumen-actualizacion" in HTML
@@ -578,8 +594,212 @@ def test_p1_p12_p15_p19_js_boton_dialogo_resumen_y_f3():
     assert "#dialogo-actualizar-ahora" in HTML
 
 
-def test_version_01138():
-    assert __version__ == "0.11.138"
-    assert 'version = "0.11.138"' in \
+def test_p14_caida_y_detenida_a_la_vez_resumen_honesto(
+        servicio, monkeypatch):
+    """Una llega, otra cae y la tercera se detiene: ambas verdades."""
+    pid = servicio.crear_proyecto("Tienda")["id"]
+    fase = {"actualizar": False}
+
+    def leer(direccion, **_kw):
+        if not fase["actualizar"]:
+            return ["fecha", "importe"], [dict(f) for f in FILAS3], "csv"
+        if direccion.endswith("b.csv"):
+            time.sleep(0.4)
+            raise ValueError("La dirección no responde (404).")
+        return ["fecha", "importe"], [dict(f) for f in FILAS4], "csv"
+
+    monkeypatch.setattr(aplicacion.fuentes_web, "leer_archivo_url", leer)
+    ids = []
+    for nombre in ("a.csv", "b.csv", "c.csv"):
+        fuente = servicio.cargar_url(pid, f"https://ejemplo.es/{nombre}")
+        ids.append(fuente["id"])
+    salida_id = _conectar(servicio, pid, ids)
+    servicio.ejecutar_transformacion(pid)
+    fase["actualizar"] = True
+    servicio.iniciar_actualizacion(pid, salida_id)
+    time.sleep(0.15)  # a.csv ya llegó; b.csv está en curso y caerá
+    servicio.detener_actualizacion(pid)
+    estado = _esperar(servicio, pid)
+    assert estado["detenida"] is True
+    assert estado["ejecutado"] is False
+    estados = [f["estado"] for f in estado["fuentes"]]
+    assert estados == ["llego", "fallo", "detenida"], estados
+    assert "Actualización detenida" in estado["resumen"]
+    assert "una fuente no ha llegado" in estado["resumen"]
+    assert "cuando la fuente caída vuelva" in estado["resumen"]
+
+
+def _pasos_lentos(monkeypatch, segundos=0.3, al_terminar_extra=None):
+    """Ejecución real con pasos lentos sembrados (detener entre pasos)."""
+    original = aplicacion.ejecutar_flujo
+
+    def lento(nodos, conexiones, tablas, **kwargs):
+        al_empezar = kwargs.get("al_empezar_paso")
+        al_terminar = kwargs.get("al_terminar_paso")
+
+        def empezar(nodo, paso, total):
+            if al_empezar:
+                al_empezar(nodo, paso, total)
+            time.sleep(segundos)
+
+        def terminar(nodo, resultado, paso, total):
+            if al_terminar:
+                al_terminar(nodo, resultado, paso, total)
+            if al_terminar_extra:
+                al_terminar_extra(nodo, paso, total)
+
+        kwargs["al_empezar_paso"] = empezar
+        kwargs["al_terminar_paso"] = terminar
+        return original(nodos, conexiones, tablas, **kwargs)
+
+    monkeypatch.setattr(aplicacion, "ejecutar_flujo", lento)
+
+
+def test_p14_detener_ya_ejecutando_entre_pasos_concluyente(
+        servicio, monkeypatch):
+    pid, _fid, salida_id, origen = _proyecto_url(
+        servicio, monkeypatch, FILAS3)
+    assert _suma_salida(servicio, pid, salida_id) == (60, 3)
+    origen["filas"] = [dict(f) for f in FILAS4]  # llegará 100
+    _pasos_lentos(monkeypatch)
+    servicio.iniciar_actualizacion(pid, salida_id)
+    limite = time.time() + 10
+    while servicio.estado_actualizacion(pid)["fase"] != "ejecutando":
+        assert time.time() < limite
+        time.sleep(0.02)
+    al_detener = servicio.detener_actualizacion(pid)
+    # Ya recalculando no hay fuente llegando: el texto es entre pasos.
+    assert "entre pasos" in al_detener["resumen"]
+    assert "fuente que esté llegando" not in al_detener["resumen"]
+    estado = _esperar(servicio, pid)
+    assert estado["detenida"] is True
+    assert "Recálculo detenido entre pasos" in estado["resumen"]
+    assert "fuente caída" not in estado["resumen"]
+    # Lo llegado queda en el historial; las cifras son las anteriores.
+    assert _contexto(servicio, pid)["fuentes"][0]["historial_total"] == 2
+    assert _suma_salida(servicio, pid, salida_id) == (60, 3)
+
+
+def test_p14_detener_tarde_que_completa_se_declara(
+        servicio, monkeypatch):
+    """Detener tras el último paso: completa y el resumen lo dice."""
+    pid, _fid, salida_id, origen = _proyecto_url(
+        servicio, monkeypatch, FILAS3)
+    origen["filas"] = [dict(f) for f in FILAS4]
+
+    def detener_al_final(_nodo, paso, total):
+        if paso == total:
+            servicio.detener_actualizacion(pid)
+
+    _pasos_lentos(monkeypatch, segundos=0.01,
+                  al_terminar_extra=detener_al_final)
+    estado = _actualizar(servicio, pid, salida_id)
+    assert estado["ejecutado"] is True
+    assert estado["detenida"] is False
+    assert "Se pidió detener, pero el recálculo ya estaba " \
+        "terminando" in estado["resumen"]
+    assert _suma_salida(servicio, pid, salida_id) == (100, 4)
+
+
+def test_p15_js_comparacion_detalle_foco_y_edicion_sin_guardar():
+    """P15 por trozos: qué conserva terminarActualizacion de verdad."""
+    trozo = JS.split("async function terminarActualizacion(", 1)[1]
+    trozo = trozo.split("function pintarResumenActualizacion", 1)[0]
+    # Comparación y cruce viven en arranque.interaccion: se fotografían
+    # antes de repintar y se restauran si el repintado los pierde,
+    # tras éxito y tras fallo (el trozo no distingue: siempre corre).
+    assert "interaccionAntes" in trozo
+    assert "definicion().arranque.interaccion = interaccionAntes" in trozo
+    assert "filtrosAntes" in trozo
+    # Detalle abierto: su estado (PD.detalleEstado) no se limpia aquí.
+    assert "detalleEstado.clear" not in trozo
+    assert "detalleEstado" not in trozo
+    # Foco: se captura antes y se devuelve al final.
+    assert "descriptorFocoActual()" in trozo
+    assert "restaurarFocoActualizacion(foco)" in trozo
+    # Edición sin guardar: en sesión el panel local no se sustituye,
+    # las cifras se recalculan en sitio y nada se guarda en silencio.
+    assert "if (editando && PD.editando && estadoFinal.ejecutado)" in trozo
+    assert "recalcularAfectadas(" in trozo
+    assert "guardarSesion" not in trozo
+    assert "sucioSesion = false" not in trozo
+    # Y pintar() tampoco pisa el panel local mientras se edita.
+    pintar = JS.split("function pintar(dashboard)", 1)[1][:4000]
+    assert "} else if (!PD.editando) {" in pintar
+
+
+def test_p18_servidor_cuota_antes_de_guardar_sin_carga_nueva(
+        servicio, monkeypatch):
+    pid, _fid, salida_id, origen = _proyecto_url(
+        servicio, monkeypatch, FILAS3)
+    origen["filas"] = [dict(f) for f in FILAS4]
+    servicio.modo_servidor = True
+    estimados = []
+
+    def cuota(estimado):
+        estimados.append(estimado)
+        raise ValueError("Has llegado al límite de espacio de tu cuenta.")
+
+    servicio.comprobar_cuota_carga = cuota
+    estado = _actualizar(servicio, pid, salida_id)
+    assert estimados and estimados[0] > 0  # cuota comprobada de verdad
+    assert estado["fuentes"][0]["estado"] == "fallo"
+    assert "límite de espacio" in estado["fuentes"][0]["texto"]
+    assert estado["ejecutado"] is False
+    assert _contexto(servicio, pid)["fuentes"][0]["historial_total"] == 1
+    assert _suma_salida(servicio, pid, salida_id) == (60, 3)
+
+
+def test_p18_servidor_ip_fijada_en_actualizacion_bd(
+        servicio, monkeypatch):
+    pid, fuente, salida_id, _vistas = _proyecto_bd_servidor(
+        servicio, monkeypatch)
+    fijadas = []
+
+    def leer_bd(tipo, servidor, puerto, base, usuario, contrasena,
+                tabla, direccion_fijada=None):
+        fijadas.append(direccion_fijada)
+        return ["fecha", "importe"], [dict(f) for f in FILAS4]
+
+    monkeypatch.setattr(aplicacion.bases_datos, "leer_tabla_bd", leer_bd)
+    resoluciones = []
+
+    def resolver(*args, **kwargs):
+        resoluciones.append(args)
+        if len(resoluciones) > 1:
+            raise AssertionError("no se debe resolver dos veces")
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "",
+                 ("93.184.216.34", 5432))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", resolver)
+    servicio.modo_servidor = True
+    estado = _actualizar(servicio, pid, salida_id, contrasenas=[{
+        "nombre": fuente["nombre"], "tabla": "ventas",
+        "contrasena": "secreta-bd-g4"}])
+    assert estado["fuentes"][0]["estado"] == "sin_cambios"
+    # La IP pública validada viaja al lector tal cual, resuelta una vez.
+    assert fijadas == ["93.184.216.34"]
+    assert len(resoluciones) == 1
+    # Destino interno en servidor: rechazado sin llegar a conectar.
+    guardada = servicio.repo.listar_fuentes(pid)[0]
+    servicio.repo.guardar_fuente(Fuente(
+        id=guardada.id, proyecto_id=pid, nombre=guardada.nombre,
+        tipo_archivo=guardada.tipo_archivo,
+        huella_sha256=guardada.huella_sha256,
+        columnas=guardada.columnas, creado_en=guardada.creado_en,
+        origen=guardada.origen, identidad=guardada.identidad,
+        detalle={**guardada.detalle, "servidor": "127.0.0.1"}))
+    estado = _actualizar(servicio, pid, salida_id, contrasenas=[{
+        "nombre": fuente["nombre"], "tabla": "ventas",
+        "contrasena": "secreta-bd-g4"}])
+    assert estado["fuentes"][0]["estado"] == "fallo"
+    assert "red interna" in estado["fuentes"][0]["texto"]
+    assert fijadas == ["93.184.216.34"]  # no conectó otra vez
+    assert estado["ejecutado"] is False
+
+
+def test_version_01139():
+    assert __version__ == "0.11.139"
+    assert 'version = "0.11.139"' in \
         (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.138" in HTML
+    assert "dashboard.js?v=0.11.139" in HTML

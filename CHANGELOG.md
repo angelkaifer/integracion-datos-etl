@@ -5,6 +5,24 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.139] - 2026-12-18
+
+### Corregido
+
+- Dashboard F4, corrección Grupo 4 tras QA ciega de 0.11.138
+  (20 = 15 cumple + 5 parcial + 0 defecto): el resumen de una
+  actualización detenida ya no dice «cuando la fuente caída
+  vuelva» si ninguna fuente cayó (detenida no es caída; si hubo
+  caída y detención a la vez, el resumen dice ambas verdades).
+  Detener ya en la fase de recálculo habla de cortar entre pasos,
+  como el Detener de siempre, y no de «la fuente que esté
+  llegando»; si se pide detener cuando el recálculo ya está
+  terminando y completa, el resumen lo declara en vez de callarlo
+  o fingirlo detenido. El anuncio al detener es ese mismo resumen
+  honesto por fase. Además, la devolución del foco al terminar de
+  actualizar ya no sombrea la de los repintados del panel. Sin
+  tocar Programar.
+
 ## [0.11.138] - 2026-12-18
 
 ### Añadido

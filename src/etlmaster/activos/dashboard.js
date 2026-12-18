@@ -8797,7 +8797,10 @@ const PanelDashboard = (() => {
     }
     return null;
   }
-  function restaurarFoco(descriptor) {
+  /* Nombre distinto de restaurarFoco(zona, capturado) de F2/F3:
+     con el mismo nombre, esta declaración sombreaba aquella por
+     hoisting y la devolución del foco al repintar no funcionaba. */
+  function restaurarFocoActualizacion(descriptor) {
     if (!descriptor) return;
     if (document.activeElement &&
         document.activeElement !== document.body) return;
@@ -8878,7 +8881,7 @@ const PanelDashboard = (() => {
     pintarContexto();
     pintarBotonEjecutar();
     pintarResumenActualizacion(estadoFinal);
-    restaurarFoco(foco);
+    restaurarFocoActualizacion(foco);
     anunciar(estadoFinal.resumen +
       " El detalle por fuente está en el aviso de la cabecera.");
   }
@@ -8931,9 +8934,12 @@ const PanelDashboard = (() => {
         "/api/proyectos/" + encodeURIComponent(proyectoId) +
         "/dashboard/actualizar-ahora/detener", "POST", {});
       aplicarEstadoActualizacion(estadoNuevo);
-      anunciar("Deteniendo la actualización: la fuente que esté " +
-        "llegando termina su espera y lo ya llegado quedará " +
-        "declarado; no se traerá ninguna más.");
+      /* El anuncio es el resumen del servidor, honesto por fase:
+         trayendo habla de la fuente en curso y ya recalculando
+         habla de cortar entre pasos, nunca de una fuente que ya
+         no está llegando. */
+      anunciar((estadoNuevo && estadoNuevo.resumen) ||
+        "Deteniendo la actualización.");
     } catch (error) {
       anunciar("No se ha podido pedir la detención: " +
         ((error && error.message) || "error desconocido"));
@@ -9064,7 +9070,7 @@ const PanelDashboard = (() => {
       "[data-detener-actualizacion]");
     if (botonDetenerAct) botonDetenerAct.addEventListener("click", () =>
       detenerActualizacion());
-    if (focoCabecera) restaurarFoco(focoCabecera);
+    if (focoCabecera) restaurarFocoActualizacion(focoCabecera);
     tardeEnPantalla = claveTardeEnPantalla();
     programarRelojLlegada();
   }
