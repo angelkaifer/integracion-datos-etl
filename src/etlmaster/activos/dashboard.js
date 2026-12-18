@@ -78,6 +78,8 @@ const PanelDashboard = (() => {
         !zona.contains(activo)) return null;
     const datos = { ...activo.dataset };
     return { datos, id: activo.id || "", etiqueta: activo.tagName,
+      ariaLabel: activo.getAttribute
+        ? activo.getAttribute("aria-label") : null,
       valor: activo.value, texto: (activo.textContent || "").trim().slice(0, 80),
       /* Selección/cursor del campo de texto: al repintar se repone
          tal cual (grupo 2, F2-3: Enter en el rango no mueve el
@@ -121,6 +123,62 @@ const PanelDashboard = (() => {
           nodo.value === capturado.valor) &&
         (claves.length || (nodo.textContent || "").trim().slice(0, 80) === capturado.texto));
       if (destino && esRango) capturado.valor = undefined;
+    }
+    if (!destino && capturado.datos.geoVer !== undefined) {
+      /* «Ver» del mapa al bajar de nivel (parciales 1/5/16 QA
+         Grupo 6 F3): en el nivel de datos los botones «Ver»
+         desaparecen y no hay equivalente exacto; el foco va a
+         la miga del nivel al que se bajó, dentro de la misma
+         pieza, para seguir tabulando desde ahí y no desde BODY. */
+      const tarjetaGeo = zona.dataset &&
+          zona.dataset.pieza === capturado.datos.geoPieza
+        ? zona
+        : zona.querySelector('[data-pieza="' +
+            CSS.escape(capturado.datos.geoPieza || "") + '"]');
+      if (tarjetaGeo) {
+        destino = tarjetaGeo.querySelector(
+          '[data-geo-nivel="provincia"]') ||
+          tarjetaGeo.querySelector('[data-geo-nivel="comunidad"]');
+      }
+    }
+    if (!destino && capturado.ariaLabel) {
+      /* Equivalente por nombre dentro de la misma pieza: el
+         índice de «Filtrar» en el mapa cambia al recortarse y
+         el dataset ya no casa, pero «Filtrar por Sevilla» sigue
+         ahí; sin esto el respaldo dejaba el foco en la tarjeta
+         y se perdía el botón exacto que G2 ya devolvía. */
+      for (const valor of Object.values(capturado.datos)) {
+        if (!valor) continue;
+        const tarjeta = zona.dataset && zona.dataset.pieza === valor
+          ? zona
+          : zona.querySelector('[data-pieza="' +
+              CSS.escape(valor) + '"]');
+        if (!tarjeta) continue;
+        destino = [...tarjeta.querySelectorAll(
+          "button,input,select,summary,[tabindex]")].find((nodo) =>
+          nodo.getAttribute("aria-label") === capturado.ariaLabel);
+        if (destino) break;
+      }
+    }
+    if (!destino) {
+      /* La tarjeta misma tenía el foco, o un control que nombra
+         su pieza y ya no existe tras repintar (parciales 5/16):
+         Ctrl+S guardando y Ctrl+Z deshaciendo repintan el
+         lienzo y los candidatos son descendientes, así que la
+         tarjeta sustituta nunca casaba y el foco caía a BODY.
+         Respaldo último: la tarjeta de esa pieza, si sigue en
+         la zona. Solo actúa cuando hoy se perdería el foco. */
+      for (const valor of Object.values(capturado.datos)) {
+        if (!valor) continue;
+        const tarjeta = zona.dataset && zona.dataset.pieza === valor
+          ? zona
+          : zona.querySelector('[data-pieza="' +
+              CSS.escape(valor) + '"]');
+        if (tarjeta && tarjeta.tabIndex >= 0) {
+          destino = tarjeta;
+          break;
+        }
+      }
     }
     if (destino) {
       if (capturado.valor !== undefined && destino.value !== undefined &&
@@ -338,6 +396,16 @@ const PanelDashboard = (() => {
     pintarPropuestas();
     quizaPrimeraVisita();
     pintarLienzo();
+    /* Deshacer puede retirar la pieza enfocada (la copia recién
+       creada): su tarjeta ya no existe y el foco caía a BODY
+       (parcial 5 QA Grupo 6 F3). Queda en la primera pieza. */
+    if (!document.activeElement ||
+        document.activeElement === document.body ||
+        !esVisibleParaFoco(document.activeElement)) {
+      const destino = document.querySelector(
+        "#dashboard-lienzo [data-pieza]") || $("dashboard-anadir");
+      if (destino) destino.focus({ preventScroll: true });
+    }
     marcarSucioSesion();
     anunciar("Cambio deshecho dentro de esta sesión de edición.");
   }
@@ -758,15 +826,25 @@ const PanelDashboard = (() => {
   }
   function profundizarGeo(pieza, fila) {
     const estadoGeo = PD.geoEstado.get(pieza.id) || { nivel: "comunidad" };
+    let anuncioNivel = "";
     if (estadoGeo.nivel === "comunidad") {
       PD.geoEstado.set(pieza.id, { nivel: "provincia",
         comunidad: fila.codigo, comunidadNombre: fila.nombre,
         provincia: null, provinciaNombre: null });
+      anuncioNivel = "Mapa de «" + pieza.titulo +
+        "»: provincias de " + fila.nombre + ".";
     } else if (estadoGeo.nivel === "provincia") {
       PD.geoEstado.set(pieza.id, { ...estadoGeo, nivel: "municipio",
         provincia: fila.codigo, provinciaNombre: fila.nombre });
+      anuncioNivel = "Mapa de «" + pieza.titulo +
+        "»: municipios de " + fila.nombre + ".";
     }
     repintarPieza(pieza);
+    /* Bajar de nivel también se anuncia (parcial 8): con «Ver»
+       no había anuncio y el lector no sabía dónde estaba. Si el
+       gesto además filtra (clic en el mapa), el anuncio del
+       cruce llega después y es el que queda. */
+    if (anuncioNivel) anunciar(anuncioNivel);
   }
   function nombreCortoGeo(nombre) {
     const corto = {
@@ -3575,6 +3653,57 @@ const PanelDashboard = (() => {
       return resultado;
     });
   }
+  function motivoQuitarCruce() {
+    /* Anuncio veraz al quitar el cruce (parcial 8 QA Grupo 6
+       F3): con el periodo de febrero puesto se anunciaba «todo
+       el dashboard» cuando quedaban 430 € de febrero. Solo es
+       «todo» si no queda nada puesto en la barra ni comparación;
+       si queda algo, se dice qué sigue puesto. */
+    const puestos = [];
+    for (const filtro of definicion().filtros || []) {
+      const datos = filtro.datos || {};
+      if (datos.tipo_filtro === "periodo") {
+        if (!datos.seleccion || datos.seleccion === "todo") continue;
+        const opcion = (datos.opciones || []).find((o) =>
+          String(o.valor) === String(datos.seleccion));
+        puestos.push("periodo " + (datos.seleccion === "ultimo"
+          ? "último" : opcion ? opcion.etiqueta : datos.seleccion));
+      } else if (datos.tipo_filtro === "categoria" &&
+          Array.isArray(datos.seleccion) && datos.seleccion.length) {
+        puestos.push(filtro.titulo.toLowerCase() + " = " +
+          datos.seleccion.join(", "));
+      } else if (datos.tipo_filtro === "rango" && datos.seleccion &&
+          (datos.seleccion.desde !== null &&
+            datos.seleccion.desde !== undefined ||
+           datos.seleccion.hasta !== null &&
+            datos.seleccion.hasta !== undefined)) {
+        puestos.push(filtro.titulo.toLowerCase() + " " +
+          (datos.seleccion.desde !== null &&
+            datos.seleccion.desde !== undefined
+            ? "desde " + formatoNumeroEspanol(datos.seleccion.desde)
+            : "") +
+          (datos.seleccion.hasta !== null &&
+            datos.seleccion.hasta !== undefined
+            ? " hasta " + formatoNumeroEspanol(datos.seleccion.hasta)
+            : ""));
+      }
+    }
+    const comparacion = interaccionActual().comparacion || {};
+    if (comparacion.modo === "objetivo" &&
+        comparacion.objetivo !== null &&
+        comparacion.objetivo !== undefined) {
+      puestos.push("comparar contra el objetivo " +
+        formatoNumeroEspanol(comparacion.objetivo));
+    } else if (comparacion.modo === "categoria" && comparacion.valor) {
+      puestos.push("comparar " +
+        ladoComparacionAplicada(
+          comparacion, definicion().filtros || []) +
+        " frente a " + comparacion.valor);
+    }
+    return puestos.length
+      ? "Filtro quitado. Sigue puesto: " + puestos.join("; ")
+      : "Filtro quitado: todo el dashboard";
+  }
   function ponerCruce(columna, valor, piezaId, valores, etiqueta,
                       excluir) {
     /* Pulsar una barra, un tramo o un punto filtra el resto.
@@ -3623,7 +3752,7 @@ const PanelDashboard = (() => {
         etiqueta: String(etiqueta ?? valor), pieza_id: piezaId,
         ...(excluir ? { excluir: true } : {}) };
     }, afectadas, quitar
-      ? "Filtro quitado: todo el dashboard"
+      ? motivoQuitarCruce()
       /* Geo: se anuncia lo pulsado (Andalucía), no el primer
          valor original que lo compone (Sevilla) (QA F3 G1). */
       : "Solo " + String(columna).replaceAll("_", " ") + " = " +
@@ -3911,6 +4040,16 @@ const PanelDashboard = (() => {
         if (destino && document.body.contains(destino)) {
           destino.focus({ preventScroll: true });
         }
+        /* Cerrar también se anuncia (parcial 8 QA Grupo 6 F3):
+           el anuncio se quedaba en el de apertura y el lector
+           no sabía que el detalle se había cerrado. Escape,
+           «Cerrar» y clic fuera pasan por este mismo cierre. */
+        anunciar("Detalle cerrado" +
+          (PD.detalleAlcance
+            ? ": filas detrás de " + PD.detalleAlcance : "") +
+          ". Vuelves a la cifra que lo abrió, con los filtros " +
+          "como estaban.");
+        PD.detalleAlcance = null;
       });
       /* Clic fuera cierra (QA Grupo 3 F3 punto 5), igual que
          Escape y con la misma vuelta de foco. Solo si la
@@ -3975,6 +4114,7 @@ const PanelDashboard = (() => {
       }, true);
     }
     PD.detalleOrigenFoco = origenFoco;
+    PD.detalleAlcance = alcance;
     await pintar();
     const buscador = $("detalle-cifra-cuerpo").querySelector(
       "[data-buscador-dialogo]");
@@ -5066,8 +5206,7 @@ const PanelDashboard = (() => {
         if (def.arranque && def.arranque.interaccion) {
           delete def.arranque.interaccion.cruce;
         }
-      }, afectadasArranque(null),
-      "Filtro quitado: todo el dashboard");
+      }, afectadasArranque(null), motivoQuitarCruce());
       /* El chip desaparece con su botón: el foco va al primer
          filtro de la barra, nunca a BODY (E1A, F3 G1). */
       const destino = barra.querySelector("[data-filtro-panel]") ||
@@ -5570,6 +5709,20 @@ const PanelDashboard = (() => {
     }
     return { x: 0, y: fondo, ancho, alto };
   }
+  function piezaDelAtajo() {
+    /* Ctrl+D/Supr actúan sobre la pieza enfocada (parcial 4 QA
+       Grupo 6 F3): tabular hasta el asa o un control de una
+       pieza la señala para el atajo, aunque la «elegida» del
+       inspector sea otra. Sin foco en ninguna pieza (barra de
+       edición, por ejemplo) se cae a la elegida de siempre. */
+    const activo = document.activeElement;
+    const tarjeta = activo && activo.closest
+      ? activo.closest("[data-pieza]") : null;
+    if (tarjeta && piezaPorId(tarjeta.dataset.pieza)) {
+      return tarjeta.dataset.pieza;
+    }
+    return PD.seleccionada;
+  }
   function duplicarPieza(piezaId) {
     /* Duplicar dentro de la sesión de edición: la copia nace debajo
        de la original, seleccionada y resaltada, con aviso de dónde
@@ -5949,6 +6102,11 @@ const PanelDashboard = (() => {
           PD.geoEstado.set(pieza.id, estadoGeo);
         }
         repintarPieza(pieza);
+        anunciar("Mapa de «" + pieza.titulo + "»: " +
+          (boton.dataset.geoNivel === "comunidad"
+            ? "comunidades de España."
+            : "provincias de " +
+              (estadoGeo.comunidadNombre || "la comunidad") + "."));
       }));
     zona.querySelectorAll("[data-geo-ver]").forEach((boton) =>
       boton.addEventListener("click", (evento) => {
@@ -7257,6 +7415,17 @@ const PanelDashboard = (() => {
     PD.fotoInicialSesion = PD.panel ? fotoSesion() : null;
     cerrarMenus();
     pintarTodo();
+    /* Foco al entrar (parcial 5 QA Grupo 6 F3): desde el menú
+       «Editar ▾» el botón pulsado queda oculto con el menú
+       y el foco caía a BODY. Queda en la primera pieza; si el foco ya
+       está en un control vivo (tecla E, propuesta), no se toca. */
+    if (!document.activeElement ||
+        document.activeElement === document.body ||
+        !esVisibleParaFoco(document.activeElement)) {
+      const primera = document.querySelector(
+        "#dashboard-lienzo [data-pieza]") || $("dashboard-anadir");
+      if (primera) primera.focus({ preventScroll: true });
+    }
     anunciar("Editando el panel: mueve y redimensiona arrastrando, " +
       "cambia las cifras con «Modificar» y la vista en la barra de " +
       "edición. Sin guardado automático: guarda con «Guardar y salir».");
@@ -9071,21 +9240,36 @@ const PanelDashboard = (() => {
       if (evento.key.toLowerCase() === "e" && !evento.ctrlKey &&
           !evento.altKey && !evento.metaKey) { editar.click(); }
       else if (evento.key === "+" && PD.editando) { abrirCatalogo(); }
-      else if (evento.key === "Delete" && PD.editando && PD.seleccionada) {
-        const elegida = piezaPorId(PD.seleccionada);
-        if (elegida && elegida.bloqueada) {
-          mensaje("mensaje-informes",
-            "«" + elegida.titulo + "» está bloqueada: desbloquéala " +
-            "primero para quitarla.", "fallo");
+      else if (evento.key === "Delete" && PD.editando &&
+          piezaDelAtajo()) {
+        /* Sobre la enfocada, no la elegida (parcial 4 QA Grupo 6
+           F3): con el foco en el asa de la medida, Supr quitaba
+           el desglose elegido y encima sin anuncio. Anuncia igual
+           que el botón «Quitar» de la pieza. */
+        const pieza = piezaPorId(piezaDelAtajo());
+        if (!pieza) return;
+        if (pieza.bloqueada) {
+          const textoBloqueada = "«" + pieza.titulo +
+            "» está bloqueada: desbloquéala primero para quitarla.";
+          mensaje("mensaje-informes", textoBloqueada, "fallo");
+          anunciar(textoBloqueada);
           return;
         }
-        quitarPieza(PD.seleccionada);
+        PD.seleccionada = pieza.id;
+        quitarPieza(pieza.id);
+        anunciar("«" + pieza.titulo +
+          "» quitada. Puedes deshacerlo con «Deshacer» o Ctrl+Z " +
+          "en esta sesión de edición.");
       } else if ((evento.ctrlKey || evento.metaKey) &&
-          evento.key.toLowerCase() === "d" && PD.editando && PD.seleccionada) {
+          evento.key.toLowerCase() === "d" && PD.editando &&
+          piezaDelAtajo()) {
         evento.preventDefault();
+        const idPieza = piezaDelAtajo();
+        PD.seleccionada = idPieza;
         const boton = document.querySelector(
-          '[data-duplicar-pieza="' + CSS.escape(PD.seleccionada) + '"]');
+          '[data-duplicar-pieza="' + CSS.escape(idPieza) + '"]');
         if (boton) boton.click();
+        else duplicarPieza(idPieza);
       }
     });
     /* D6 QA ciega 0.11.105: si la barra del dashboard envuelve

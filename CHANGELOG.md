@@ -5,6 +5,30 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.130] - 2026-12-18
+
+### Corregido
+
+- Dashboard F3, corrección del Grupo 6 (Accesibilidad y respuesta)
+  tras su primera QA ciega de 0.11.129 (16 = 10 cumple + 6 parcial
+  + 0 defecto), solo G6 y sin elemento visual nuevo. Parciales
+  1/5/16, foco a BODY: «Ver» del mapa al bajar de nivel deja el
+  foco en la miga del nivel bajado y anuncia el nivel (provincias
+  de Andalucía 780/600/480); Ctrl+S y Ctrl+Z con el foco en una
+  tarjeta lo conservan tras repintar el lienzo, deshacer que
+  retira la pieza enfocada deja el foco en la primera pieza, y
+  entrar en edición desde el menú también. Mayús+Tab en el
+  diálogo de Ayuda circula dentro sin pasar por BODY. Parcial 4:
+  Ctrl+D y Supr actúan sobre la pieza enfocada, no la elegida del
+  inspector, y Supr anuncia qué quitó (la bloqueada también).
+  Parcial 8: cerrar el detalle se anuncia con su alcance y quitar
+  el cruce dice lo que sigue puesto («Sigue puesto: periodo feb
+  2026») en vez de «todo el dashboard» cuando quedaba periodo.
+  Parcial 12: Mayús+F10 sale del banco General de Ayuda (en el
+  Dashboard no hay menú de pieza que abrir) y queda en los bancos
+  de Trabajo y de construcción, donde el menú existe; Ctrl+D/Supr
+  se anuncian como «pieza enfocada».
+
 ## [0.11.129] - 2026-12-18
 
 ### Corregido

@@ -5097,7 +5097,7 @@ button.desglose-otros:hover{
       <button type="button" class="boton" id="dashboard-ejecutar" hidden>▶ Ejecutar transformación</button>
       <button type="button" class="boton secundario" id="dashboard-propuestas-boton" hidden>✦ Propuestas según tus datos</button>
       <button type="button" class="boton secundario" id="dashboard-deshacer" disabled title="Deshacer el último cambio de esta sesión de edición (Ctrl+Z)">Deshacer</button>
-      <button type="button" class="ayuda-info ayuda-dashboard" data-ayuda-titulo="Dashboard" data-ayuda-texto="Panel guiado: se lee como un informe terminado, sin controles de composición a la vista. Pulsa «Editar panel» para componer en la rejilla de 12 columnas con imán suave: añadir piezas por lo que quieres ver, mover, redimensionar, duplicar, bloquear, renombrar y quitar, con deshacer solo dentro de la sesión de edición y guardado al pulsar «Guardar» o «Guardar y salir» (sin guardado automático mientras editas); al guardar, Deshacer ya no vuelve atrás y para volver está «Restaurar una versión pasada». En la barra de edición cambias también la vista y, con «Modificar» en cada pieza, sus cifras. Puedes tener varios paneles por proyecto y copiarlos a otro proyecto; cada panel es un resumen de una pantalla y el detalle vive en su tabla. Modos de vista del mismo panel: Panel guiado, Historia para leer y compartir, Centro de mando con alertas primero y Taller con inspector al editar. Atajos: E editar, + añadir pieza editando, Ctrl+Z deshacer en la sesión, Ctrl+S guardar, Ctrl+D duplicar la pieza elegida, Supr quitarla editando, Esc salir de pantalla completa. Todos los atajos, por bancos, están en Ajustes y ayuda. Las propiedades del proyecto no viven aquí: están en Proyectos, en su dashboard de calidad de datos." aria-label="Ayuda: Dashboard">ⓘ</button>
+      <button type="button" class="ayuda-info ayuda-dashboard" data-ayuda-titulo="Dashboard" data-ayuda-texto="Panel guiado: se lee como un informe terminado, sin controles de composición a la vista. Pulsa «Editar panel» para componer en la rejilla de 12 columnas con imán suave: añadir piezas por lo que quieres ver, mover, redimensionar, duplicar, bloquear, renombrar y quitar, con deshacer solo dentro de la sesión de edición y guardado al pulsar «Guardar» o «Guardar y salir» (sin guardado automático mientras editas); al guardar, Deshacer ya no vuelve atrás y para volver está «Restaurar una versión pasada». En la barra de edición cambias también la vista y, con «Modificar» en cada pieza, sus cifras. Puedes tener varios paneles por proyecto y copiarlos a otro proyecto; cada panel es un resumen de una pantalla y el detalle vive en su tabla. Modos de vista del mismo panel: Panel guiado, Historia para leer y compartir, Centro de mando con alertas primero y Taller con inspector al editar. Atajos: E editar, + añadir pieza editando, Ctrl+Z deshacer en la sesión, Ctrl+S guardar, Ctrl+D duplicar la pieza enfocada, Supr quitarla editando, Esc salir de pantalla completa. Todos los atajos, por bancos, están en Ajustes y ayuda. Las propiedades del proyecto no viven aquí: están en Proyectos, en su dashboard de calidad de datos." aria-label="Ayuda: Dashboard">ⓘ</button>
       <span class="suave" id="dashboard-guardado" role="status"></span>
       <span class="suave" id="dashboard-una-pantalla" role="status" hidden></span>
     </div>
@@ -5686,13 +5686,13 @@ button.desglose-otros:hover{
               <td>Activar el botón o enlace enfocado</td></tr>
             <tr><td><kbd>Esc</kbd></td>
               <td>Cerrar el menú, diálogo o vista ampliada abierta</td></tr>
-            <tr><td><kbd>Mayús</kbd>+<kbd>F10</kbd></td>
-              <td>Menú de la pieza o nodo enfocado (como clic derecho)</td></tr>
           </tbody></table>
           <h3>Banco de Trabajo (lienzo de pasos)</h3>
           <table><tbody>
             <tr><td><kbd>Ctrl</kbd>+<kbd>K</kbd></td>
               <td>Buscar una acción para añadirla</td></tr>
+            <tr><td><kbd>Mayús</kbd>+<kbd>F10</kbd></td>
+              <td>Menú del nodo enfocado (como clic derecho)</td></tr>
             <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd></td>
               <td>Deshacer / rehacer en el lienzo</td></tr>
             <tr><td><kbd>Enter</kbd> / <kbd>Espacio</kbd> en un nodo</td>
@@ -5727,9 +5727,9 @@ button.desglose-otros:hover{
             <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td>
               <td>Guardar la sesión de edición (cierra el deshacer)</td></tr>
             <tr><td><kbd>Ctrl</kbd>+<kbd>D</kbd></td>
-              <td>Duplicar la pieza elegida (editando)</td></tr>
+              <td>Duplicar la pieza enfocada (editando)</td></tr>
             <tr><td><kbd>Supr</kbd></td>
-              <td>Quitar la pieza elegida (editando)</td></tr>
+              <td>Quitar la pieza enfocada (editando)</td></tr>
             <tr><td><kbd>Esc</kbd></td>
               <td>Salir de pantalla completa o cerrar menús y la guía</td></tr>
             <tr><td><kbd>Tab</kbd> hasta una barra, tramo o territorio,
@@ -13376,6 +13376,34 @@ $("dialogo-ayuda").addEventListener("cancel", (evento) => {
   /* Escape cierra solo la info, igual que el clic fuera y Cerrar. */
   evento.preventDefault();
   $("dialogo-ayuda").close();
+});
+$("dialogo-ayuda").addEventListener("keydown", (evento) => {
+  /* Tab circula dentro de la Ayuda (parcial 5 QA Grupo 6 F3):
+     con solo «Cerrar» enfocable, Mayús+Tab del modal nativo
+     pasaba por BODY entre «Cerrar» y «Cerrar» y el contorno
+     desaparecía. Mismo patrón que el detalle del Dashboard;
+     con las acciones de R visibles, también circulan ellas. */
+  if (evento.key !== "Tab") return;
+  const dialogo = $("dialogo-ayuda");
+  const enfocables = [...dialogo.querySelectorAll(
+    'a[href], button:not([disabled]), ' +
+    'input:not([disabled]), select:not([disabled]), ' +
+    'textarea:not([disabled]), ' +
+    '[tabindex]:not([tabindex="-1"])')]
+    .filter((el) => el.offsetParent !== null);
+  if (!enfocables.length) return;
+  const primero = enfocables[0];
+  const ultimo = enfocables[enfocables.length - 1];
+  const dentro = enfocables.includes(document.activeElement);
+  if (evento.shiftKey &&
+      (!dentro || document.activeElement === primero)) {
+    evento.preventDefault();
+    ultimo.focus({ preventScroll: true });
+  } else if (!evento.shiftKey &&
+      (!dentro || document.activeElement === ultimo)) {
+    evento.preventDefault();
+    primero.focus({ preventScroll: true });
+  }
 });
 $("dialogo-ayuda").addEventListener("close", () => {
   const retorno = estado.ayudaRetorno;
@@ -22954,6 +22982,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.129"></script>
+<script src="/activos/dashboard.js?v=0.11.130"></script>
 </body>
 </html>
