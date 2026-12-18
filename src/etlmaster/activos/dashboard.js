@@ -62,6 +62,15 @@ const PanelDashboard = (() => {
      pintarBotonEjecutar lo lee antes de su bloque. */
   let actualizacionEnCurso = null;
   let confirmarActualizacionPendiente = null;
+  /* F4 G4 corrección 4 (P15/P20): paneles abiertos que deben
+     repintar la verdad al terminar «Actualizar ahora», no quedarse
+     con la de antes junto a las cifras nuevas. Detalle «Filas
+     detrás» abierto: su vía de repintado (clausura de
+     bajarAlDetalle). Flotante de procedencia: en qué modo está
+     (historial de una salida o «De dónde sale» de una pieza), para
+     repintar solo el historial y solo de la misma salida. */
+  let detalleCifraAbierto = null;
+  let flotanteProcedenciaModo = null;
   const MODOS = {
     panel: "Panel guiado",
     historia: "Historia (leer y compartir)",
@@ -313,6 +322,7 @@ const PanelDashboard = (() => {
       .forEach((dialogo) => { if (dialogo.open) dialogo.close(); });
     const procedencia = $("dashboard-procedencia-flotante");
     if (procedencia) procedencia.hidden = true;
+    flotanteProcedenciaModo = null;
   }
   function abrirDialogoDashboard(dialogo) {
     /* Un solo modal del dashboard a la vez (re-QA final3, T5):
@@ -2028,6 +2038,7 @@ const PanelDashboard = (() => {
   function cerrarProcedencia() {
     const zona = $("dashboard-procedencia-flotante");
     if (zona) zona.hidden = true;
+    flotanteProcedenciaModo = null;
     devolverFocoSinCaerEnBody(focoAntesProcedencia,
       selectorFocoProcedencia);
     focoAntesProcedencia = null;
@@ -2063,6 +2074,7 @@ const PanelDashboard = (() => {
     const zona = $("dashboard-procedencia-flotante");
     if (!pieza || !zona) return;
     cerrarMenus();
+    flotanteProcedenciaModo = { tipo: "procedencia" };
     focoAntesProcedencia = boton || document.activeElement;
     selectorFocoProcedencia =
       '[data-procedencia="' + CSS.escape(piezaId) + '"]';
@@ -3874,23 +3886,36 @@ const PanelDashboard = (() => {
     const origenFoco = document.activeElement &&
       document.activeElement !== document.body
       ? document.activeElement : null;
-    const alcance = etiqueta
-      ? "«" + etiqueta + "»" + (cifraTexto ? " · " + cifraTexto : "")
-      : "«" + pieza.titulo + "»";
+    const alcanceSinCifra = "«" + (etiqueta || pieza.titulo) + "»";
+    /* Alcance vigente: al abrir lleva la cifra pulsada; si
+       «Actualizar ahora» termina con el diálogo abierto y se
+       repinta (P15), la cifra vieja sale del título y manda la
+       suma nueva del cuerpo, sin dos verdades en la ventana. */
+    let alcance = etiqueta
+      ? alcanceSinCifra + (cifraTexto ? " · " + cifraTexto : "")
+      : alcanceSinCifra;
     $("detalle-cifra-titulo").textContent =
       "Filas detrás de " + alcance;
     /* El diálogo declara los filtros vigentes que recortan
        estas filas (punto 9), también mientras busca o si
        falla: la declaración no depende de la respuesta. */
-    const filtrosDetalle = filtrosQueRecortanDetalle(pieza, contexto);
-    const textoFiltrosDetalle = filtrosDetalle.length
-      ? "Con los filtros puestos: " + filtrosDetalle.join(" · ") + "."
-      : "Sin filtros puestos en la barra.";
-    const zonaFiltros = $("detalle-cifra-filtros");
-    if (zonaFiltros) zonaFiltros.textContent = textoFiltrosDetalle;
+    const declararFiltros = () => {
+      const piezaActual = piezaPorId(piezaId) || pieza;
+      const filtrosDetalle =
+        filtrosQueRecortanDetalle(piezaActual, contexto);
+      const texto = filtrosDetalle.length
+        ? "Con los filtros puestos: " + filtrosDetalle.join(" · ") + "."
+        : "Sin filtros puestos en la barra.";
+      const zonaFiltros = $("detalle-cifra-filtros");
+      if (zonaFiltros) zonaFiltros.textContent = texto;
+      return texto;
+    };
+    let textoFiltrosDetalle = declararFiltros();
     const estadoDetalle = { buscar: "", ordenColumna: null,
       ordenDireccion: null, secuencia: 0 };
-    const pintar = async () => {
+    const pintar = async (opciones) => {
+      const trasActualizar = Boolean(opciones &&
+        opciones.trasActualizar);
       const secuencia = ++estadoDetalle.secuencia;
       const cuerpo = $("detalle-cifra-cuerpo");
       const buscadorPrevio = cuerpo.querySelector(
@@ -3899,6 +3924,19 @@ const PanelDashboard = (() => {
         document.activeElement === buscadorPrevio;
       const cursor = focoEnBuscador
         ? buscadorPrevio.selectionStart : null;
+      /* Repintar tras actualizar (P15) no roba el sitio: foco en
+         un botón de orden o en la tabla y scroll de la tabla se
+         reponen a su equivalente; el buscador ya se conservaba. */
+      const activoPrevio = document.activeElement;
+      const focoOrdenPrevio = trasActualizar && activoPrevio &&
+          cuerpo.contains(activoPrevio) && activoPrevio.dataset
+        ? activoPrevio.dataset.ordenColumna || null : null;
+      const envolturaPrevia = cuerpo.querySelector(".tabla-envoltura");
+      const focoTablaPrevio = trasActualizar && envolturaPrevia &&
+        activoPrevio === envolturaPrevia;
+      const scrollTablaPrevio = trasActualizar && envolturaPrevia
+        ? { arriba: envolturaPrevia.scrollTop,
+            izquierda: envolturaPrevia.scrollLeft } : null;
       try {
         const detalle = await apiJson(
           "/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
@@ -3909,7 +3947,16 @@ const PanelDashboard = (() => {
             orden_columna: estadoDetalle.ordenColumna,
             orden_direccion: estadoDetalle.ordenDireccion });
         if (secuencia !== estadoDetalle.secuencia || !dialogo.open) {
-          return;
+          return null;
+        }
+        if (trasActualizar) {
+          /* La cifra del título era la de antes de actualizar:
+             fuera, y filtros declarados con los vigentes. */
+          alcance = alcanceSinCifra;
+          PD.detalleAlcance = alcance;
+          $("detalle-cifra-titulo").textContent =
+            "Filas detrás de " + alcance;
+          textoFiltrosDetalle = declararFiltros();
         }
         const suma = detalle.suma_medida === null ||
             detalle.suma_medida === undefined
@@ -4000,13 +4047,34 @@ const PanelDashboard = (() => {
             try { buscador.setSelectionRange(cursor, cursor); }
             catch (e) { /* foco basta */ }
           }
+        } else if (focoOrdenPrevio) {
+          const nuevoOrden = cuerpo.querySelector(
+            '[data-orden-columna="' +
+            CSS.escape(focoOrdenPrevio) + '"]');
+          if (nuevoOrden) nuevoOrden.focus({ preventScroll: true });
+        } else if (focoTablaPrevio) {
+          const envoltura = cuerpo.querySelector(".tabla-envoltura");
+          if (envoltura) envoltura.focus({ preventScroll: true });
         }
-        anunciar(detalle.total_filas + " filas detrás de " + alcance +
+        if (scrollTablaPrevio) {
+          const envoltura = cuerpo.querySelector(".tabla-envoltura");
+          if (envoltura) {
+            envoltura.scrollTop = scrollTablaPrevio.arriba;
+            envoltura.scrollLeft = scrollTablaPrevio.izquierda;
+          }
+        }
+        const textoAnuncio = detalle.total_filas +
+          " filas detrás de " + alcance +
           (detalle.medida ? "; " + suma + " de " +
             (detalle.medida_llana || detalle.medida) : "") + ". " +
-          textoFiltrosDetalle);
+          textoFiltrosDetalle;
+        /* Tras actualizar el anuncio lo compone
+           terminarActualizacion con el resumen (un solo anuncio,
+           ninguno tapa al otro); en el resto se anuncia aquí. */
+        if (!trasActualizar) anunciar(textoAnuncio);
+        return { texto: textoAnuncio };
       } catch (error) {
-        if (secuencia !== estadoDetalle.secuencia) return;
+        if (secuencia !== estadoDetalle.secuencia) return null;
         /* Error en llano, sin texto técnico crudo (QA Grupo 3
            F3 punto 12): «Failed to fetch» sin red y el detail
            de un 500 no le dicen nada a nadie. Solo se enseña
@@ -4020,12 +4088,24 @@ const PanelDashboard = (() => {
           ? error.message
           : "la aplicación no ha respondido. Comprueba que sigue " +
             "en marcha en este equipo y vuelve a intentarlo.";
+        if (trasActualizar) {
+          /* Ni en el error queda la cifra vieja en el título:
+             las filas de antes ya no se enseñan como nuevas. */
+          alcance = alcanceSinCifra;
+          PD.detalleAlcance = alcance;
+          $("detalle-cifra-titulo").textContent =
+            "Filas detrás de " + alcance;
+          textoFiltrosDetalle = declararFiltros();
+        }
         cuerpo.innerHTML =
           '<p role="alert">No se ha podido bajar al detalle: ' +
           escapar(detalleLlano) + "</p>" +
           '<p><button type="button" class="boton secundario" ' +
           'data-reintentar-detalle>Volver a intentarlo</button></p>';
-        anunciar("No se ha podido bajar al detalle: " + detalleLlano);
+        if (!trasActualizar) {
+          anunciar("No se ha podido bajar al detalle: " +
+            detalleLlano);
+        }
         const botonReintento = cuerpo.querySelector(
           "[data-reintentar-detalle]");
         if (botonReintento) {
@@ -4041,6 +4121,7 @@ const PanelDashboard = (() => {
           });
           botonReintento.focus({ preventScroll: true });
         }
+        return { error: detalleLlano };
       }
     };
     $("detalle-cifra-cuerpo").innerHTML =
@@ -4049,6 +4130,7 @@ const PanelDashboard = (() => {
     if (!dialogo.dataset.focoVueltaEnlazado) {
       dialogo.dataset.focoVueltaEnlazado = "1";
       dialogo.addEventListener("close", () => {
+        detalleCifraAbierto = null;
         const destino = PD.detalleOrigenFoco;
         PD.detalleOrigenFoco = null;
         if (destino && document.body.contains(destino)) {
@@ -4129,6 +4211,10 @@ const PanelDashboard = (() => {
     }
     PD.detalleOrigenFoco = origenFoco;
     PD.detalleAlcance = alcance;
+    /* Vía de repintado si «Actualizar ahora» termina con el
+       diálogo abierto (P15): mismo contexto, buscador y orden. */
+    detalleCifraAbierto = { piezaId,
+      repintar: () => pintar({ trasActualizar: true }) };
     await pintar();
     const buscador = $("detalle-cifra-cuerpo").querySelector(
       "[data-buscador-dialogo]");
@@ -4136,6 +4222,18 @@ const PanelDashboard = (() => {
         document.activeElement !== buscador) {
       buscador.focus({ preventScroll: true });
     }
+  }
+  async function repintarDetalleCifraAbierto() {
+    /* Solo si sigue abierto y su pieza sigue en el panel que se
+       mira: repintar el detalle de otro panel sería cambiar el
+       sujeto en silencio. Devuelve {texto} o {error} para el
+       anuncio compuesto de terminarActualizacion, o null. */
+    const dialogo = $("dialogo-detalle-cifra");
+    if (!dialogo || !dialogo.open || !detalleCifraAbierto) {
+      return null;
+    }
+    if (!piezaPorId(detalleCifraAbierto.piezaId)) return null;
+    return detalleCifraAbierto.repintar();
   }
 
   function columnasComparables(filtros) {
@@ -8488,6 +8586,8 @@ const PanelDashboard = (() => {
     const zonaFlotante = $("dashboard-procedencia-flotante");
     if (!contexto || !zonaFlotante) return;
     cerrarMenus();
+    flotanteProcedenciaModo = { tipo: "historial",
+      salidaId: (contexto.reloj && contexto.reloj.salida_id) || null };
     focoAntesProcedencia = boton || document.activeElement;
     selectorFocoProcedencia = boton &&
       boton.hasAttribute("data-chip-tarde")
@@ -8507,6 +8607,102 @@ const PanelDashboard = (() => {
     $("procedencia-flotante-cerrar").focus({ preventScroll: true });
     anunciar("Fuentes e historial de cargas abierto. " +
       "Ciérralo con Esc o con «Cerrar».");
+  }
+  function repintarHistorialFuentesAbierto() {
+    /* P20: con el historial abierto, «Actualizar ahora» puede
+       terminar (flotante no modal) y el cuerpo quedaba con la
+       última carga de antes junto al resumen nuevo. Se repinta en
+       sitio con el contexto ya refrescado por cargarInformes, sin
+       peticiones nuevas y con el mismo HTML de siempre. Solo en
+       modo historial y solo si sigue siendo la misma salida: una
+       «De dónde sale» de pieza no se pisa y otro panel no cambia
+       el sujeto en silencio. Editor de cadencia sin guardar, foco
+       dentro del cuerpo y scroll se conservan. */
+    const zona = $("dashboard-procedencia-flotante");
+    const cuerpo = $("procedencia-flotante-cuerpo");
+    if (!zona || zona.hidden || !cuerpo ||
+        !flotanteProcedenciaModo ||
+        flotanteProcedenciaModo.tipo !== "historial") return false;
+    const arranque = arranqueActual();
+    const contexto = arranque && arranque.contexto;
+    const salidaId = contexto && contexto.reloj &&
+      contexto.reloj.salida_id;
+    if (!contexto || !salidaId ||
+        salidaId !== flotanteProcedenciaModo.salidaId) return false;
+    const editores = new Map();
+    cuerpo.querySelectorAll("[data-cadencia-select]")
+      .forEach((select) => {
+        const indice = select.dataset.cadenciaSelect;
+        const entrada = cuerpo.querySelector(
+          '[data-cadencia-dias="' + indice + '"]');
+        const error = cuerpo.querySelector(
+          '[data-cadencia-error="' + indice + '"]');
+        editores.set(indice, { select: select.value,
+          dias: entrada ? entrada.value : "",
+          error: error && !error.hidden ? error.textContent : "" });
+      });
+    const activo = document.activeElement;
+    let selectorFoco = null;
+    let cursorFoco = null;
+    if (activo && cuerpo.contains(activo) &&
+        activo.hasAttribute) {
+      for (const atributo of ["data-cadencia-select",
+          "data-cadencia-dias", "data-cadencia-guardar",
+          "data-cadencia-propuesta"]) {
+        if (activo.hasAttribute(atributo)) {
+          selectorFoco = "[" + atributo + '="' +
+            activo.getAttribute(atributo) + '"]';
+          break;
+        }
+      }
+      if (typeof activo.selectionStart === "number") {
+        cursorFoco = activo.selectionStart;
+      }
+    }
+    const scrollZona = zona.scrollTop;
+    const scrollCuerpo = cuerpo.scrollTop;
+    const salida = (contexto.reloj && contexto.reloj.salida) ||
+      contexto.que_se_mira || "";
+    $("procedencia-flotante-titulo").textContent =
+      "Fuentes e historial de cargas" +
+      (salida ? " de la salida «" + salida + "»" : "");
+    cuerpo.innerHTML = detalleFuentesHtml(contexto);
+    enlazarCadenciaFuentes(contexto);
+    for (const [indice, editor] of editores) {
+      const select = cuerpo.querySelector(
+        '[data-cadencia-select="' + indice + '"]');
+      if (!select) continue;
+      if ([...select.options].some((o) => o.value === editor.select)) {
+        select.value = editor.select;
+      }
+      const zonaDias = cuerpo.querySelector(
+        '[data-cadencia-dias-zona="' + indice + '"]');
+      if (zonaDias) zonaDias.hidden = select.value !== "n";
+      const entrada = cuerpo.querySelector(
+        '[data-cadencia-dias="' + indice + '"]');
+      if (entrada) entrada.value = editor.dias;
+      if (editor.error) {
+        const error = cuerpo.querySelector(
+          '[data-cadencia-error="' + indice + '"]');
+        if (error) {
+          error.textContent = editor.error;
+          error.hidden = false;
+        }
+      }
+    }
+    zona.scrollTop = scrollZona;
+    cuerpo.scrollTop = scrollCuerpo;
+    if (selectorFoco) {
+      const destino = cuerpo.querySelector(selectorFoco);
+      if (destino) {
+        destino.focus({ preventScroll: true });
+        if (cursorFoco !== null && destino.setSelectionRange) {
+          try { destino.setSelectionRange(cursorFoco, cursorFoco); }
+          catch (e) { /* foco basta */ }
+        }
+      }
+    }
+    return true;
   }
   /* F4 G4 (D2 A): «Actualizar ahora» manual y honesto. Trae datos
      nuevos de las fuentes conectadas que alimentan esta salida
@@ -8917,10 +9113,34 @@ const PanelDashboard = (() => {
     }
     pintarContexto();
     pintarBotonEjecutar();
+    /* Paneles abiertos repintan la verdad nueva (P15/P20): el
+       historial con el contexto ya refrescado y el detalle
+       pidiendo sus filas ahora, con filtro/buscador/orden como
+       estaban. Solo mismo proyecto y panel: otro sujeto no se
+       repinta en silencio. En éxito, fallo con cargas que sí
+       llegaron, detenida y solo-recalcular por igual: la verdad
+       es la que haya ahora, sin fingir la que no llegó. */
+    let historialRepintado = false;
+    let detalleRepintado = null;
+    if (estado.proyectoId === proyectoId && PD.panel &&
+        PD.panel.id === panelId) {
+      historialRepintado = repintarHistorialFuentesAbierto();
+      detalleRepintado = await repintarDetalleCifraAbierto();
+    }
     pintarResumenActualizacion(estadoFinal);
     restaurarFocoActualizacion(foco);
     anunciar(estadoFinal.resumen +
-      " El detalle por fuente está en el aviso de la cabecera.");
+      " El detalle por fuente está en el aviso de la cabecera." +
+      (historialRepintado
+        ? " El historial de fuentes abierto se ha repintado con " +
+          "la verdad nueva." : "") +
+      (detalleRepintado && detalleRepintado.texto
+        ? " El detalle abierto se ha repintado: " +
+          detalleRepintado.texto
+        : detalleRepintado && detalleRepintado.error
+          ? " El detalle abierto no se ha podido repintar: " +
+            detalleRepintado.error
+          : ""));
   }
   function pintarResumenActualizacion(estadoFinal) {
     const caja = $("mensaje-informes");

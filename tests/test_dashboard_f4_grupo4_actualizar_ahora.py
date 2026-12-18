@@ -939,8 +939,337 @@ def test_p1_ayuda_sin_traibles_no_promete_traer_de_lista_vacia():
         "cargado.")
 
 
-def test_version_01141():
-    assert __version__ == "0.11.141"
-    assert 'version = "0.11.141"' in \
+def test_p20_historial_abierto_repinta_tras_actualizar():
+    """P20 (parcial QA final2 0.11.141): con «Fuentes e historial de
+    cargas» abierto y actualizando a 4 filas, el flotante seguía
+    diciendo última carga 3 filas / «solo consta esta carga». Sonda
+    Node con repintarHistorialFuentesAbierto real extraída de
+    dashboard.js: repinta solo en modo historial y misma salida,
+    conserva editor de cadencia sin guardar, foco y scroll; una
+    «De dónde sale» de pieza y otra salida no se pisan."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("sin node para la sonda JS")
+    funcion = "function repintarHistorialFuentesAbierto()" + JS.split(
+        "function repintarHistorialFuentesAbierto()", 1)[1].split(
+        "\n  /* F4 G4 (D2 A)", 1)[0]
+    guion = (
+        'let flotanteProcedenciaModo = '
+        '{ tipo: "historial", salidaId: "salida-1" };\n'
+        "let contextoNuevo = { reloj: { salida_id: \"salida-1\", "
+        'salida: "resultado" }, que_se_mira: "resultado" };\n'
+        "function arranqueActual() { return { contexto: contextoNuevo }; }\n"
+        "let enlazadoCon = null;\n"
+        "function enlazarCadenciaFuentes(contexto) "
+        "{ enlazadoCon = contexto; }\n"
+        'let fase = "vieja";\n'
+        "function detalleFuentesHtml(contexto) { fase = \"nueva\"; "
+        "cuerpo.scrollTop = 0; zona.scrollTop = 0; "
+        'return "HISTORIAL NUEVO 4 filas"; }\n'
+        "let focoPuesto = null;\n"
+        "function elemento(extra) { return Object.assign({\n"
+        "  attrs: {}, focus() { focoPuesto = this; },\n"
+        "  hasAttribute(n) { return n in this.attrs; },\n"
+        "  getAttribute(n) { return this.attrs[n]; } }, extra || {}); }\n"
+        'const selectViejo = elemento({ value: "n", '
+        'dataset: { cadenciaSelect: "0" }, '
+        'attrs: { "data-cadencia-select": "0" } });\n'
+        'const entradaVieja = elemento({ value: "9", '
+        'attrs: { "data-cadencia-dias": "0" } });\n'
+        'const errorViejo = { hidden: false, textContent: "mal" };\n'
+        'const guardarViejo = elemento('
+        '{ attrs: { "data-cadencia-guardar": "0" } });\n'
+        'const selectNuevo = elemento({ value: "", options: '
+        '[{ value: "" }, { value: "1" }, { value: "7" }, '
+        '{ value: "30" }, { value: "n" }] });\n'
+        'const entradaNueva = elemento({ value: "" });\n'
+        "const zonaDiasNueva = { hidden: true };\n"
+        'const errorNuevo = { hidden: true, textContent: "" };\n'
+        'const guardarNuevo = elemento('
+        '{ attrs: { "data-cadencia-guardar": "0" } });\n'
+        "const cuerpo = { innerHTML: \"HISTORIAL VIEJO 3 filas\", "
+        "scrollTop: 33,\n"
+        "  contains(el) { return [selectViejo, entradaVieja, "
+        "guardarViejo].includes(el); },\n"
+        "  querySelectorAll(sel) { return "
+        'sel === "[data-cadencia-select]" ? [selectViejo] : []; },\n'
+        "  querySelector(sel) {\n"
+        '    if (fase === "vieja") {\n'
+        '      if (sel.includes("data-cadencia-dias=")) '
+        "return entradaVieja;\n"
+        '      if (sel.includes("data-cadencia-error")) '
+        "return errorViejo;\n"
+        "      return null; }\n"
+        '    if (sel.includes("data-cadencia-select")) '
+        "return selectNuevo;\n"
+        '    if (sel.includes("data-cadencia-dias-zona")) '
+        "return zonaDiasNueva;\n"
+        '    if (sel.includes("data-cadencia-dias=")) '
+        "return entradaNueva;\n"
+        '    if (sel.includes("data-cadencia-error")) '
+        "return errorNuevo;\n"
+        '    if (sel.includes("data-cadencia-guardar")) '
+        "return guardarNuevo;\n"
+        "    return null; } };\n"
+        "const zona = { hidden: false, scrollTop: 44 };\n"
+        'const titulo = { textContent: "viejo" };\n'
+        "const $ = (id) => ({ "
+        '"dashboard-procedencia-flotante": zona, '
+        '"procedencia-flotante-cuerpo": cuerpo, '
+        '"procedencia-flotante-titulo": titulo }[id]);\n'
+        "const document = { activeElement: guardarViejo };\n"
+        + funcion
+        + "const salida = {};\n"
+        "salida.repintado = repintarHistorialFuentesAbierto();\n"
+        "salida.cuerpo = cuerpo.innerHTML;\n"
+        "salida.titulo = titulo.textContent;\n"
+        "salida.select = selectNuevo.value;\n"
+        "salida.dias = entradaNueva.value;\n"
+        "salida.zonaDiasOculta = zonaDiasNueva.hidden;\n"
+        "salida.error = errorNuevo.textContent;\n"
+        "salida.errorVisible = !errorNuevo.hidden;\n"
+        "salida.focoEnGuardarNuevo = focoPuesto === guardarNuevo;\n"
+        "salida.scrollCuerpo = cuerpo.scrollTop;\n"
+        "salida.scrollZona = zona.scrollTop;\n"
+        "salida.enlazado = enlazadoCon === contextoNuevo;\n"
+        'cuerpo.innerHTML = "PROCEDENCIA PIEZA";\n'
+        'flotanteProcedenciaModo = { tipo: "procedencia" };\n'
+        "salida.procedenciaRepintada = "
+        "repintarHistorialFuentesAbierto();\n"
+        "salida.procedenciaIntacta = cuerpo.innerHTML;\n"
+        'flotanteProcedenciaModo = { tipo: "historial", '
+        'salidaId: "otra-salida" };\n'
+        "salida.otraSalidaRepintada = "
+        "repintarHistorialFuentesAbierto();\n"
+        'flotanteProcedenciaModo = { tipo: "historial", '
+        'salidaId: "salida-1" };\n'
+        "zona.hidden = true;\n"
+        "salida.ocultoRepintado = repintarHistorialFuentesAbierto();\n"
+        "console.log(JSON.stringify(salida));\n")
+    resultado = subprocess.run(
+        [node, "-e", guion], capture_output=True, text=True,
+        timeout=30, check=False)
+    assert resultado.returncode == 0, resultado.stderr
+    salida = json.loads(resultado.stdout)
+    assert salida["repintado"] is True
+    assert salida["cuerpo"] == "HISTORIAL NUEVO 4 filas"
+    assert salida["titulo"] == \
+        "Fuentes e historial de cargas de la salida «resultado»"
+    # Editor sin guardar, foco y scroll conservados.
+    assert salida["select"] == "n"
+    assert salida["dias"] == "9"
+    assert salida["zonaDiasOculta"] is False
+    assert salida["error"] == "mal" and salida["errorVisible"] is True
+    assert salida["focoEnGuardarNuevo"] is True
+    assert salida["scrollCuerpo"] == 33
+    assert salida["scrollZona"] == 44
+    assert salida["enlazado"] is True
+    # Ni procedencia de pieza, ni otra salida, ni oculto se repintan.
+    assert salida["procedenciaRepintada"] is False
+    assert salida["procedenciaIntacta"] == "PROCEDENCIA PIEZA"
+    assert salida["otraSalidaRepintada"] is False
+    assert salida["ocultoRepintado"] is False
+    # El modo se registra al abrir y se limpia al cerrar, y
+    # terminarActualizacion repinta tras refrescar el contexto.
+    assert 'flotanteProcedenciaModo = { tipo: "historial",' in JS
+    assert 'flotanteProcedenciaModo = { tipo: "procedencia" };' in JS
+    assert JS.count("flotanteProcedenciaModo = null;") >= 2
+    terminar = JS.split("async function terminarActualizacion(", 1)[1]
+    terminar = terminar.split("function pintarResumenActualizacion", 1)[0]
+    assert "historialRepintado = repintarHistorialFuentesAbierto();" \
+        in terminar
+    assert "El historial de fuentes abierto se ha repintado" in terminar
+
+
+def test_p15_detalle_abierto_repinta_tras_actualizar():
+    """P15 (parcial QA final2 0.11.141): con «Filas detrás» abierto
+    (filtro ≥25: 1 fila/30 €) y actualizando a 70 €, el diálogo
+    seguía en 30 €. Sonda Node con repintarDetalleCifraAbierto real:
+    solo repinta abierto y con su pieza en el panel. La clausura de
+    bajarAlDetalle conserva contexto/buscador/orden, quita la cifra
+    vieja del título y terminarActualizacion compone un solo
+    anuncio con el resumen."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("sin node para la sonda JS")
+    funcion = "async function repintarDetalleCifraAbierto()" + JS.split(
+        "async function repintarDetalleCifraAbierto()", 1)[1].split(
+        "\n  function columnasComparables", 1)[0]
+    guion = (
+        "let detalleCifraAbierto = { piezaId: \"pieza-1\", "
+        "repintar: async () => ({ texto: \"2 filas detrás\" }) };\n"
+        "const dialogo = { open: true };\n"
+        "const $ = () => dialogo;\n"
+        "function piezaPorId(id) { "
+        "return id === \"pieza-1\" ? { id } : null; }\n"
+        + funcion
+        + "(async () => { const salida = {};\n"
+        "salida.abierto = await repintarDetalleCifraAbierto();\n"
+        "dialogo.open = false;\n"
+        "salida.cerrado = await repintarDetalleCifraAbierto();\n"
+        "dialogo.open = true;\n"
+        "detalleCifraAbierto = { piezaId: \"otra\", "
+        "repintar: async () => ({ texto: \"no\" }) };\n"
+        "salida.sinPieza = await repintarDetalleCifraAbierto();\n"
+        "detalleCifraAbierto = null;\n"
+        "salida.sinAbierto = await repintarDetalleCifraAbierto();\n"
+        "console.log(JSON.stringify(salida)); })();\n")
+    resultado = subprocess.run(
+        [node, "-e", guion], capture_output=True, text=True,
+        timeout=30, check=False)
+    assert resultado.returncode == 0, resultado.stderr
+    salida = json.loads(resultado.stdout)
+    assert salida["abierto"] == {"texto": "2 filas detrás"}
+    assert salida["cerrado"] is None
+    assert salida["sinPieza"] is None
+    assert salida["sinAbierto"] is None
+    # Clausura real: registro al abrir, limpieza al cerrar, mismo
+    # contexto/buscador/orden y título sin la cifra de antes.
+    bajar = JS.split("async function bajarAlDetalle(", 1)[1]
+    bajar = bajar.split("async function repintarDetalleCifraAbierto", 1)[0]
+    assert "detalleCifraAbierto = { piezaId," in bajar
+    assert "repintar: () => pintar({ trasActualizar: true })" in bajar
+    assert "detalleCifraAbierto = null;" in bajar
+    assert "alcance = alcanceSinCifra;" in bajar
+    assert "textoFiltrosDetalle = declararFiltros();" in bajar
+    assert "buscar: estadoDetalle.buscar || null" in bajar
+    assert "orden_columna: estadoDetalle.ordenColumna" in bajar
+    assert "contexto: contexto || null" in bajar
+    assert "if (!trasActualizar) anunciar(textoAnuncio);" in bajar
+    assert "return { error: detalleLlano };" in bajar
+    terminar = JS.split("async function terminarActualizacion(", 1)[1]
+    terminar = terminar.split("function pintarResumenActualizacion", 1)[0]
+    assert "detalleRepintado = await repintarDetalleCifraAbierto();" \
+        in terminar
+    assert "El detalle abierto se ha repintado: " in terminar
+    assert "El detalle abierto no se ha podido repintar: " in terminar
+    # Solo mismo proyecto y panel que al empezar a actualizar.
+    assert "estado.proyectoId === proyectoId && PD.panel &&" in terminar
+    assert "PD.panel.id === panelId" in terminar
+
+
+def _proyecto_bd_archivo(servicio, tmp_path, nombre="ventas.db",
+                         conectar=True):
+    """Proyecto con única alimentadora BD de archivo SQLite real."""
+    ruta = tmp_path / nombre
+    conexion = sqlite3.connect(ruta)
+    conexion.execute("CREATE TABLE ventas (fecha TEXT, importe INTEGER)")
+    conexion.executemany("INSERT INTO ventas VALUES (?, ?)",
+                         [("2026-12-01", 10), ("2026-12-02", 20)])
+    conexion.commit()
+    conexion.close()
+    pid = servicio.crear_proyecto("Tienda")["id"]
+    fuente = servicio.cargar_base_datos(pid, {
+        "tipo": "sqlite", "base_datos": str(ruta), "tabla": "ventas"})
+    salida_id = _conectar(servicio, pid, [fuente["id"]]) if conectar \
+        else None
+    if conectar:
+        servicio.ejecutar_transformacion(pid)
+    return pid, fuente, salida_id
+
+
+def test_p18_error_api_bd_archivo_servidor_no_atribuye_archivo_ni_foto(
+        servicio, tmp_path):
+    """P18 (parcial QA final2 0.11.141): con una BD de archivo en
+    modo servidor como única alimentadora, el error del servicio/API
+    decía «los archivos se vuelven a cargar en Llegada y una foto
+    fija no se actualiza», atribuyendo a archivo/foto lo que es una
+    BD de archivo que en el servicio web no se conecta. El texto
+    debe nombrar solo las clases presentes, como la ayuda y el
+    diálogo UI; y la línea de solo-recalcular, ser específica."""
+    pid, fuente, salida_id = _proyecto_bd_archivo(servicio, tmp_path)
+    servicio.modo_servidor = True
+    assert _contexto(servicio, pid)["fuentes"][0]["reconsulta"] == \
+        "no_en_servidor"
+    with pytest.raises(ValueError) as error:
+        servicio.iniciar_actualizacion(pid, salida_id)
+    texto = str(error.value)
+    assert "Ninguna fuente de esta salida se puede traer" in texto
+    assert "base de datos de archivo" in texto
+    assert "servicio web no se conecta a archivos del servidor" in texto
+    assert "los archivos se vuelven a cargar" not in texto
+    assert "foto fija" not in texto
+    assert "No se ha traído ni recalculado nada" in texto
+    # La misma verdad por la API real (detail tal cual).
+    cliente = TestClient(crear_app(servicio))
+    respuesta = cliente.post(
+        f"/api/proyectos/{pid}/dashboard/actualizar-ahora",
+        json={"salida_id": salida_id, "contrasenas": []})
+    assert respuesta.status_code == 400, respuesta.text
+    detalle = respuesta.json()["detail"]
+    assert "base de datos de archivo" in detalle
+    assert "foto fija" not in detalle
+    assert "los archivos se vuelven a cargar" not in detalle
+    # Solo-recalcular: línea específica, no la genérica, y no se
+    # intenta (historial intacto).
+    estado = _actualizar(servicio, pid, salida_id, solo_recalcular=True)
+    linea = estado["fuentes"][0]["texto"]
+    assert "base de datos de archivo" in linea
+    assert "servicio web no se conecta a archivos del servidor" in linea
+    assert "no se ha traído en este recálculo" not in linea
+    assert _contexto(servicio, pid)["fuentes"][0]["historial_total"] == 1
+
+
+def test_p18_error_solo_foto_no_habla_de_archivos(servicio):
+    """Espejo del mismo texto: solo foto no habla de archivos."""
+    pid = servicio.crear_proyecto("Foto")["id"]
+    ahora = datetime.now(UTC)
+    servicio.repo.guardar_fuente(Fuente(
+        id="foto-sola-g4", proyecto_id=pid, nombre="foto enero",
+        tipo_archivo="foto", huella_sha256="huella-foto-sola",
+        columnas=(Columna("fecha", "fecha"), Columna("importe", "numero"),
+                  Columna("fecha de la foto", "fecha")),
+        creado_en=ahora, origen="foto",
+        identidad="foto|salida|2026-01-31|huella",
+        detalle={"foto": True, "salida_nombre": "resultado",
+                 "fecha_foto": "2026-01-31"}))
+    servicio.repo.guardar_carga(Carga(
+        id="carga-foto-sola", fuente_id="foto-sola-g4", fecha=ahora,
+        num_filas=1, aviso_total=0),
+        [{"fecha": "2026-01-31", "importe": 7,
+          "fecha de la foto": "2026-01-31"}])
+    salida_id = _conectar(servicio, pid, ["foto-sola-g4"])
+    servicio.ejecutar_transformacion(pid)
+    with pytest.raises(ValueError) as error:
+        servicio.iniciar_actualizacion(pid, salida_id)
+    texto = str(error.value)
+    assert "foto fija" in texto and "«foto enero»" in texto
+    assert "archivos se vuelven" not in texto
+    assert "base de datos de archivo" not in texto
+
+
+def test_p18_error_solo_archivo_no_habla_de_foto(servicio):
+    pid2 = servicio.crear_proyecto("Archivo")["id"]
+    archivo = servicio.subir_fuente(
+        pid2, "ventas.csv", b"fecha,importe\n2026-12-01,10\n")
+    salida2 = _conectar(servicio, pid2, [archivo["id"]])
+    servicio.ejecutar_transformacion(pid2)
+    with pytest.raises(ValueError) as error:
+        servicio.iniciar_actualizacion(pid2, salida2)
+    texto = str(error.value)
+    assert "archivos" in texto and "«ventas.csv»" in texto
+    assert "foto" not in texto
+    assert "base de datos de archivo" not in texto
+
+
+def test_p18_error_archivo_y_bd_servidor_sin_foto(servicio, tmp_path):
+    pid3, fuente_bd, _salida3 = _proyecto_bd_archivo(
+        servicio, tmp_path, nombre="mixta.db", conectar=False)
+    archivo3 = servicio.subir_fuente(
+        pid3, "gastos.csv", b"fecha,importe\n2026-12-01,5\n")
+    salida3 = _conectar(servicio, pid3, [fuente_bd["id"], archivo3["id"]])
+    servicio.ejecutar_transformacion(pid3)
+    servicio.modo_servidor = True
+    with pytest.raises(ValueError) as error:
+        servicio.iniciar_actualizacion(pid3, salida3)
+    texto = str(error.value)
+    assert "«gastos.csv»" in texto and "archivos" in texto
+    assert "base de datos de archivo" in texto
+    assert "foto" not in texto
+
+
+def test_version_01142():
+    assert __version__ == "0.11.142"
+    assert 'version = "0.11.142"' in \
         (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.141" in HTML
+    assert "dashboard.js?v=0.11.142" in HTML

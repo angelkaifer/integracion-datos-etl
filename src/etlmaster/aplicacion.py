@@ -15212,12 +15212,51 @@ class Servicio:
             if clases[f.id] in ("directa", "contrasena", "sin_conexion")
         ]
         if not reconsultables and not solo_recalcular:
-            nombres = ", ".join(f"«{f.nombre}»" for f in alimentadoras)
+            # Solo se nombran las clases presentes, con las mismas
+            # palabras que la ayuda y el diálogo UI: atribuir a
+            # archivo/foto una BD de archivo en servidor (o al revés)
+            # es decir una verdad que no es la de esta salida
+            # (parcial P18, QA final2 0.11.141).
+            def nombres_de(clase: str) -> str:
+                return ", ".join(
+                    f"«{f.nombre}»" for f in alimentadoras
+                    if clases[f.id] == clase)
+
+            declaraciones = []
+            if nombres_de("archivo"):
+                declaraciones.append(
+                    "Los archivos (" + nombres_de("archivo") + ") se "
+                    "vuelven a cargar en «2 · Llegada de datos»")
+            fotos = [f for f in alimentadoras
+                     if clases[f.id] == "foto"]
+            if len(fotos) == 1:
+                declaraciones.append(
+                    "La foto fija (" + nombres_de("foto") + ") no se "
+                    "actualiza")
+            elif fotos:
+                declaraciones.append(
+                    "Las fotos fijas (" + nombres_de("foto") + ") no "
+                    "se actualizan")
+            bds_archivo = [f for f in alimentadoras
+                           if clases[f.id] == "no_en_servidor"]
+            if len(bds_archivo) == 1:
+                declaraciones.append(
+                    "La base de datos de archivo ("
+                    + nombres_de("no_en_servidor") + ") en el servicio "
+                    "web no se conecta a archivos del servidor: queda "
+                    "como está; sube el archivo nuevo por "
+                    "«2 · Llegada de datos»")
+            elif bds_archivo:
+                declaraciones.append(
+                    "Las bases de datos de archivo ("
+                    + nombres_de("no_en_servidor") + ") en el servicio "
+                    "web no se conectan a archivos del servidor: "
+                    "quedan como están; sube el archivo nuevo por "
+                    "«2 · Llegada de datos»")
             raise ValueError(
                 "Ninguna fuente de esta salida se puede traer desde "
-                f"aquí ({nombres}): los archivos se vuelven a cargar "
-                "en «2 · Llegada de datos» y una foto fija no se "
-                "actualiza. No se ha traído ni recalculado nada."
+                "aquí: " + ". ".join(declaraciones) + ". No se ha "
+                "traído ni recalculado nada."
             )
         # Contraseñas por nombre+tabla, consumidas en orden: dos BD
         # con el mismo nombre y tabla reciben cada una la suya en el
@@ -15572,6 +15611,14 @@ class Servicio:
             return (
                 f"«{fuente.nombre}» es una foto fija "
                 f"({_de_donde_fuente(fuente)}): no se actualiza.")
+        if clase == "no_en_servidor":
+            # Específica, como en la actualización normal: la
+            # genérica callaba por qué no se trae (P18).
+            return (
+                f"«{fuente.nombre}» es una base de datos de archivo "
+                "y en el servicio web no se conecta a archivos del "
+                "servidor: queda como está; sube el archivo nuevo "
+                "por «2 · Llegada de datos».")
         return (
             f"«{fuente.nombre}» no se ha traído en este recálculo: "
             "sigue con su última carga.")

@@ -5,6 +5,31 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.142] - 2026-12-18
+
+### Corregido
+
+- Dashboard F4, corrección 4 Grupo 4 tras la QA final2 de 0.11.141
+  (17 cumple · 3 parcial · 0 defecto; parciales P15, P18 y P20):
+  los paneles abiertos ya no se quedan con la verdad de antes al
+  terminar «Actualizar ahora». Con «Fuentes e historial de cargas»
+  abierto, el flotante se repinta en sitio con el contexto nuevo
+  (última carga e historial al día), solo si sigue siendo la misma
+  salida y conservando editor de cadencia sin guardar, foco y
+  scroll; una «De dónde sale» de pieza no se pisa. Con «Filas
+  detrás» abierto, el diálogo vuelve a pedir sus filas con el
+  mismo contexto, buscador y orden, quita la cifra vieja del
+  título y declara los filtros vigentes; el anuncio final compone
+  resumen y detalle repintado en uno solo. Y el error del
+  servicio/API sin ninguna fuente traíble ya nombra solo las
+  clases presentes: una base de datos de archivo en el servicio
+  web se declara como tal (no se conecta a archivos del servidor,
+  queda como está) en vez de atribuirlo a archivos o a una foto
+  fija, igual que su línea al solo recalcular. Sin tocar
+  Programar. Sheets con éxito sigue sin verificarse por falta de
+  cuenta Google de prueba (limitación P3 declarada, no
+  disimulada).
+
 ## [0.11.141] - 2026-12-18
 
 ### Corregido
