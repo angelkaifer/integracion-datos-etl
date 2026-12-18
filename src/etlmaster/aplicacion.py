@@ -15039,6 +15039,24 @@ class Servicio:
                             valor = fila.get(columna)
                             if valor is not None and str(valor).strip():
                                 valores_personales.add(str(valor).strip())
+        # Manual/banco sin columnas personales en la foto
+        # (corrección 2 QA final 0.11.156): los valores
+        # personales conocidos del proyecto entero también se
+        # tapan en proyecto, panel, piezas y título, y sus
+        # columnas se declaran ocultadas o incluidas como las
+        # del panel. Arranque y mixto no cambian.
+        es_manual_banco = self._es_panel_manual_banco(
+            definicion_viva)
+        if es_manual_banco:
+            columnas_proyecto, valores_proyecto = \
+                self._personales_conocidos_proyecto(
+                    proyecto_id, definicion_viva, finales=finales)
+            for columna in columnas_proyecto:
+                if columna not in personales_detectadas:
+                    personales_detectadas.append(columna)
+            if not incluir_personales:
+                for valores in valores_proyecto.values():
+                    valores_personales.update(valores)
         # Las cifras: mismo productor y mismo recorte que pantalla.
         panel_foto = {"definicion": deepcopy(definicion_viva)}
         self._rellenar_piezas_arranque(
@@ -15358,6 +15376,18 @@ class Servicio:
                 "recorte declarado; las manuales o de banco "
                 "declaran su procedencia y no las recorta.")
         exportada_en = self._ahora()
+        # Declaración manual/banco: las columnas listadas son
+        # las conocidas del proyecto entero y lo que se tapa o
+        # se deja salir con inclusión confirmada incluye los
+        # nombres y el título, no solo las piezas.
+        sufijo_manual = (
+            " En este panel manual o de banco también cuentan "
+            "los valores personales conocidos del proyecto "
+            "entero (salidas, fuentes, paneles y banco) en el "
+            "nombre del proyecto, el del panel, las piezas y "
+            "el título, aunque la pieza no enseñe esas "
+            "columnas."
+            if es_manual_banco and personales_detectadas else "")
         foto = {
             "tipo": "foto_exportacion_panel",
             "version_esquema": 1,
@@ -15404,16 +15434,19 @@ class Servicio:
                     "por defecto; incluirlos exige pedirlo "
                     "expresamente. Un nombre raro no detectado "
                     "puede no caer en la detección: revísalo "
-                    "antes de entregar el documento."),
+                    "antes de entregar el documento."
+                    + sufijo_manual),
                 "declaracion": (
                     "Columnas personales incluidas porque se pidió "
                     "expresamente: "
                     + ", ".join(personales_detectadas) + "."
+                    + sufijo_manual
                     if incluir_personales and personales_detectadas
                     else "Columnas personales ocultadas: "
                     + (", ".join(personales_detectadas)
                        if personales_detectadas else "ninguna")
-                    + ". Sus valores no viajan en la foto."),
+                    + ". Sus valores no viajan en la foto."
+                    + sufijo_manual),
             },
             "limites": {
                 "detalle_muestra_maxima": 100,
@@ -15606,6 +15639,172 @@ class Servicio:
             "declaracion": declaracion,
         }
 
+    @staticmethod
+    def _es_panel_manual_banco(definicion_viva: dict) -> bool:
+        """¿Ninguna pieza sigue receta de arranque? (alcance foto).
+
+        Es el mismo criterio con el que la foto declara
+        ``manual_banco``: sin pieza de arranque no hay salida del
+        panel de la que detectar personales, y un valor personal
+        conocido del proyecto sembrado en proyecto/panel/título
+        salía crudo (corrección 2 QA final 0.11.156).
+        """
+        piezas = definicion_viva.get("piezas") or []
+        return bool(piezas) and not any(
+            isinstance(pieza, dict)
+            and ((pieza.get("opciones") or {}).get(
+                "arranque") or {}).get("rol")
+            for pieza in piezas)
+
+    @staticmethod
+    def _nombres_y_filas_conocidos(
+            valor: Any, nombres: dict, filas: list) -> None:
+        """Nombres de columna y filas de una estructura guardada.
+
+        Recorre definiciones de panel, parámetros y resultados
+        del banco e informes/flujo: claves que nombran columna
+        (``columna``, ``medida``, ``columna_x/y``…), descriptores
+        de ``columnas`` y filas de ``filas`` con sus claves. Solo
+        recoge referencias; detectar y tapar es de quien llama.
+        """
+        if isinstance(valor, dict):
+            for clave, dato in valor.items():
+                if clave in (
+                        "columna", "medida", "columna_x",
+                        "columna_y", "columna_grupo",
+                        "campo_medida", "campo_base") \
+                        and isinstance(dato, str) and dato:
+                    nombres.setdefault(dato)
+                elif clave in ("agrupar", "columnas_grupo") \
+                        and isinstance(dato, list | tuple):
+                    for nombre in dato:
+                        if isinstance(nombre, str) and nombre:
+                            nombres.setdefault(nombre)
+                elif clave == "columnas" \
+                        and isinstance(dato, list | tuple):
+                    for columna in dato:
+                        if isinstance(columna, dict) \
+                                and isinstance(
+                                    columna.get("nombre"), str) \
+                                and columna["nombre"]:
+                            nombres.setdefault(columna["nombre"])
+                        elif isinstance(columna, str) and columna:
+                            nombres.setdefault(columna)
+                elif clave == "filas" \
+                        and isinstance(dato, list | tuple):
+                    for fila in dato:
+                        if isinstance(fila, dict):
+                            filas.append(fila)
+                            for nombre in fila:
+                                if isinstance(nombre, str) \
+                                        and nombre:
+                                    nombres.setdefault(nombre)
+                Servicio._nombres_y_filas_conocidos(
+                    dato, nombres, filas)
+        elif isinstance(valor, list | tuple):
+            for item in valor:
+                Servicio._nombres_y_filas_conocidos(
+                    item, nombres, filas)
+
+    def _personales_conocidos_proyecto(
+        self,
+        proyecto_id: str,
+        definicion_viva: dict | None = None,
+        finales: Any = None,
+    ) -> tuple[list[str], dict[str, set[str]]]:
+        """Columnas personales conocidas del proyecto y valores.
+
+        Corrección 2 QA final 0.11.156: en un panel manual/banco
+        sin columnas personales en la foto, un valor personal
+        conocido del proyecto sembrado en el título, el panel o
+        el proyecto entero salía en nombre previsto/real, archivo
+        y registro. La siembra es todo lo guardado del proyecto
+        sin ejecutar nada: salidas finales enteras, fuentes con
+        su última carga, definiciones de todos los paneles más
+        la viva, resultados y piezas/componentes del banco,
+        informes y parámetros del flujo como nombres. Misma red
+        declarada de nombres conocidos; los valores solo tapan,
+        nunca salen hacia foto, archivo ni registro.
+        """
+        nombres: dict[str, None] = {}
+        filas: list[dict] = []
+
+        def anadir_filas(candidatas: Any) -> None:
+            for fila in candidatas or []:
+                if isinstance(fila, dict):
+                    filas.append(fila)
+                    for nombre in fila:
+                        if isinstance(nombre, str) and nombre:
+                            nombres.setdefault(nombre)
+
+        if finales is None:
+            salidas = self._salidas_finales_para_arranque(
+                proyecto_id)
+        elif isinstance(finales, dict):
+            salidas = list(finales.values())
+        else:
+            salidas = list(finales)
+        for salida in salidas:
+            if not isinstance(salida, dict):
+                continue
+            for columna in salida.get("columnas") or []:
+                if isinstance(columna, dict) \
+                        and isinstance(columna.get("nombre"), str) \
+                        and columna["nombre"]:
+                    nombres.setdefault(columna["nombre"])
+                elif isinstance(columna, str) and columna:
+                    nombres.setdefault(columna)
+            anadir_filas(salida.get("filas"))
+        for fuente in self.repo.listar_fuentes(proyecto_id):
+            for columna in fuente.columnas or []:
+                if columna.nombre:
+                    nombres.setdefault(columna.nombre)
+            ultima = self.repo.ultima_carga(fuente.id)
+            if ultima is not None:
+                anadir_filas(self.repo.filas_de_carga(ultima.id))
+        definiciones = [
+            panel.get("definicion")
+            for panel in self.repo.listar_paneles_dashboard(
+                proyecto_id)]
+        if definicion_viva is not None:
+            definiciones.append(definicion_viva)
+        for definicion in definiciones:
+            self._nombres_y_filas_conocidos(
+                definicion, nombres, filas)
+        piezas_banco, _cables = self.repo.cargar_banco(proyecto_id)
+        for pieza in piezas_banco:
+            self._nombres_y_filas_conocidos(
+                pieza.parametros or {}, nombres, filas)
+        for componente in self.repo.listar_componentes_banco(
+                proyecto_id):
+            self._nombres_y_filas_conocidos(
+                componente.definicion, nombres, filas)
+        for resultado in self.repo.listar_resultados_banco(
+                proyecto_id):
+            self._nombres_y_filas_conocidos(
+                resultado.datos, nombres, filas)
+        for informe in self.repo.listar_informes(proyecto_id):
+            for nombre in informe.agrupar or ():
+                if nombre:
+                    nombres.setdefault(nombre)
+            if informe.campo_medida:
+                nombres.setdefault(informe.campo_medida)
+            self._nombres_y_filas_conocidos(
+                informe.parametros or {}, nombres, filas)
+        nodos, _conexiones = self.repo.cargar_flujo(proyecto_id)
+        for nodo in nodos:
+            self._nombres_y_filas_conocidos(
+                nodo.parametros or {}, nombres, filas)
+        columnas = columnas_personales(list(nombres))
+        valores: dict[str, set[str]] = {
+            columna: set() for columna in columnas}
+        for fila in filas:
+            for columna in columnas:
+                valor = fila.get(columna)
+                if valor is not None and str(valor).strip():
+                    valores[columna].add(str(valor).strip())
+        return columnas, valores
+
     def _valores_personales_panel(
         self,
         proyecto_id: str,
@@ -15617,10 +15816,14 @@ class Servicio:
 
         Las salidas del panel enteras —no solo el recorte—, las
         piezas manuales y, en datos, las filas exportadas: la
-        misma siembra que recoge la foto G1 para tapar. Solo se
-        usa para tapar textos (título, nombre, registro); los
-        valores nunca salen de aquí hacia un documento o una
-        línea de actividad.
+        misma siembra que recoge la foto G1 para tapar. En
+        manual/banco, además los valores personales conocidos
+        del proyecto entero (corrección 2 QA final 0.11.156):
+        sin ellos, título, nombre y registro salían crudos
+        aunque la foto ya listara las columnas del proyecto.
+        Solo se usa para tapar textos (título, nombre,
+        registro); los valores nunca salen de aquí hacia un
+        documento o una línea de actividad.
         """
         if not columnas:
             return
@@ -15655,6 +15858,17 @@ class Servicio:
                 if isinstance(fila, dict):
                     for columna in columnas:
                         yield fila.get(columna)
+        if self._es_panel_manual_banco(definicion_viva):
+            # Manual/banco: la foto lista las columnas conocidas
+            # del proyecto; sus valores tapan título, nombre
+            # previsto/real y registro por este mismo camino.
+            _columnas, valores_proyecto = \
+                self._personales_conocidos_proyecto(
+                    proyecto_id, definicion_viva)
+            pedidas = {columna.casefold() for columna in columnas}
+            for columna, valores in valores_proyecto.items():
+                if columna.casefold() in pedidas:
+                    yield from valores
 
     def _titulo_documento_tapado(
         self,
@@ -16237,9 +16451,18 @@ class Servicio:
                 continue
             receta = pieza.get("receta") or {}
             datos = pieza.get("datos") or {}
+            # Manual/banco (corrección 2 QA final 0.11.156): si
+            # la pieza ya tapada en la foto lleva el marcador,
+            # los píxeles del cliente pueden enseñar el valor
+            # conocido del proyecto: imagen fuera y declarada.
+            con_marcador_manual = (
+                (foto.get("alcance") or {}).get("tipo_panel")
+                == "manual_banco"
+                and TEXTO_PERSONAL_OCULTO in str(pieza))
             if not incluir_personales and (
                     receta.get("columna") in ocultadas
-                    or datos.get("columna_x") in ocultadas):
+                    or datos.get("columna_x") in ocultadas
+                    or con_marcador_manual):
                 descartadas.add(pieza_id)
                 continue
             crudo = entrada.get("png_base64") or ""

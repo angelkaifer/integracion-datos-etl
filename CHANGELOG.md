@@ -5,6 +5,29 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.157] - 2026-12-18
+
+### Corregido
+
+- Dashboard F5 Grupo 6, corrección 2 tras QA final 0.11.156
+  (15 cumple + 3 parcial con raíz común, sin declarar cierre):
+  un panel manual o de banco sin columnas personales en la foto
+  dejaba salir un valor personal conocido del proyecto sembrado
+  en el título, el panel o el proyecto entero en el nombre
+  previsto y el real, en el archivo y en la línea de registro,
+  declarando «ninguna columna personal detectada». Ahora en
+  manual/banco se tapan los valores personales conocidos del
+  proyecto entero (salidas, fuentes con su última carga,
+  paneles y banco, misma red de nombres conocidos declarada) en
+  la foto, el título, el nombre previsto y el real y el
+  registro, en PDF, PNG y HTML y en el previsto de CSV y Excel
+  (datos sigue sin detalle único en manual/banco); la ventana
+  ofrece incluir y confirmar esas columnas y, con inclusión
+  confirmada, el archivo lo declara y el registro sigue sin
+  valores. Sin tocar Programar. Pendiente de re-QA de
+  parciales y vecinos y de QA final entera del grupo; no se
+  declara 0/0/0.
+
 ## [0.11.156] - 2026-12-18
 
 ### Corregido

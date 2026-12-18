@@ -34,7 +34,10 @@ from test_dashboard_f5_grupo1_foto_exportacion import (
     _definicion_marzo,
     _proyecto,
 )
-from test_dashboard_f5_grupo2_ventana_pdf import _paginas_texto
+from test_dashboard_f5_grupo2_ventana_pdf import (
+    _paginas_texto,
+    _png_rgba,
+)
 from test_dashboard_f5_grupo5_datos_csv_excel import (
     _leer_csv,
     _leer_xlsx,
@@ -102,10 +105,10 @@ def test_p1_p2_ventana_compartir_y_nombre_previsto(entorno):
     assert "quien reciba el archivo verá el aviso" in JS
     assert "Quien reciba el archivo los verá" in JS
     assert "Queda registrado en la actividad del proyecto" in JS
-    assert __version__ == "0.11.156"
-    assert 'version = "0.11.156"' in (
+    assert __version__ == "0.11.157"
+    assert 'version = "0.11.157"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.156" in HTML
+    assert "dashboard.js?v=0.11.157" in HTML
     # Preparación declara compartir desde servidor, sin registrar.
     servicio, _reloj = entorno
     pid, _f, _s = _proyecto(servicio)
@@ -679,3 +682,289 @@ def test_correccion_p2_p3_api_nombre_previsto(entorno):
     real = unquote(cabecera.split("filename*=UTF-8''")[1])
     assert real == previsto
     assert len(_compartidas(servicio, pid)) == 1
+
+
+# -- Corrección 2 QA final 0.11.156: manual/banco (0.11.157) ------
+
+SECRETOS_MANUAL = (
+    "Persona Secreta", "secreta2@ejemplo.es", "11111112C",
+    "11.111.112-C")
+MARCADOR = "••• (dato personal oculto)"
+
+
+def _panel_manual_secreto(servicio, pid):
+    """Manual/banco sin columnas personales; proyecto sí las trae."""
+    return servicio.crear_panel_dashboard(
+        pid, nombre="Panel Persona Secreta2", definicion={
+            "piezas": [{
+                "id": "nota", "tipo": "texto",
+                "titulo": "Nota Persona Secreta2",
+                "posicion": {"x": 0, "y": 0, "ancho": 12,
+                             "alto": 2},
+                "datos": {"texto": (
+                    "Hola Persona Secreta2 "
+                    "secreta2@ejemplo.es 11.111.112-C.")},
+                "opciones": {},
+            }],
+            "filtros": [],
+        })
+
+
+def test_correccion2_manual_banco_proyecto_entero_tapado(entorno):
+    # Raíz QA final 0.11.156: manual/banco sin columnas
+    # personales en la foto dejaba salir el valor conocido del
+    # proyecto en título/panel/proyecto, nombre previsto/real,
+    # archivo y registro. Ahora se tapa en todos los formatos.
+    servicio, _reloj = entorno
+    pid, _f, _s = _proyecto(servicio, nombre="Persona Secreta2")
+    manual = _panel_manual_secreto(servicio, pid)
+    definicion = deepcopy(manual["definicion"])
+    titulo = "Para Persona Secreta2"
+    foto = servicio.componer_foto_exportacion(
+        pid, manual["id"], definicion=definicion)
+    assert foto["alcance"]["tipo_panel"] == "manual_banco"
+    assert foto["personales"]["ocultadas"] == [
+        "cliente_nombre", "cliente_email", "dni"]
+    assert foto["proyecto"]["nombre"] == MARCADOR
+    assert foto["panel"]["nombre"] == f"Panel {MARCADOR}"
+    assert foto["piezas"][0]["titulo"] == f"Nota {MARCADOR}"
+    assert "proyecto entero" in foto["personales"]["declaracion"]
+    for secreto in SECRETOS_MANUAL:
+        assert secreto not in str(foto), secreto
+    preparacion = servicio.preparar_exportacion_panel(
+        pid, manual["id"], definicion=definicion)
+    assert preparacion["personales"]["ocultadas"] == \
+        foto["personales"]["ocultadas"]
+    for secreto in SECRETOS_MANUAL:
+        assert secreto not in str(preparacion), secreto
+    # Previsto tapado y fiel en los cinco formatos, sin registrar.
+    previstos = {}
+    for formato in ("pdf", "png", "html", "csv", "xlsx"):
+        previsto = servicio.nombre_previsto_exportacion_panel(
+            pid, manual["id"], definicion=definicion,
+            titulo=titulo, formato=formato)
+        assert previsto["motivo"] == ""
+        assert previsto["nombre_previsto"] == (
+            f"{MARCADOR} · Para {MARCADOR} "
+            f"2026-12-18.{formato}"), formato
+        previstos[formato] = previsto["nombre_previsto"]
+    assert _compartidas(servicio, pid) == []
+    # Reales PDF/PNG/HTML: nombre = previsto, archivo sin secretos.
+    textos = {}
+    for formato, metodo in (
+            ("pdf", servicio.exportar_panel_pdf),
+            ("png", servicio.exportar_panel_png),
+            ("html", servicio.exportar_panel_html)):
+        datos, nombre, _m = metodo(
+            pid, manual["id"], definicion=definicion, titulo=titulo)
+        assert nombre == previstos[formato], formato
+        textos[formato] = (
+            "\n".join(_paginas_texto(datos)) if formato == "pdf"
+            else datos.decode("utf-8", "ignore"))
+        for secreto in SECRETOS_MANUAL:
+            assert secreto.encode() not in datos, (formato, secreto)
+            assert secreto not in nombre, (formato, secreto)
+        linea = _compartidas(servicio, pid)[0]["texto"]
+        assert f"«{nombre}»" in linea
+        assert f"del panel «Panel {MARCADOR}»" in linea
+        assert "Personales incluidos: no (ocultadas: " \
+            "cliente_nombre, cliente_email, dni)" in linea
+        for secreto in SECRETOS_MANUAL:
+            assert secreto not in linea, secreto
+    assert "Columnas personales ocultadas: cliente_nombre" \
+        in textos["pdf"]
+    assert "Columnas personales ocultadas: cliente_nombre" \
+        in textos["html"]
+    # PNG: los píxeles del título secreto son los del ya tapado.
+    secreto_png, _n, _m = servicio.exportar_panel_png(
+        pid, manual["id"], definicion=definicion, titulo=titulo)
+    tapado_png, _n, _m = servicio.exportar_panel_png(
+        pid, manual["id"], definicion=definicion,
+        titulo=f"Para {MARCADOR}")
+    assert secreto_png == tapado_png
+    # Datos CSV/Excel: manual sin detalle único, rechazo en
+    # llano sin archivo ni registro (el previsto ya va tapado).
+    antes = len(_compartidas(servicio, pid))
+    for formato in ("csv", "xlsx"):
+        with pytest.raises(ValueError, match="detalle único"):
+            servicio.exportar_panel_datos(
+                pid, manual["id"], formato_datos=formato,
+                definicion=definicion, titulo=titulo)
+    assert len(_compartidas(servicio, pid)) == antes
+    # Por API: previsto = Content-Disposition real, sin secretos.
+    cliente = TestClient(crear_app(servicio))
+    base = f"/api/proyectos/{pid}/dashboard/paneles/{manual['id']}"
+    cuerpo = {"definicion": definicion}
+    respuesta = cliente.post(
+        base + "/nombre-previsto-exportacion",
+        json={**cuerpo, "titulo": titulo, "formato": "html"})
+    assert respuesta.status_code == 200
+    assert respuesta.json()["nombre_previsto"] == previstos["html"]
+    respuesta = cliente.post(base + "/exportar-html", json={
+        **cuerpo, "titulo": titulo})
+    assert respuesta.status_code == 200
+    from urllib.parse import unquote
+    real = unquote(respuesta.headers[
+        "content-disposition"].split("filename*=UTF-8''")[1])
+    assert real == previstos["html"]
+    for secreto in SECRETOS_MANUAL:
+        assert secreto.encode() not in respuesta.content, secreto
+
+
+def test_correccion2_manual_inclusion_confirmada_declarada(entorno):
+    # Con inclusión confirmada el archivo y el título llevan el
+    # valor conocido del proyecto y cada formato lo declara; el
+    # prefijo de proyecto y el registro siguen tapados.
+    servicio, _reloj = entorno
+    pid, _f, _s = _proyecto(servicio, nombre="Persona Secreta2")
+    manual = _panel_manual_secreto(servicio, pid)
+    definicion = deepcopy(manual["definicion"])
+    titulo = "Para Persona Secreta2"
+    foto = servicio.componer_foto_exportacion(
+        pid, manual["id"], definicion=definicion,
+        incluir_personales=True)
+    assert foto["personales"]["incluidas"] == [
+        "cliente_nombre", "cliente_email", "dni"]
+    assert foto["personales"]["ocultadas"] == []
+    assert "incluidas porque se pidió expresamente" in \
+        foto["personales"]["declaracion"]
+    assert "proyecto entero" in foto["personales"]["declaracion"]
+    for formato in ("pdf", "png", "html", "csv", "xlsx"):
+        previsto = servicio.nombre_previsto_exportacion_panel(
+            pid, manual["id"], definicion=definicion,
+            titulo=titulo, formato=formato,
+            incluir_personales=True)
+        assert previsto["nombre_previsto"] == (
+            f"{MARCADOR} · Para Persona Secreta2 "
+            f"2026-12-18.{formato}"), formato
+    assert _compartidas(servicio, pid) == []
+    for formato, metodo in (
+            ("pdf", servicio.exportar_panel_pdf),
+            ("png", servicio.exportar_panel_png),
+            ("html", servicio.exportar_panel_html)):
+        datos, nombre, _m = metodo(
+            pid, manual["id"], definicion=definicion,
+            titulo=titulo, incluir_personales=True)
+        assert nombre == (
+            f"{MARCADOR} · Para Persona Secreta2 "
+            f"2026-12-18.{formato}"), formato
+        texto = (
+            "\n".join(_paginas_texto(datos)) if formato == "pdf"
+            else datos.decode("utf-8", "ignore"))
+        if formato != "png":
+            assert "Persona Secreta2" in texto, formato
+            assert "incluidas porque se pidió expresamente" \
+                in texto, formato
+        linea = _compartidas(servicio, pid)[0]["texto"]
+        assert "Personales incluidos: sí (cliente_nombre, " \
+            "cliente_email, dni)" in linea
+        for secreto in SECRETOS_MANUAL:
+            assert secreto not in linea, secreto
+    # El pie PNG declara la inclusión (textos que pinta).
+    from etlmaster.dashboard_exportacion_png import _pie_lineas
+    pie = " ".join(texto for texto, _n in _pie_lineas(foto))
+    assert "Personales incluidos porque se pidió " \
+        "expresamente" in pie
+
+
+def test_correccion2_manual_fuente_sin_ejecutar_y_vecino(entorno):
+    # La siembra también es la fuente en bruto sin ejecutar: no
+    # hace falta salida para que el valor conocido se tape.
+    servicio, _reloj = entorno
+    pid, _f, _s = _proyecto(
+        servicio, nombre="Persona Secreta2", ejecutar=False)
+    manual = _panel_manual_secreto(servicio, pid)
+    definicion = deepcopy(manual["definicion"])
+    foto = servicio.componer_foto_exportacion(
+        pid, manual["id"], definicion=definicion)
+    assert foto["personales"]["ocultadas"] == [
+        "cliente_nombre", "cliente_email", "dni"]
+    previsto = servicio.nombre_previsto_exportacion_panel(
+        pid, manual["id"], definicion=definicion,
+        titulo="Para Persona Secreta2", formato="html")
+    assert previsto["nombre_previsto"] == (
+        f"{MARCADOR} · Para {MARCADOR} 2026-12-18.html")
+    # Vecino: manual sin personales en el proyecto, intacto.
+    pid2, _f2, _s2 = _proyecto(
+        servicio,
+        csv=b"fecha,canal,importe\n2026-03-05,web,10\n")
+    manual2 = servicio.crear_panel_dashboard(
+        pid2, nombre="Manual", definicion={
+            "piezas": [{
+                "id": "nota", "tipo": "texto", "titulo": "Nota",
+                "posicion": {"x": 0, "y": 0, "ancho": 12,
+                             "alto": 2},
+                "datos": {"texto": "Hola."}, "opciones": {},
+            }],
+            "filtros": [],
+        })
+    foto2 = servicio.componer_foto_exportacion(
+        pid2, manual2["id"],
+        definicion=deepcopy(manual2["definicion"]))
+    assert foto2["personales"]["ocultadas"] == []
+    assert "ninguna" in foto2["personales"]["declaracion"]
+    datos, nombre, _m = servicio.exportar_panel_html(
+        pid2, manual2["id"],
+        definicion=deepcopy(manual2["definicion"]),
+        titulo="Manual")
+    assert nombre == "Tienda · Manual 2026-12-18.html"
+    assert MARCADOR not in datos.decode("utf-8")
+    linea = _compartidas(servicio, pid2)[0]["texto"]
+    assert "ninguna columna personal detectada" in linea
+
+
+def test_correccion2_manual_grafico_con_marcador_sin_imagen(entorno):
+    # Gráfico manual cuyas etiquetas llevan el valor conocido:
+    # la foto lo tapa y la imagen del cliente no se incrusta
+    # (píxeles), declarado en su hueco; con inclusión, sí.
+    import base64
+
+    servicio, _reloj = entorno
+    pid, _f, _s = _proyecto(servicio)
+    manual = servicio.crear_panel_dashboard(
+        pid, nombre="Manual", definicion={
+            "piezas": [{
+                "id": "grafico", "tipo": "grafico",
+                "titulo": "Gráfico",
+                "posicion": {"x": 0, "y": 0, "ancho": 12,
+                             "alto": 4},
+                "datos": {
+                    "avisos": [], "supuestos": [],
+                    "resumen": None, "cuentas": None,
+                    "cifra": None,
+                    "tipo_grafico": "barras",
+                    "columna_x": "grupo",
+                    "columna_y": "media",
+                    "columna_grupo": None,
+                    "puntos": [{
+                        "x": "Persona Secreta2", "y": 10,
+                        "serie": None, "extras": {},
+                    }],
+                    "extras": {},
+                    "tabla_exacta": None,
+                },
+                "opciones": {},
+            }],
+            "filtros": [],
+        })
+    definicion = deepcopy(manual["definicion"])
+    imagenes = [{
+        "pieza_id": "grafico",
+        "png_base64": base64.b64encode(_png_rgba()).decode(),
+    }]
+    datos, _n, _m = servicio.exportar_panel_html(
+        pid, manual["id"], definicion=definicion,
+        titulo="Manual", imagenes=imagenes)
+    html = datos.decode("utf-8")
+    assert "Persona Secreta" not in html
+    assert MARCADOR in html
+    assert "data:image/png;base64," not in html
+    assert "no se ha podido incrustar" in html
+    datos, _n, _m = servicio.exportar_panel_html(
+        pid, manual["id"], definicion=definicion,
+        titulo="Manual", imagenes=imagenes,
+        incluir_personales=True)
+    html = datos.decode("utf-8")
+    assert "Persona Secreta2" in html
+    assert "data:image/png;base64," in html
+    assert "incluidas porque se pidió expresamente" in html

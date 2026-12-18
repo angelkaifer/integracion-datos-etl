@@ -967,10 +967,10 @@ def test_correccion3_p7_fuente_sin_cargar_panel_nacido(entorno):
 
 
 def test_version_y_sin_formato_ni_ventana_todavia():
-    assert __version__ == "0.11.156"
-    assert 'version = "0.11.156"' in \
+    assert __version__ == "0.11.157"
+    assert 'version = "0.11.157"' in \
         (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.156" in HTML
+    assert "dashboard.js?v=0.11.157" in HTML
     assert "/foto-exportacion" in API
     # G1 no adelanta ventana ni formatos: eso es G2-G5.
     assert "foto-exportacion-descargar" not in API
