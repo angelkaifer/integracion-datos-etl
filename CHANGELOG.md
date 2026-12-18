@@ -5,6 +5,30 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.160] - 2026-12-18
+
+### Corregido
+
+- Dashboard F5, corrección tras QA entera2 0.11.159
+  (108 cumple + 2 parcial, sin declarar cierre): G3-16 y
+  G4-6, misma raíz — en la captura del gráfico en claro del
+  PNG y del HTML las etiquetas del eje salían largas,
+  rotadas y recortadas en el borde (primera «semana del
+  09/02» y la marca superior), aunque la leyenda exacta del
+  servidor debajo llevaba todas las cifras. La captura
+  clonaba la opción con JSON y perdía las etiquetas cortas
+  de pantalla («09/02»), el reparto de etiquetas de la
+  tendencia y el formato €/% de los ejes y las barras, y el
+  margen de documento nunca se aplicaba porque la opción
+  devuelve el grid como array. Ahora el clon conserva las
+  funciones, el margen se aplica de verdad según la
+  orientación del gráfico, solo rota la categoría horizontal
+  sin nombre envuelto, los nombres envueltos no se pisan a
+  letra de documento y el nombre del eje va centrado sin
+  cortarse. La leyenda exacta no cambia. Sin tocar
+  Programar. Pendiente de re-QA de parciales y vecinos y de
+  QA final entera; no se declara 0/0/0.
+
 ## [0.11.159] - 2026-12-18
 
 ### Corregido

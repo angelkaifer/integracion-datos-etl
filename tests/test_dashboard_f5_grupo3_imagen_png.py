@@ -130,10 +130,10 @@ def test_p1_p2_ventana_png_habilitada_y_declarada():
     assert "Detalle declarado en la imagen, sin filas" in JS
     assert "pie de la imagen" in JS
     assert "AbortController" in JS
-    assert __version__ == "0.11.159"
-    assert 'version = "0.11.159"' in (
+    assert __version__ == "0.11.160"
+    assert 'version = "0.11.160"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.159" in HTML
+    assert "dashboard.js?v=0.11.160" in HTML
     # Atlas de glifos versionado con licencia y huella (sin red).
     manifiesto = json.loads(
         (RAIZ / "src/etlmaster/activos/MANIFIESTO-VENDOR.json")
@@ -586,3 +586,40 @@ def test_correccion2_titulo_personal_tapado_png(entorno):
         incluir_personales=True)
     pie = " ".join(texto for texto, _n in _pie_lineas(foto))
     assert "Personales incluidos porque se pidió expresamente" in pie
+
+
+# -- Corrección F5 tras QA entera2 0.11.159: G3-16/G4-6 (0.11.160) --
+
+def test_correccion_etiquetas_eje_captura_claro_png_html():
+    # Parciales G3-16 (PNG) y G4-6 (HTML), misma raíz: la
+    # captura en claro clonaba la opción con JSON (perdía el
+    # formatter que acorta «semana del 09/02» a «09/02», el
+    # interval de la tendencia y el formato € del eje), el
+    # margen de documento nunca se aplicaba porque getOption()
+    # devuelve el grid como array, y rotaba todo eje de
+    # categorías sin margen: primera etiqueta y marca superior
+    # cortadas en el borde. La leyenda exacta del servidor no
+    # se toca y sigue llevando todas las cifras.
+    ini = JS.index("function capturarGraficoEnClaro")
+    fin = JS.index("function capturarImagenesGraficos")
+    captura = JS[ini:fin]
+    # Clon que conserva funciones, sin clon JSON.
+    assert "JSON.parse(JSON.stringify" not in captura
+    assert "const clonar" in captura
+    assert "WeakMap" in captura
+    # Margen aplicado a cada grid, array u objeto, con aire
+    # arriba/lados/abajo según orientación y escala.
+    assert "[].concat(opcion.grid || [])" in captura
+    assert "containLabel: true" in captura
+    assert "hayLeyenda" in captura
+    assert "hayEscala" in captura
+    # Rotación solo en categoría horizontal sin nombre envuelto;
+    # el interval de pantalla se conserva (no se borra).
+    assert "esX && !eje.axisLabel.width ? 25 : 0" in captura
+    assert "delete eje.axisLabel.interval" not in captura
+    # Nombre envuelto a letra de documento sin líneas pisadas y
+    # nombre de eje centrado (no cortado en el borde).
+    assert "eje.axisLabel.lineHeight = 24" in captura
+    assert 'eje.nameLocation = "middle"' in captura
+    # El mismo camino sirve a PNG y HTML; el PDF no pasa por él.
+    assert 'formato === "png" || formato === "html"' in JS

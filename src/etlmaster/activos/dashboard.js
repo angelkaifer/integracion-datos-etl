@@ -11337,8 +11337,38 @@ const PanelDashboard = (() => {
        algo falla, la pieza va sin imagen declarada con su
        leyenda exacta: nunca imagen oscura en el documento. */
     if (!window.echarts) return null;
-    const opcion = JSON.parse(JSON.stringify(
-      grafico.getOption() || {}));
+    /* Clon que conserva las funciones: el clon JSON las borraba
+       y la captura perdía las etiquetas cortas de pantalla
+       («semana del 09/02» volvía entera y rotada se salía por
+       el borde, QA entera2 F5 G3-16/G4-6), el reparto de
+       etiquetas de la tendencia y el formato de cifra con
+       €/% de los ejes y las barras. Solo se copian objetos
+       planos y arrays; las funciones (formatter/interval de
+       pantalla, que solo leen datos ya pintados) viajan por
+       referencia y la opción viva no se toca. */
+    const clonar = (valor, vistos = new WeakMap()) => {
+      if (!valor || typeof valor !== "object") return valor;
+      if (vistos.has(valor)) return vistos.get(valor);
+      if (Array.isArray(valor)) {
+        const copia = [];
+        vistos.set(valor, copia);
+        for (const elemento of valor) {
+          copia.push(clonar(elemento, vistos));
+        }
+        return copia;
+      }
+      const prototipo = Object.getPrototypeOf(valor);
+      if (prototipo !== Object.prototype && prototipo !== null) {
+        return valor;
+      }
+      const copia = {};
+      vistos.set(valor, copia);
+      for (const clave of Object.keys(valor)) {
+        copia[clave] = clonar(valor[clave], vistos);
+      }
+      return copia;
+    };
+    const opcion = clonar(grafico.getOption() || {});
     opcion.animation = false;
     opcion.backgroundColor = "#ffffff";
     const paletaClara = ["#155e75", "#c2410c", "#166534",
@@ -11350,20 +11380,67 @@ const PanelDashboard = (() => {
        etiquetas salían diminutas (mirado en el PNG de G3). */
     opcion.textStyle = Object.assign({}, opcion.textStyle,
       { color: "#1c2b33", fontSize: 22 });
-    if (opcion.grid && typeof opcion.grid === "object" &&
-        !Array.isArray(opcion.grid)) {
-      opcion.grid = Object.assign({}, opcion.grid,
-        { left: 116, right: 44, top: 44, bottom: 76,
-          containLabel: true });
+    /* Margen de documento de verdad: getOption() devuelve el
+       grid como array y el margen anterior solo se ponía si no
+       lo era, así que nunca se aplicaba y la captura heredaba
+       el grid de pantalla (top 6, left 2) con letra de 20 px:
+       primera etiqueta rotada y marca superior cortadas en el
+       borde (QA entera2 F5). Aire según orientación: arriba
+       para la marca superior (y la leyenda si la hay), a los
+       lados para la primera y última etiqueta —en barras
+       horizontales la cifra va a la derecha— y abajo para las
+       rotadas y, en el mapa de calor, su escala. */
+    const ejesX = [].concat(opcion.xAxis || []);
+    const ejesY = [].concat(opcion.yAxis || []);
+    const categoriaX = ejesX.some(
+      (eje) => eje && eje.type === "category");
+    const categoriaY = ejesY.some(
+      (eje) => eje && eje.type === "category");
+    const hayLeyenda = [].concat(opcion.legend || []).some(
+      (parte) => parte && parte.show !== false);
+    const hayEscala = [].concat(opcion.visualMap || []).length > 0 &&
+      ![].concat(opcion.series || []).some(
+        (serie) => serie && serie.type === "map");
+    for (const rejilla of [].concat(opcion.grid || [])) {
+      if (!rejilla || typeof rejilla !== "object") continue;
+      Object.assign(rejilla, {
+        left: categoriaY && !categoriaX ? 20 : 64,
+        right: categoriaY && !categoriaX ? 72 : 44,
+        top: hayLeyenda ? 64 : 44,
+        bottom: hayEscala ? 124 : categoriaX ? 64 : 56,
+        containLabel: true,
+      });
     }
-    const ejes = [].concat(opcion.xAxis || [], opcion.yAxis || []);
-    for (const eje of ejes) {
+    const ejes = ejesX.map((eje) => [eje, true])
+      .concat(ejesY.map((eje) => [eje, false]));
+    for (const [eje, esX] of ejes) {
       if (!eje || typeof eje !== "object") continue;
       eje.axisLabel = Object.assign({}, eje.axisLabel,
         { color: "#334155", fontSize: 20, hideOverlap: true });
       if (eje.type === "category") {
-        eje.axisLabel.rotate = 25;
-        delete eje.axisLabel.interval;
+        /* Rotada solo la categoría horizontal sin salto de
+           línea (tendencia, mapa de calor): las barras ya
+           envuelven su nombre entero y la categoría vertical
+           de las horizontales se lee sin rotar. El interval
+           de pantalla se conserva: la captura enseña las
+           mismas etiquetas cortas que la pantalla y la
+           leyenda exacta del servidor lleva todas. */
+        eje.axisLabel.rotate = esX && !eje.axisLabel.width ? 25 : 0;
+        if (eje.axisLabel.width) {
+          /* Nombre envuelto a letra de documento: el ancho y el
+             alto de línea de pantalla dejaban las líneas
+             pisándose en la captura (mirado en barras
+             horizontales y verticales). */
+          eje.axisLabel.width = Math.min(460,
+            Math.round(eje.axisLabel.width * 1.8));
+          eje.axisLabel.lineHeight = 24;
+        }
+      }
+      if (eje.name) {
+        /* Nombre del eje centrado: al final se cortaba contra
+           el borde («Longitud» en mapa de puntos). */
+        eje.nameLocation = "middle";
+        eje.nameGap = esX ? 40 : 64;
       }
       eje.nameTextStyle = Object.assign({}, eje.nameTextStyle,
         { color: "#334155", fontSize: 20 });
