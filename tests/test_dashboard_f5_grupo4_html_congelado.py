@@ -105,10 +105,10 @@ def test_p1_p2_ventana_html_habilitada_y_declarada():
     assert "Detalle como tabla de la muestra declarada" in JS
     assert "pie del archivo" in JS
     assert "AbortController" in JS
-    assert __version__ == "0.11.154"
-    assert 'version = "0.11.154"' in (
+    assert __version__ == "0.11.155"
+    assert 'version = "0.11.155"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.154" in HTML
+    assert "dashboard.js?v=0.11.155" in HTML
 
 
 def test_p5_p6_p14_html_cifras_foto_detalle_y_pie(entorno):
@@ -261,7 +261,7 @@ def test_p10_p12_panel_entero_y_documento_no_ventana(entorno):
     for indice in range(30):
         assert f"Texto de la nota {indice} del panel." in documento
     assert nombre == \
-        "Resumen de resultado · marzo de 2026 2026-12-18.html"
+        "Tienda · Resumen de resultado · marzo de 2026 2026-12-18.html"
     # El ya generado no cambia; el nuevo cuenta la verdad nueva.
     servicio.recargar_fuente(
         pid, fuente_id, "ventas.csv",
@@ -434,7 +434,7 @@ def test_api_exportar_html(entorno):
     assert "/exportar-html" in API
 
 
-# -- Corrección 2 F5 (0.11.154): residual título PDF/PNG/HTML -------
+# -- Corrección 2 F5 (0.11.155): residual título PDF/PNG/HTML -------
 
 def test_correccion2_titulo_personal_tapado_html(entorno):
     # Un valor personal escrito en el título no viaja en el HTML

@@ -130,10 +130,10 @@ def test_p1_p2_ventana_png_habilitada_y_declarada():
     assert "Detalle declarado en la imagen, sin filas" in JS
     assert "pie de la imagen" in JS
     assert "AbortController" in JS
-    assert __version__ == "0.11.154"
-    assert 'version = "0.11.154"' in (
+    assert __version__ == "0.11.155"
+    assert 'version = "0.11.155"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.154" in HTML
+    assert "dashboard.js?v=0.11.155" in HTML
     # Atlas de glifos versionado con licencia y huella (sin red).
     manifiesto = json.loads(
         (RAIZ / "src/etlmaster/activos/MANIFIESTO-VENDOR.json")
@@ -315,7 +315,7 @@ def test_p11_p12_pie_entero_y_documento_no_ventana(entorno):
     assert "actualizado ahora" not in pie.casefold()
     png, nombre, _m = _exportar(servicio, pid, panel)
     assert nombre == \
-        "Resumen de resultado · marzo de 2026 2026-12-18.png"
+        "Tienda · Resumen de resultado · marzo de 2026 2026-12-18.png"
     servicio.recargar_fuente(
         pid, fuente_id, "ventas.csv",
         CSV.replace(b"11111112C,10", b"11111112C,90"))
@@ -546,7 +546,7 @@ def test_decodificar_png_todos_los_filtros():
         assert decodificar_png(png) == (ancho, alto, b"".join(filas))
 
 
-# -- Corrección 2 F5 (0.11.154): residual título PDF/PNG/HTML -------
+# -- Corrección 2 F5 (0.11.155): residual título PDF/PNG/HTML -------
 
 def test_correccion2_titulo_personal_tapado_png(entorno):
     # Un valor personal escrito en el título no viaja en los

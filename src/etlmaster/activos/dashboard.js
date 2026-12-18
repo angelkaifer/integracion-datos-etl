@@ -10878,17 +10878,22 @@ const PanelDashboard = (() => {
     anunciar("Panel en blanco en esta sesión. Deshacer lo devuelve; " +
       "guarda el panel para que quede así.");
   }
-  /* ---------- F5 G2 · Exportar esta vista como documento ----------
+  /* ---------- F5 G2-G6 · Exportar/compartir esta vista ----------
      Ventana flotante A: PDF A4 apaisado + anexo (G2), imagen
-     PNG documento en claro (G3, D5 A) y HTML congelado autónomo
+     PNG documento en claro (G3, D5 A), HTML congelado autónomo
      sin JavaScript ni red (G4, D6 A) y Datos CSV/Excel con el
      detalle completo filtrado y su límite declarado (G5, D3 A)
-     ya construidos. La verdad la compone el servidor desde la
-     foto G1 con la definición viva tal como se ve; el cliente
-     solo entrega la imagen de cada gráfico ECharts (D4 A; para
-     PNG y HTML capturada en claro aunque la app esté en oscuro;
-     en datos no viajan imágenes) y las confirmaciones
-     D7/personales. */
+     ya construidos. Compartir (G6) es entregar ese archivo
+     local a otra persona, que verá exactamente esta vista
+     congelada: nadie se conecta, no hay enlace ni cuenta, el
+     nombre previsto lleva proyecto, título y fecha, y la
+     exportación completada queda registrada en la actividad
+     del proyecto (D8 A, sin valores personales). La verdad la
+     compone el servidor desde la foto G1 con la definición
+     viva tal como se ve; el cliente solo entrega la imagen de
+     cada gráfico ECharts (D4 A; para PNG y HTML capturada en
+     claro aunque la app esté en oscuro; en datos no viajan
+     imágenes) y las confirmaciones D7/personales. */
   function rutaExportarPanel(sufijo) {
     return rutaPaneles() + "/" + encodeURIComponent(PD.panel.id) +
       sufijo;
@@ -10931,6 +10936,66 @@ const PanelDashboard = (() => {
           ? "Exportar Excel" : "Exportar CSV")
         : "Exportar PDF";
   }
+  function nombrePrevistoExportar() {
+    /* Mismo nombre que compone el servidor (G6): proyecto sin
+       duplicar y acotado a 40 + título entero + fecha de hoy
+       Europe/Madrid + extensión, saneado de rutas. La única
+       diferencia declarada: un dato personal oculto tecleado
+       en el título saldrá tapado en el nombre real. */
+    const preparacion = exportacionPanel.preparacion;
+    const titulo = (($("exportar-titulo") || {}).value || "")
+      .trim();
+    if (!preparacion || !titulo) return "";
+    const proyecto = String((preparacion.proyecto &&
+      preparacion.proyecto.nombre) || "").trim();
+    let base = titulo;
+    if (proyecto && !base.toLowerCase().includes(
+        proyecto.toLowerCase())) {
+      base = proyecto.slice(0, 40).trimEnd() + " · " + base;
+    }
+    const fecha = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Europe/Madrid", year: "numeric",
+      month: "2-digit", day: "2-digit",
+    }).format(new Date());
+    const formato = formatoExportar();
+    const extension = formato === "datos"
+      ? formatoDatosExportar() : formato;
+    let limpio = (base + " " + fecha)
+      .replace(/[\\/:*?"<>|]+/g, "-")
+      .replace(/^[ .-]+|[ .-]+$/g, "");
+    if (!/[\p{L}\p{N}]/u.test(limpio)) limpio = "descarga";
+    return limpio.toLowerCase().endsWith("." + extension)
+      ? limpio : limpio + "." + extension;
+  }
+  function pintarNombrePrevistoExportar() {
+    const nodo = $("exportar-nombre-previsto");
+    if (!nodo) return;
+    const preparacion = exportacionPanel.preparacion;
+    if (!preparacion) {
+      nodo.textContent = "";
+      return;
+    }
+    const nombre = nombrePrevistoExportar();
+    if (!nombre) {
+      nodo.textContent = "Pon un título que se entienda en " +
+        "una carpeta de descargas ajena: el nombre del " +
+        "archivo llevará el proyecto, ese título y la fecha " +
+        "de exportación.";
+      return;
+    }
+    const ocultadas = (preparacion.personales &&
+      preparacion.personales.ocultadas) || [];
+    const incluir = $("exportar-incluir-personales");
+    const avisoTapado = ocultadas.length &&
+      !(incluir && incluir.checked)
+      ? " Si el título lleva un dato personal oculto, " +
+        "saldrá tapado en el nombre real."
+      : "";
+    nodo.innerHTML = "Nombre del archivo que recibirá: " +
+      "<code>" + escapar(nombre) + "</code>. Pon un título " +
+      "que se entienda en una carpeta de descargas ajena." +
+      avisoTapado;
+  }
   function actualizarBotonExportar() {
     const boton = $("exportar-confirmar");
     if (!boton) return;
@@ -10949,6 +11014,7 @@ const PanelDashboard = (() => {
         !(viejos && viejos.checked)) ||
       Boolean(incluir && incluir.checked &&
         !(confirmarPersonales && confirmarPersonales.checked));
+    pintarNombrePrevistoExportar();
   }
   function pintarPreparacionExportar(datos, conservar) {
     exportacionPanel.preparacion = datos;
@@ -10965,6 +11031,10 @@ const PanelDashboard = (() => {
     } : null;
     const cuerpo = $("exportar-incluye-cuerpo");
     const lineas = [];
+    if (datos.compartir && datos.compartir.que_vera) {
+      lineas.push("<li>" + escapar(datos.compartir.que_vera) +
+        "</li>");
+    }
     for (const linea of datos.recorte_declarado || []) {
       lineas.push("<li>" + escapar(linea) + "</li>");
     }
@@ -11047,6 +11117,10 @@ const PanelDashboard = (() => {
         "nombre conocido; un nombre raro podría no caer en la " +
         "detección: revísalo antes de entregar el documento.</li>");
     }
+    if (datos.compartir && datos.compartir.registro) {
+      lineas.push("<li>" + escapar(datos.compartir.registro) +
+        "</li>");
+    }
     const formatoDatos = antes && antes.formatoDatos
       ? antes.formatoDatos : formatoDatosExportar();
     exportacionPanel.formatoDatos = formatoDatos;
@@ -11095,15 +11169,16 @@ const PanelDashboard = (() => {
           .join("") + "</ul>" +
         '<label class="exportar-confirmar">' +
         '<input type="checkbox" id="exportar-confirmar-viejos">' +
-        "<span>Confirmo que quiero exportar con estos datos; el " +
-        "aviso irá impreso en el documento.</span></label></div>"
+        "<span>Confirmo que quiero exportar con estos datos; " +
+        "quien reciba el archivo verá el aviso y la fecha de " +
+        "los datos escritos en el documento.</span></label></div>"
       : "";
     $("exportar-personales").innerHTML = ocultadas.length
       ? '<label class="exportar-confirmar">' +
         '<input type="checkbox" id="exportar-incluir-personales">' +
         "<span>Incluir también las columnas personales (" +
         escapar(ocultadas.join(", ")) +
-        ") en el documento.</span></label>" +
+        ") en el documento que se enviará.</span></label>" +
         '<div class="exportar-aviso" id="exportar-confirmar-' +
         'personales-caja" hidden>' +
         '<label class="exportar-confirmar">' +
@@ -11111,7 +11186,9 @@ const PanelDashboard = (() => {
         "<span>Confirmo que quiero que salgan estos datos " +
         "personales en el documento: " +
         escapar(ocultadas.join(", ")) +
-        ". Quien reciba el archivo los verá.</span></label></div>"
+        ". Quien reciba el archivo los verá, y quedará " +
+        "registrado que van incluidos, sin sus valores en " +
+        "el registro.</span></label></div>"
       : "";
     const viejos = $("exportar-confirmar-viejos");
     if (viejos) viejos.addEventListener("change",
@@ -11153,6 +11230,8 @@ const PanelDashboard = (() => {
     exportacionPanel.trabajando = false;
     exportacionPanel.cierreAnunciado = false;
     errorExportar("");
+    const nombrePrevisto = $("exportar-nombre-previsto");
+    if (nombrePrevisto) nombrePrevisto.textContent = "";
     $("exportar-avisos").innerHTML = "";
     $("exportar-personales").innerHTML = "";
     $("exportar-titulo").value = (PD.panel && PD.panel.nombre) || "";
@@ -11525,19 +11604,25 @@ const PanelDashboard = (() => {
           ? "», con el detalle completo filtrado y su " +
             "declaración de recorte, procedencia, frescura y " +
             "total en el propio archivo. Es un archivo local " +
-            "para trabajar los datos o enviar."
+            "para trabajar los datos o enviar a otra persona: " +
+            "verá exactamente esta vista congelada."
           : "», con el recorte, la procedencia y la frescura " +
-            "impresos. Es un archivo local para enviar" +
-            (formato === "png" ? " o pegar en un correo."
+            "impresos. Es un archivo local para enviar a otra " +
+            "persona, que verá exactamente esta vista " +
+            "congelada" +
+            (formato === "png" ? ", o pegar en un correo."
               : formato === "html"
                 ? " y abrir en cualquier navegador, sin red."
-                : " o imprimir.")), "exito");
+                : " o imprimir.")) +
+        " Queda registrado en la actividad del proyecto.",
+        "exito");
       anunciar((formato === "png" ? "Imagen PNG exportada: "
         : formato === "html" ? "HTML exportado: "
         : formato === "datos"
           ? (formatoDatos === "xlsx" ? "Excel exportado: "
             : "CSV exportado: ")
-          : "PDF exportado: ") + nombre);
+          : "PDF exportado: ") + nombre +
+        ". Queda registrado en la actividad del proyecto.");
     } catch (error) {
       if (error && error.name === "AbortError") {
         $("exportar-estado").textContent =

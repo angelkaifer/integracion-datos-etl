@@ -14752,9 +14752,11 @@ class Servicio:
     # compone aquí, en servidor, desde el estado vivo que se está
     # viendo (definición que manda el cliente, como recalcular/
     # detalle F3) y con el mismo productor que pinta la pantalla
-    # (_rellenar_piezas_arranque). Sin formato aún (G2-G5), sin
-    # ventana (G2), sin registro (G6), sin marca persistente de
-    # personales (F7) y sin tocar Programar. No se persiste: es
+    # (_rellenar_piezas_arranque). Los formatos G2-G5 visten esta
+    # foto, la ventana A la declara y compartir (G6) registra la
+    # exportación completada en la actividad (D8); sin marca
+    # persistente de personales (F7) y sin tocar Programar. La
+    # foto no se persiste: es
     # documento que sale, no histórico (ese es la foto F4).
 
     @staticmethod
@@ -15444,7 +15446,8 @@ class Servicio:
         (D2). Preparar no exporta ni entrega documento ni cifras
         de piezas: compone la foto G1 solo para declarar, y la
         exportación sigue exigiendo las confirmaciones en la
-        ventana y en servidor. Sin registro (G6) y sin persistir.
+        ventana y en servidor. Preparar no registra nada: el
+        registro D8 (G6) solo apunta la exportación completada.
         """
         foto = self.componer_foto_exportacion(
             proyecto_id, panel_id, definicion=definicion,
@@ -15497,6 +15500,31 @@ class Servicio:
                 {"declaracion": foto["comparacion_foto"].get(
                     "declaracion")}
                 if foto.get("comparacion_foto") else None),
+            # G6 compartir: qué verá la otra persona y qué queda
+            # registrado, declarado desde servidor para que la
+            # ventana no invente su propio texto de verdad.
+            "compartir": {
+                "que_vera": (
+                    "Quien reciba el archivo verá exactamente "
+                    "esta vista congelada, con el periodo, los "
+                    "filtros, la procedencia y la frescura y la "
+                    "fecha de exportación escritos dentro; no "
+                    "cambia aunque los datos cambien después."),
+                "archivo_local": (
+                    "Es un archivo local para enviar a otra "
+                    "persona: nadie se conecta a tu programa, "
+                    "no hay enlace, ni servidor, ni cuenta."),
+                "nombre": (
+                    "El nombre del archivo llevará el proyecto, "
+                    "el título que pongas y la fecha de "
+                    "exportación, para que se entienda en una "
+                    "carpeta de descargas ajena."),
+                "registro": (
+                    "Al exportar quedará registrado en la "
+                    "actividad del proyecto (formato, panel, "
+                    "recorte y personales incluidos sí o no, "
+                    "sin valores personales)."),
+            },
         }
 
 
@@ -15568,6 +15596,56 @@ class Servicio:
             "declaracion": declaracion,
         }
 
+    def _valores_personales_panel(
+        self,
+        proyecto_id: str,
+        definicion_viva: dict,
+        columnas: list[str],
+        filas_extra: Any = (),
+    ):
+        """Valores de las columnas personales del panel, en crudo.
+
+        Las salidas del panel enteras —no solo el recorte—, las
+        piezas manuales y, en datos, las filas exportadas: la
+        misma siembra que recoge la foto G1 para tapar. Solo se
+        usa para tapar textos (título, nombre, registro); los
+        valores nunca salen de aquí hacia un documento o una
+        línea de actividad.
+        """
+        if not columnas:
+            return
+        salida_ids = []
+        for elemento in (definicion_viva.get("piezas") or []) \
+                + (definicion_viva.get("filtros") or []):
+            if not isinstance(elemento, dict):
+                continue
+            receta = (elemento.get("opciones") or {}).get(
+                "arranque") or {}
+            if receta.get("salida_id") \
+                    and receta["salida_id"] not in salida_ids:
+                salida_ids.append(receta["salida_id"])
+        finales = (
+            self._salidas_finales_para_arranque(proyecto_id)
+            if salida_ids else [])
+        for fila in filas_extra or []:
+            if isinstance(fila, dict):
+                for columna in columnas:
+                    yield fila.get(columna)
+        for salida in finales:
+            if salida.get("id") not in salida_ids:
+                continue
+            for fila in salida.get("filas") or []:
+                for columna in columnas:
+                    yield fila.get(columna)
+        for pieza in definicion_viva.get("piezas") or []:
+            if not isinstance(pieza, dict):
+                continue
+            for fila in (pieza.get("datos") or {}).get(
+                    "filas") or []:
+                if isinstance(fila, dict):
+                    for columna in columnas:
+                        yield fila.get(columna)
+
     def _titulo_documento_tapado(
         self,
         proyecto_id: str,
@@ -15584,9 +15662,7 @@ class Servicio:
         viajaba crudo en el documento y en el nombre de archivo
         (corrección QA 0.11.152 P4/P14 en datos CSV/Excel y su
         residual en PDF/PNG/HTML). Se tapa con la misma red y
-        los mismos valores sembrados que recoge la foto: las
-        salidas del panel enteras —no solo el recorte—, las
-        piezas manuales y, en datos, las filas exportadas. Con
+        los mismos valores sembrados que recoge la foto. Con
         inclusión confirmada no se tapa: la foto y cada formato
         declaran que los personales van incluidos porque se
         pidió expresamente. El título tapado es el único que
@@ -15595,42 +15671,169 @@ class Servicio:
         titulo_documento = titulo.strip()
         if not ocultadas or incluir_personales:
             return titulo_documento
-        salida_ids = []
-        for elemento in (definicion_viva.get("piezas") or []) \
-                + (definicion_viva.get("filtros") or []):
-            if not isinstance(elemento, dict):
-                continue
-            receta = (elemento.get("opciones") or {}).get(
-                "arranque") or {}
-            if receta.get("salida_id") \
-                    and receta["salida_id"] not in salida_ids:
-                salida_ids.append(receta["salida_id"])
-        finales = (
-            self._salidas_finales_para_arranque(proyecto_id)
-            if salida_ids else [])
-
-        def _valores_titulo():
-            for fila in filas_extra or []:
-                if isinstance(fila, dict):
-                    for columna in ocultadas:
-                        yield fila.get(columna)
-            for salida in finales:
-                if salida.get("id") not in salida_ids:
-                    continue
-                for fila in salida.get("filas") or []:
-                    for columna in ocultadas:
-                        yield fila.get(columna)
-            for pieza in definicion_viva.get("piezas") or []:
-                if not isinstance(pieza, dict):
-                    continue
-                for fila in (pieza.get("datos") or {}).get(
-                        "filas") or []:
-                    if isinstance(fila, dict):
-                        for columna in ocultadas:
-                            yield fila.get(columna)
-
         return tapar_valores_personales_en_texto(
-            titulo_documento, ocultadas, _valores_titulo())
+            titulo_documento, ocultadas,
+            self._valores_personales_panel(
+                proyecto_id, definicion_viva, ocultadas,
+                filas_extra=filas_extra))
+
+    def _textos_seguros_compartir(
+        self,
+        proyecto_id: str,
+        definicion_viva: dict,
+        foto: dict,
+        titulo_documento: str,
+        filas_extra: Any = (),
+    ) -> dict:
+        """Proyecto/panel/recorte/título sin secretos (F5 G6).
+
+        Para el prefijo del nombre de archivo y para la línea
+        de actividad D8: se tapan siempre, también con
+        inclusión confirmada (el archivo lleva los personales
+        porque se pidió y lo declara; el nombre con proyecto y
+        el registro no llevan valores, solo sí/no y columnas).
+        Misma red G1 y sin enlaces ni rutas.
+        """
+        personales = foto.get("personales") or {}
+        ocultadas = list(personales.get("ocultadas") or [])
+        incluidas = list(personales.get("incluidas") or [])
+        columnas = ocultadas or incluidas
+        valores = {
+            str(valor).strip()
+            for valor in self._valores_personales_panel(
+                proyecto_id, definicion_viva, columnas,
+                filas_extra=filas_extra)
+            if valor is not None and str(valor).strip()
+        } if columnas else set()
+
+        def seguro(texto: Any) -> str:
+            limpio = str(texto or "")
+            if columnas:
+                limpio = tapar_valores_personales_en_texto(
+                    limpio, columnas, valores)
+            return str(sin_enlaces_ni_rutas(limpio))
+
+        contexto = foto.get("contexto") or {}
+        return {
+            "proyecto": seguro(
+                (foto.get("proyecto") or {}).get("nombre")),
+            "panel": seguro(
+                (foto.get("panel") or {}).get("nombre")),
+            "recorte": [
+                seguro(linea)
+                for linea in contexto.get(
+                    "recorte_declarado") or []],
+            "alcance": seguro(
+                (foto.get("alcance") or {}).get("declaracion")),
+            "tipo_panel": (foto.get("alcance") or {}).get(
+                "tipo_panel"),
+            "comparacion_foto": seguro(
+                (foto.get("comparacion_foto") or {}).get(
+                    "declaracion")),
+            "titulo": seguro(titulo_documento),
+            "ocultadas": ocultadas,
+            "incluidas": incluidas,
+        }
+
+    def _nombre_archivo_compartido(
+        self,
+        foto: dict,
+        titulo_documento: str,
+        formato: str,
+        proyecto_seguro: str,
+    ) -> str:
+        """Nombre que se entiende en descargas ajenas (F5 G6).
+
+        Proyecto (sin duplicarlo si el título ya lo lleva y
+        acotado a 40 caracteres para que no tape el título) +
+        título entero + fecha de exportación de la foto
+        Europe/Madrid + extensión, saneado de rutas. La fecha
+        es la del momento de la foto, la misma que dice el
+        documento y la del registro: un solo reloj.
+        """
+        proyecto = (proyecto_seguro or "").strip()
+        base = titulo_documento.strip()
+        if proyecto and proyecto.casefold() not in base.casefold():
+            base = f"{proyecto[:40].rstrip()} · {base}"
+        try:
+            momento = datetime.fromisoformat(
+                str(foto.get("exportada_en")))
+        except (TypeError, ValueError):
+            momento = self._ahora()
+        if momento.tzinfo is None:
+            momento = momento.replace(tzinfo=UTC)
+        return _nombre_copia_congelada(base, formato, momento)
+
+    def _registrar_exportacion_compartida(
+        self,
+        proyecto_id: str,
+        foto: dict,
+        formato: str,
+        textos: dict,
+    ) -> str:
+        """Registro D8 en la actividad del proyecto (F5 G6).
+
+        Una línea por exportación completada: formato, nombre
+        de archivo (con el título tapado siempre, aunque el
+        archivo lo lleve entero por inclusión confirmada),
+        panel, recorte declarado entero, alcance/comparación
+        si los hay, personales incluidos sí o no con las
+        columnas y datos viejos confirmados si los había. Sin
+        valores personales, sin enlaces ni rutas. Si guardar
+        la línea falla, la excepción sube y no se entrega un
+        archivo sin rastro: el llamador registra antes de
+        devolver el contenido.
+        """
+        etiqueta = {
+            "pdf": "PDF", "png": "imagen PNG", "html": "HTML",
+            "csv": "CSV", "xlsx": "Excel",
+        }[formato]
+        nombre_registro = self._nombre_archivo_compartido(
+            foto, textos["titulo"], formato, textos["proyecto"])
+        recorte = "; ".join(textos["recorte"])
+        partes = [
+            f"Vista compartida como archivo local {etiqueta}: "
+            f"«{nombre_registro}» del panel "
+            f"«{textos['panel']}».",
+            f"Recorte: {recorte}." if recorte else
+            "Recorte: sin recorte único declarado.",
+        ]
+        if textos.get("tipo_panel") not in (None, "arranque") \
+                and textos.get("alcance"):
+            partes.append(textos["alcance"])
+        if textos.get("comparacion_foto"):
+            partes.append(textos["comparacion_foto"])
+        if textos["incluidas"]:
+            partes.append(
+                "Personales incluidos: sí ("
+                + ", ".join(textos["incluidas"])
+                + "), porque se pidió expresamente.")
+        elif textos["ocultadas"]:
+            partes.append(
+                "Personales incluidos: no (ocultadas: "
+                + ", ".join(textos["ocultadas"]) + ").")
+        else:
+            partes.append(
+                "Personales incluidos: no (ninguna columna "
+                "personal detectada).")
+        if foto.get("avisos_datos"):
+            partes.append(
+                "Datos viejos confirmados expresamente: sí; "
+                "el aviso va escrito en el archivo.")
+        partes.append(
+            "Sin enlace: nadie se conecta a tu programa "
+            "para verlo.")
+        texto = str(sin_enlaces_ni_rutas(" ".join(partes)))
+        try:
+            momento = datetime.fromisoformat(
+                str(foto.get("exportada_en")))
+        except (TypeError, ValueError):
+            momento = self._ahora()
+        if momento.tzinfo is None:
+            momento = momento.replace(tzinfo=UTC)
+        self.repo.registrar_actividad(
+            proyecto_id, texto, momento)
+        return texto
 
     def exportar_panel_datos(
         self,
@@ -15651,7 +15854,10 @@ class Servicio:
         suma) antes de generar: si no cuadran, no hay archivo.
         Personales ocultos por defecto también en filas (columnas
         fuera y valores tapados en las demás celdas); incluirlos
-        exige pedirlo expresamente. Sin registro todavía (G6/D8).
+        exige pedirlo expresamente. Al completar, registra la
+        exportación en la actividad del proyecto (G6/D8) sin
+        valores personales; si el registro falla, no se
+        entrega el archivo.
         """
         if formato_datos not in ("csv", "xlsx"):
             raise ValueError(
@@ -15770,8 +15976,14 @@ class Servicio:
                 foto, titulo_documento, detalle)
             mime = ("application/vnd.openxmlformats-officedocument"
                     ".spreadsheetml.sheet")
-        nombre = _nombre_copia_congelada(
-            titulo_documento, formato_datos, self._ahora())
+        textos = self._textos_seguros_compartir(
+            proyecto_id, definicion_viva, foto, titulo_documento,
+            filas_extra=completo_detalle.get("filas") or [])
+        nombre = self._nombre_archivo_compartido(
+            foto, titulo_documento, formato_datos,
+            textos["proyecto"])
+        self._registrar_exportacion_compartida(
+            proyecto_id, foto, formato_datos, textos)
         return contenido, nombre, mime
 
     def exportar_panel_pdf(
@@ -15810,7 +16022,8 @@ class Servicio:
         (D5 A), no captura de la ventana: las imágenes de gráfico
         llegan capturadas en claro por el cliente aunque la app
         esté en oscuro. Mismas confirmaciones y misma red de
-        personales que el PDF. Sin registro todavía (G6/D8).
+        personales que el PDF, con registro D8 en la
+        actividad del proyecto al completar (G6).
         """
         return self._exportar_panel_documento(
             proyecto_id, panel_id, "png", definicion=definicion,
@@ -15836,8 +16049,8 @@ class Servicio:
         (D6 A): se abre en cualquier navegador sin ETLMaster,
         con el detalle como tabla de la muestra declarada y los
         gráficos incrustados en claro. Mismas confirmaciones y
-        misma red de personales que PDF y PNG. Sin registro
-        todavía (G6/D8).
+        misma red de personales que PDF y PNG, con registro
+        D8 en la actividad del proyecto al completar (G6).
         """
         return self._exportar_panel_documento(
             proyecto_id, panel_id, "html", definicion=definicion,
@@ -15866,7 +16079,10 @@ class Servicio:
         pieza que no es gráfico, desmesurada o de un gráfico que
         agrupa una columna personal oculta se descarta y se
         declara en su hueco: los píxeles no tapan personales que
-        la foto sí tapa en texto. Sin registro todavía (G6/D8).
+        la foto sí tapa en texto. Al completar, registra la
+        exportación en la actividad del proyecto (G6/D8) sin
+        valores personales; si el registro falla, no se
+        entrega el archivo.
         """
         nombre_formato = {"pdf": "el PDF", "png": "la imagen PNG",
                           "html": "el HTML"}[formato]
@@ -15951,8 +16167,12 @@ class Servicio:
             contenido = escribir_html_panel(
                 foto, titulo_documento, imagenes_png, descartadas)
             mime = "text/html; charset=utf-8"
-        nombre = _nombre_copia_congelada(
-            titulo_documento, formato, self._ahora())
+        textos = self._textos_seguros_compartir(
+            proyecto_id, definicion_viva, foto, titulo_documento)
+        nombre = self._nombre_archivo_compartido(
+            foto, titulo_documento, formato, textos["proyecto"])
+        self._registrar_exportacion_compartida(
+            proyecto_id, foto, formato, textos)
         return contenido, nombre, mime
 
     def _detalles_informes_dashboard(self, proyecto_id: str) -> list[dict]:

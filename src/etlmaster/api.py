@@ -2582,8 +2582,9 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
 
     # F5 G1 (D1/D2/D7 recomendadas): foto de exportación, la
     # verdad congelada del panel tal como se ve. Solo compone y
-    # devuelve el payload: sin ventana ni archivo todavía (G2-G5),
-    # sin registro (G6) y sin enlaces (archivo local).
+    # devuelve el payload: sin archivo todavía (G2-G5),
+    # sin registrar (solo la exportación completada registra,
+    # G6/D8) y sin enlaces (archivo local).
     @app.post(
         "/api/proyectos/{proyecto_id}/dashboard/paneles/{panel_id}"
         "/foto-exportacion"
@@ -2615,7 +2616,9 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
     # preparar declara qué incluye sin entregar documento;
     # exportar-pdf/png/html/datos componen la
     # foto G1 con las confirmaciones y devuelven el archivo
-    # local. Sin registro (G6) y sin enlaces: nadie se conecta.
+    # local compartido y registran la exportación completada
+    # en la actividad del proyecto (G6/D8), sin valores
+    # personales. Sin enlaces: nadie se conecta.
     @app.post(
         "/api/proyectos/{proyecto_id}/dashboard/paneles/{panel_id}"
         "/preparar-exportacion"
