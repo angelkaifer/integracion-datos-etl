@@ -530,6 +530,61 @@ def _sin_secretos(valor: Any) -> Any:
     return valor
 
 
+def _de_donde_fuente(fuente: Fuente) -> str:
+    """Origen concreto de una fuente en llano, lista blanca (F4 G2).
+
+    Solo viaja este texto al panel de fuentes: nunca el ``detalle``
+    crudo, así un campo futuro (usuario, servidor, ids, claves) no se
+    filtra solo. La dirección web sale limpia de credenciales y de
+    parámetros de consulta sensibles.
+    """
+    detalle = fuente.detalle or {}
+
+    def _texto(clave: str) -> str:
+        valor = detalle.get(clave)
+        return str(valor).strip() if isinstance(valor, str | int) else ""
+
+    if fuente.origen == "base_datos":
+        tabla = _texto("tabla") or fuente.nombre
+        base = _texto("base_datos")
+        tipo = _texto("tipo_nombre")
+        donde = f"la tabla «{tabla}»"
+        if base:
+            donde += f" de la base de datos «{base}»"
+        if tipo:
+            donde += f" ({tipo})"
+        return donde
+    if fuente.origen in ("api", "url"):
+        direccion = _limpiar_direccion(_texto("direccion"))
+        if direccion:
+            return f"la dirección {direccion}"
+        return "una API" if fuente.origen == "api" else "una dirección web"
+    if fuente.origen == "sheets":
+        titulo = _texto("titulo") or fuente.nombre
+        pestana = _texto("pestana")
+        donde = f"la hoja «{titulo}» de Sheets"
+        if pestana:
+            donde += f", pestaña «{pestana}»"
+        return donde
+    if fuente.origen == "foto":
+        salida = _texto("salida_nombre")
+        fecha = _texto("fecha_foto")
+        try:
+            fecha = datetime.fromisoformat(fecha).strftime("%d/%m/%Y")
+        except ValueError:
+            fecha = ""
+        donde = "una foto fija"
+        if salida:
+            donde += f" de la salida «{salida}»"
+        if fecha:
+            donde += f" con fecha {fecha}"
+        return donde
+    hueco = _texto("hueco")
+    if hueco:
+        return f"el hueco «{hueco}» de la plantilla, aún por cargar"
+    return f"el archivo «{fuente.nombre}»"
+
+
 def _valor_de_archivo(valor: Any) -> Any:
     """Recupera un valor leído de un archivo .etlmaster.
 
@@ -13901,6 +13956,29 @@ class Servicio:
         ultima_por_fuente = {
             fid: self.repo.ultima_carga(fid) for fid in fuentes_por_id
         }
+        # F4 G2: historial de cargas por alimentadora (orden de
+        # llegada), acotado a las 20 más recientes con total
+        # declarado; caché por fuente porque varias salidas pueden
+        # compartirla. Solo lectura: abrir el panel no pide nada.
+        historial_por_fuente: dict[str, tuple[list[dict], int]] = {}
+
+        def _historial(fuente_id: str) -> tuple[list[dict], int]:
+            if fuente_id not in historial_por_fuente:
+                cargas = self.repo.listar_cargas(fuente_id)
+                recientes = list(reversed(cargas[-20:]))
+                historial_por_fuente[fuente_id] = (
+                    [
+                        {
+                            "fecha": carga.fecha.isoformat(),
+                            "num_filas": carga.num_filas,
+                            "aviso_total": carga.aviso_total,
+                            "es_ultima": indice == 0,
+                        }
+                        for indice, carga in enumerate(recientes)
+                    ],
+                    len(cargas),
+                )
+            return historial_por_fuente[fuente_id]
         entrantes: dict[str, list[str]] = {}
         for conexion in conexiones:
             entrantes.setdefault(conexion.destino_id, []).append(conexion.origen_id)
@@ -13927,10 +14005,16 @@ class Servicio:
                     ):
                         carga = ultima_por_fuente.get(fuente.id)
                         llegada = carga.fecha.isoformat() if carga else None
+                        historial, historial_total = _historial(fuente.id)
                         encontradas.append({
                             "id": fuente.id,
                             "nombre": fuente.nombre,
                             "origen": fuente.origen,
+                            # F4 G2: origen concreto en llano (lista
+                            # blanca, sin secretos) e historial.
+                            "de_donde": _de_donde_fuente(fuente),
+                            "historial": historial,
+                            "historial_total": historial_total,
                             "llegada_en": llegada,
                             "num_filas": carga.num_filas if carga else None,
                             "aviso_total": carga.aviso_total if carga else None,
@@ -14112,6 +14196,9 @@ class Servicio:
                             salida.nodo_id, alimentadoras, estado),
                     },
                     "fuentes_alimentadoras": alimentadoras,
+                    # F4 G2: retención vigente para declararla en el
+                    # panel (0 = se conservan todas las cargas).
+                    "retencion_cargas": int(self.retencion_cargas or 0),
                 }
             )
         return finales

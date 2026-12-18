@@ -7929,8 +7929,150 @@ const PanelDashboard = (() => {
       const arranque = arranqueActual();
       if (!arranque || !arranque.contexto) return;
       const nuevo = textoRelojLlegada(arranque.contexto);
-      if (nuevo && span.textContent !== nuevo) span.textContent = nuevo;
+      if (nuevo && span.textContent !== nuevo) {
+        span.textContent = nuevo;
+        span.setAttribute("aria-label", nuevo +
+          ". Ver fuentes e historial de cargas");
+      }
     }, 30000);
+  }
+  /* F4 G2 (visual C): detalle de fuentes e historial de cargas al
+     pulsar el reloj (y «De dónde sale» de la cabecera abre el mismo
+     panel: una sola verdad). Solo lectura: sin cadencias (G3/D1),
+     sin actualizar/recargar (G4/D2), sin borrar ni restaurar cargas.
+     Todo sale del payload ya pedido; abrir no hace peticiones ni
+     ejecuta nada. */
+  const VIA_FUENTE = {
+    archivo: "la trajiste tú, a mano, desde un archivo",
+    base_datos: "desde una tabla de tu base de datos",
+    api: "desde una API",
+    url: "desde una dirección web",
+    sheets: "desde una hoja de Sheets",
+    foto: "foto fija de una salida, no se actualiza",
+  };
+  function filasAvisosLlano(numFilas, avisoTotal) {
+    const filas = Number(numFilas || 0).toLocaleString("es-ES") +
+      (Number(numFilas || 0) === 1 ? " fila" : " filas");
+    const avisos = Number(avisoTotal || 0);
+    if (!avisos) return filas + " · sin avisos de tipos";
+    return filas + " · " + avisos.toLocaleString("es-ES") +
+      (avisos === 1 ? " aviso" : " avisos") +
+      " (valores que no encajan con el tipo detectado de su columna)";
+  }
+  function detalleFuentesHtml(contexto) {
+    const reloj = (contexto && contexto.reloj) || {};
+    const fuentes = reloj.fuentes || contexto.fuentes || [];
+    const ahora = Date.now();
+    const ejecutado = reloj.ejecutado_en
+      ? Date.parse(reloj.ejecutado_en) : NaN;
+    const partes = [];
+    if (contexto.procedencia) {
+      partes.push("<p>" + escapar(contexto.procedencia) + "</p>");
+    }
+    if (!fuentes.length) {
+      partes.push("<p>Esta salida no tiene fuentes alimentadoras " +
+        "conectadas en el lienzo, así que no hay llegadas que " +
+        "enseñar.</p>");
+    }
+    for (const fuente of fuentes) {
+      const nombre = fuente.nombre || "Fuente";
+      const via = VIA_FUENTE[fuente.origen] || "desde su origen";
+      const llegada = fuente.llegada_en
+        ? Date.parse(fuente.llegada_en) : NaN;
+      let html = '<section class="detalle-fuente"><h4>«' +
+        escapar(nombre) + "»</h4><p>" + escapar(via) +
+        (fuente.de_donde
+          ? ": " + escapar(fuente.de_donde) + "." : ".") + "</p>";
+      if (fuente.sin_cargar || Number.isNaN(llegada)) {
+        html += "<p><strong>Aún sin cargar:</strong> todavía no ha " +
+          "llegado ningún dato de esta fuente, así que no hay fecha, " +
+          "filas ni historial que enseñar.</p>";
+      } else {
+        html += "<p><strong>Última carga:</strong> llegó el " +
+          escapar(momentoMadridLlano(llegada)) +
+          (llegada <= ahora
+            ? " (" + escapar(haceLlano((ahora - llegada) / 1000)) + ")"
+            : "") + " · " +
+          escapar(filasAvisosLlano(fuente.num_filas,
+            fuente.aviso_total)) + ".</p>";
+        if (llegada > ahora) {
+          html += "<p>Esa llegada tiene fecha futura: revisa el " +
+            "reloj del equipo.</p>";
+        } else if (!Number.isNaN(ejecutado) && llegada > ejecutado &&
+            !fuente.recarga_identica) {
+          html += "<p>Llegó después de la última ejecución, así que " +
+            "este dato nuevo aún no está en las cifras que se ven.</p>";
+        }
+        if (fuente.recarga_identica) {
+          html += "<p>La última recarga era idéntica a la anterior, " +
+            "así que los datos no han cambiado.</p>";
+        }
+        if (fuente.origen === "foto") {
+          html += "<p>Es una foto fija: no se actualiza ni se puede " +
+            "volver a cargar; su historial no son recargas vivas.</p>";
+        }
+      }
+      const historial = fuente.historial || [];
+      const total = Number(fuente.historial_total ?? historial.length);
+      if (!total) {
+        html += "<p>Historial de cargas: vacío, sin ninguna carga " +
+          "registrada.</p>";
+      } else {
+        html += "<p><strong>Historial de cargas</strong> (de la más " +
+          "reciente a la más antigua" +
+          (total > historial.length
+            ? "; se enseñan las " + historial.length +
+              " más recientes de " + total.toLocaleString("es-ES")
+            : "") + "):</p>" +
+          (total === 1
+            ? "<p>Solo consta esta carga; no hay cargas " +
+              "anteriores.</p>" : "") +
+          '<ul class="historial-cargas">' + historial.map((carga) => {
+            const fecha = Date.parse(carga.fecha);
+            return "<li>" + (carga.es_ultima
+              ? "<strong>Última carga (la vigente):</strong> "
+              : "Carga anterior: ") +
+              escapar(Number.isNaN(fecha)
+                ? String(carga.fecha || "")
+                : momentoMadridLlano(fecha)) + " · " +
+              escapar(filasAvisosLlano(carga.num_filas,
+                carga.aviso_total)) + ".</li>";
+          }).join("") + "</ul>";
+      }
+      html += "</section>";
+      partes.push(html);
+    }
+    const retencion = Number(reloj.retencion_cargas || 0);
+    partes.push('<p class="suave">' + (retencion > 0
+      ? "Retención configurada: se conservan las " + retencion +
+        (retencion === 1 ? " carga más reciente" : " cargas más recientes") +
+        " de cada fuente y las anteriores se purgan al recargar."
+      : "Se conservan todas las cargas de cada fuente: el historial " +
+        "no se purga.") + "</p>");
+    return partes.join("");
+  }
+  function abrirDetalleFuentes(boton) {
+    const arranque = arranqueActual();
+    const contexto = arranque && arranque.contexto;
+    const zonaFlotante = $("dashboard-procedencia-flotante");
+    if (!contexto || !zonaFlotante) return;
+    cerrarMenus();
+    focoAntesProcedencia = boton || document.activeElement;
+    selectorFocoProcedencia = boton &&
+      boton.hasAttribute("data-reloj-llegada")
+      ? "[data-reloj-llegada]" : "[data-procedencia-contexto]";
+    const salida = (contexto.reloj && contexto.reloj.salida) ||
+      contexto.que_se_mira || "";
+    $("procedencia-flotante-titulo").textContent =
+      "Fuentes e historial de cargas" +
+      (salida ? " de la salida «" + salida + "»" : "");
+    $("procedencia-flotante-cuerpo").innerHTML =
+      detalleFuentesHtml(contexto);
+    zonaFlotante.hidden = false;
+    posicionarFlotante(zonaFlotante, boton);
+    $("procedencia-flotante-cerrar").focus({ preventScroll: true });
+    anunciar("Fuentes e historial de cargas abierto. " +
+      "Ciérralo con Esc o con «Cerrar».");
   }
   function pintarContexto() {
     const zona = $("dashboard-contexto");
@@ -7963,6 +8105,7 @@ const PanelDashboard = (() => {
           mensaje: piezaAlertas.datos.mensaje }
       : (contexto.alerta || null);
     const salidas = arranque.salidas || [];
+    const textoReloj = textoRelojLlegada(contexto);
     zona.hidden = false;
     texto.innerHTML = "<strong>" + escapar(contexto.que_se_mira || "") + "</strong>" +
       "<span>" + escapar(contexto.periodo || "") + "</span>" +
@@ -7973,8 +8116,12 @@ const PanelDashboard = (() => {
           (salidas.length - 1 === 1 ? " salida más" : " salidas más") +
           " en Calcular</span>"
         : "") +
-      '<span class="reloj-llegada" data-reloj-llegada>' +
-      escapar(textoRelojLlegada(contexto)) + "</span>" +
+      /* F4 G2: el reloj es pulsable y abre el detalle C; su texto
+         sigue avanzando cada 30 s sin robar el foco. */
+      '<button type="button" class="reloj-llegada" data-reloj-llegada ' +
+      'aria-haspopup="dialog" aria-label="' + escapar(textoReloj) +
+      '. Ver fuentes e historial de cargas">' +
+      escapar(textoReloj) + "</button>" +
       (alerta && alerta.mensaje
         ? '<span class="chip-alerta nivel-' + escapar(alerta.nivel) + '">' +
           escapar(alerta.mensaje) + "</span>" : "") +
@@ -7982,18 +8129,12 @@ const PanelDashboard = (() => {
         ? '<button type="button" class="boton secundario" ' +
           'data-procedencia-contexto="' + escapar(contexto.procedencia) +
           '" aria-haspopup="dialog">De dónde sale</button>' : "");
+    const botonReloj = texto.querySelector("[data-reloj-llegada]");
+    if (botonReloj) botonReloj.addEventListener("click", () =>
+      abrirDetalleFuentes(botonReloj));
     const botonContexto = texto.querySelector("[data-procedencia-contexto]");
-    if (botonContexto) botonContexto.addEventListener("click", () => {
-      const zonaFlotante = $("dashboard-procedencia-flotante");
-      focoAntesProcedencia = botonContexto;
-      $("procedencia-flotante-titulo").textContent =
-        "De dónde sale este panel";
-      $("procedencia-flotante-cuerpo").innerHTML = "<p>" +
-        escapar(botonContexto.dataset.procedenciaContexto) + "</p>";
-      zonaFlotante.hidden = false;
-      posicionarFlotante(zonaFlotante, botonContexto);
-      $("procedencia-flotante-cerrar").focus({ preventScroll: true });
-    });
+    if (botonContexto) botonContexto.addEventListener("click", () =>
+      abrirDetalleFuentes(botonContexto));
     programarRelojLlegada();
   }
   function propuestasVisibles() {

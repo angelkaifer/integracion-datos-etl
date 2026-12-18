@@ -291,6 +291,11 @@ def _resumen_llegada(
         "identicas_sin_ejecutar": _nombres(identicas),
         "solo_recarga_identica": solo_identica,
         "ejecutado_en": estado.get("ejecutado_en"),
+        # F4 G2: el panel C declara la retención vigente y, por
+        # fuente, si su última carga llegó tras esta ejecución.
+        "retencion_cargas": int(
+            perfil.get("retencion_cargas")
+            or (salida or {}).get("retencion_cargas") or 0),
         "estado_codigo": estado.get("codigo"),
         "estado_etiqueta": estado.get("etiqueta"),
         "salida": perfil.get("nombre"),
@@ -1217,6 +1222,9 @@ def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
             dict(f) for f in salida.get("fuentes_alimentadoras") or []
             if isinstance(f, dict)
         ],
+        # F4 G2: retención de cargas vigente, para declararla en el
+        # panel de fuentes (0 = se conservan todas).
+        "retencion_cargas": int(salida.get("retencion_cargas") or 0),
         "temporal": temporal["nombre"] if temporal else None,
         "temporal_rota": temporal_rota,
         "periodos": periodos,

@@ -5,6 +5,27 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.135] - 2026-12-18
+
+### Añadido
+
+- Dashboard F4, Grupo 2 (detalle de fuentes e historial de cargas,
+  visual C, solo lectura): al pulsar el reloj de cabecera —o «De
+  dónde sale», que abre el mismo panel— se abre la ventana flotante
+  con cada fuente que alimenta la salida: quién la trae y de dónde
+  viene en lenguaje de negocio (archivo, tabla de base de datos,
+  API, dirección web limpia, hoja y pestaña de Sheets o foto fija,
+  sin secretos ni ids técnicos), cuándo llegó su última carga en
+  hora de Madrid declarada con sus filas y avisos, y su historial de
+  cargas anteriores de la más reciente a la más antigua (las 20 más
+  recientes como máximo, con el total declarado si hay más). Sin
+  cargar, con una sola carga, dato nuevo aún fuera de las cifras,
+  recarga idéntica, fecha futura y foto fija se declaran por fuente
+  como en la cabecera, y la retención de cargas configurada se dice
+  en el panel. Sin chip de fuente tarde (Grupo 3, espera decisión),
+  sin botón de actualizar (Grupo 4, espera decisión), sin borrar ni
+  restaurar cargas y sin tocar Programar.
+
 ## [0.11.134] - 2026-12-18
 
 ### Corregido

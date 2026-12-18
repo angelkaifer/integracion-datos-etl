@@ -1933,9 +1933,27 @@ body:has(#etapa-informes.visible) .franja{padding-top:.15rem;padding-bottom:.15r
 .dashboard-contexto #dashboard-contexto-texto>span{overflow:hidden;
   text-overflow:ellipsis}
 .dashboard-contexto #dashboard-contexto-texto>.chip-alerta{overflow:visible}
-/* F4 G1: el reloj de llegada no se trunca en silencio; envuelve. */
-.dashboard-contexto #dashboard-contexto-texto>span.reloj-llegada{
+/* F4 G1: el reloj de llegada no se trunca en silencio; envuelve.
+   F4 G2: es botón que abre el detalle C, con aspecto de texto. */
+.dashboard-contexto #dashboard-contexto-texto>span.reloj-llegada,
+.dashboard-contexto #dashboard-contexto-texto>button.reloj-llegada{
   overflow:visible;text-overflow:clip;white-space:normal}
+.dashboard-contexto button.reloj-llegada{background:none;border:0;
+  padding:.15rem .1rem;font:inherit;color:inherit;cursor:pointer;
+  text-align:left;text-decoration:underline dotted;
+  text-underline-offset:.2em;overflow-wrap:anywhere;
+  min-width:0;flex:0 1 auto}
+/* F4 G2: secciones e historial del panel C en la flotante existente. */
+.dashboard-procedencia-flotante .detalle-fuente{
+  border-top:1px solid var(--linea);margin-top:.7rem;padding-top:.55rem}
+.dashboard-procedencia-flotante .detalle-fuente h4{
+  margin:.1rem 0 .3rem;font-size:1rem;overflow-wrap:anywhere}
+.dashboard-procedencia-flotante .detalle-fuente p{
+  margin:.3rem 0;overflow-wrap:anywhere}
+.dashboard-procedencia-flotante .historial-cargas{
+  margin:.3rem 0 .3rem 1.1rem;padding:0}
+.dashboard-procedencia-flotante .historial-cargas li{
+  margin:.25rem 0;overflow-wrap:anywhere}
 
 /* Resúmenes densos dentro de la pieza: 24px, no 44. */
 .dashboard-lienzo .pieza-dashboard summary{min-height:24px;display:flex;
@@ -22994,6 +23012,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.134"></script>
+<script src="/activos/dashboard.js?v=0.11.135"></script>
 </body>
 </html>
