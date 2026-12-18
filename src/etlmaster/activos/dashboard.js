@@ -57,6 +57,11 @@ const PanelDashboard = (() => {
     menuAbiertoPor: null, // botón que abrió el menú visible (D1/D2)
     menuAbiertoId: null,
   };
+  /* F4 G4: «Actualizar ahora» en curso (sondeo) y acción pendiente
+     del diálogo de contraseña/elección. Declarado arriba porque
+     pintarBotonEjecutar lo lee antes de su bloque. */
+  let actualizacionEnCurso = null;
+  let confirmarActualizacionPendiente = null;
   const MODOS = {
     panel: "Panel guiado",
     historia: "Historia (leer y compartir)",
@@ -7583,10 +7588,18 @@ const PanelDashboard = (() => {
     const arranque = estado.dashboard && estado.dashboard.arranque;
     boton.hidden = !(falta || ejecucion.ejecutando ||
       (arranque && !arranque.hay_datos));
-    boton.disabled = Boolean(ejecucion.ejecutando);
-    boton.textContent = ejecucion.ejecutando
-      ? "◐ Ejecutando…"
-      : "▶ Ejecutar transformación";
+    const actualizando = Boolean(actualizacionEnCurso);
+    boton.disabled = Boolean(ejecucion.ejecutando) || actualizando;
+    boton.textContent = actualizando
+      ? "◐ Actualizando fuentes…"
+      : ejecucion.ejecutando
+        ? "◐ Ejecutando…"
+        : "▶ Ejecutar transformación";
+    boton.title = actualizando
+      ? "No disponible mientras se actualizan las fuentes: " +
+        "«Actualizar ahora» ya recalcula al terminar."
+      : "Solo recalcula con lo ya cargado; no trae datos nuevos " +
+        "de ninguna fuente.";
   }
   function pintarTodo() {
     pintarBotonEjecutar();
@@ -8236,6 +8249,22 @@ const PanelDashboard = (() => {
             "volver a cargar; su historial no son recargas vivas.</p>";
         }
       }
+      const clase = claseReconsulta(fuente);
+      if (clase === "archivo") {
+        html += "<p>Es un archivo: «Actualizar ahora» no lo trae; " +
+          "vuelve a cargarlo en «2 · Llegada de datos» si hay uno " +
+          "nuevo.</p>";
+      } else if (clase === "contrasena") {
+        html += "<p>«Actualizar ahora» te pedirá su contraseña en " +
+          "el momento para traerla; no se guarda.</p>";
+      } else if (clase === "directa") {
+        html += "<p>«Actualizar ahora» la vuelve a traer desde " +
+          "su origen y después recalcula.</p>";
+      } else if (clase === "no_en_servidor") {
+        html += "<p>Es una base de datos de archivo: en el " +
+          "servicio web no se conecta a archivos del servidor, " +
+          "así que «Actualizar ahora» la declara y no la intenta.</p>";
+      }
       html += cadenciaFuenteHtml(fuente, indiceFuente, ahora);
       const historial = fuente.historial || [];
       const total = Number(fuente.historial_total ?? historial.length);
@@ -8479,6 +8508,475 @@ const PanelDashboard = (() => {
     anunciar("Fuentes e historial de cargas abierto. " +
       "Ciérralo con Esc o con «Cerrar».");
   }
+  /* F4 G4 (D2 A): «Actualizar ahora» manual y honesto. Trae datos
+     nuevos de las fuentes conectadas que alimentan esta salida
+     (URL/API/Sheets/BD) y después recalcula; los archivos se
+     declaran con enlace a Llegada y la foto fija no se toca. La
+     contraseña de una BD de servidor se pide en el momento, viaja
+     solo en esa petición y no se guarda. Sin tocar Programar. */
+  function claseReconsulta(fuente) {
+    if (fuente && fuente.reconsulta) return fuente.reconsulta;
+    if (!fuente) return "sin_conexion";
+    if (fuente.origen === "archivo") return "archivo";
+    if (fuente.origen === "foto") return "foto";
+    return "directa";
+  }
+  function textoAyudaActualizar(fuentes) {
+    const traibles = fuentes.filter((f) =>
+      ["directa", "contrasena", "sin_conexion"]
+        .includes(claseReconsulta(f)));
+    const archivos = fuentes.filter((f) =>
+      claseReconsulta(f) === "archivo");
+    let texto = "Trae datos nuevos de las fuentes conectadas de " +
+      "esta salida (" + traibles.map((f) => "«" + f.nombre + "»")
+        .join(", ") + ") y después recalcula las cifras. " +
+      "«▶ Ejecutar transformación» solo recalcula con lo ya cargado.";
+    if (archivos.length) {
+      texto += " Los archivos (" + archivos.map((f) =>
+        "«" + f.nombre + "»").join(", ") + ") se vuelven a cargar " +
+        "en «2 · Llegada de datos»: desde aquí no se traen.";
+    }
+    return texto;
+  }
+  function botonActualizarHtml(contexto) {
+    const fuentes = (contexto.reloj && contexto.reloj.fuentes) ||
+      contexto.fuentes || [];
+    if (!fuentes.length) return "";
+    const enCurso = actualizacionEnCurso &&
+      actualizacionEnCurso.proyectoId === estado.proyectoId;
+    const estadoVisible = enCurso && actualizacionEnCurso.estado;
+    const resumen = (estadoVisible && estadoVisible.resumen) || "";
+    const etiqueta = enCurso
+      ? "◐ " + (resumen || "Actualizando…")
+      : "↻ Actualizar ahora";
+    /* aria-disabled y no disabled: un botón disabled echa el foco
+       a BODY y se pierde dónde estaba la persona (F3 p15); el
+       clic en curso se rechaza en llano en alPulsarActualizar. */
+    let html = '<button type="button" class="boton secundario" ' +
+      'data-actualizar-ahora' +
+      (enCurso ? ' aria-disabled="true"' : "") +
+      ' title="' + escapar(textoAyudaActualizar(fuentes)) + '"' +
+      ' aria-label="' + escapar(enCurso
+        ? etiqueta + ". Actualización en curso: el resto de la " +
+          "pantalla sigue respondiendo."
+        : "Actualizar ahora. " + textoAyudaActualizar(fuentes)) +
+      '">' + escapar(etiqueta) + "</button>";
+    if (enCurso) {
+      html += '<button type="button" class="boton secundario" ' +
+        'data-detener-actualizacion aria-label="Detener la ' +
+        "actualización: no se traerá ninguna fuente más ni se " +
+        'recalculará a medias">■ Detener</button>' +
+        '<span class="solo-lector" role="status">' +
+        escapar(resumen || "Actualizando…") + "</span>";
+    }
+    return html;
+  }
+  function abrirDialogoActualizar(cuerpoHtml, textoConfirmar,
+      alConfirmar, mostrarLlegada) {
+    const dialogo = $("dialogo-actualizar-ahora");
+    if (!dialogo) return;
+    $("actualizar-ahora-cuerpo").innerHTML = cuerpoHtml;
+    const confirmar = $("actualizar-ahora-confirmar");
+    confirmar.textContent = textoConfirmar;
+    confirmarActualizacionPendiente = alConfirmar;
+    const llegada = $("actualizar-ahora-llegada");
+    if (llegada) llegada.hidden = !mostrarLlegada;
+    abrirDialogoDashboard(dialogo);
+    const primerCampo = dialogo.querySelector(
+      'input[type="password"]');
+    (primerCampo || confirmar).focus({ preventScroll: true });
+  }
+  function cerrarDialogoActualizar() {
+    const dialogo = $("dialogo-actualizar-ahora");
+    if (dialogo) {
+      dialogo.querySelectorAll('input[type="password"]')
+        .forEach((campo) => { campo.value = ""; });
+      if (dialogo.open) dialogo.close();
+    }
+    confirmarActualizacionPendiente = null;
+  }
+  function alPulsarActualizar(boton) {
+    if (actualizacionEnCurso) {
+      anunciar("Ya se están actualizando las fuentes de esta " +
+        "salida: espera a que termine o pulsa «Detener».");
+      return;
+    }
+    const arranque = arranqueActual();
+    const contexto = arranque && arranque.contexto;
+    const reloj = (contexto && contexto.reloj) || {};
+    const fuentes = reloj.fuentes || (contexto && contexto.fuentes) || [];
+    if (!contexto || !reloj.salida_id || !fuentes.length) {
+      mensaje("mensaje-informes",
+        "Esta salida no tiene fuentes alimentadoras conectadas en " +
+        "el lienzo, así que no hay nada que traer desde aquí. " +
+        "Conecta una fuente en «3 · Trabajo» y vuelve a " +
+        "intentarlo; no se ha cambiado nada.", "fallo");
+      anunciar("Sin fuentes alimentadoras: no hay nada que traer " +
+        "desde aquí.");
+      return;
+    }
+    const salidaId = reloj.salida_id;
+    const traibles = fuentes.filter((f) =>
+      ["directa", "contrasena", "sin_conexion"]
+        .includes(claseReconsulta(f)));
+    const archivos = fuentes.filter((f) =>
+      claseReconsulta(f) === "archivo");
+    const fotos = fuentes.filter((f) => claseReconsulta(f) === "foto");
+    if (!traibles.length) {
+      /* Sin ninguna reconsultable no se promete frescura (p6):
+         elegir entre ir a Llegada o solo recalcular, declarado. */
+      const lista = fuentes.map((f) => "<li>«" +
+        escapar(f.nombre || "Fuente") + "»: " +
+        (claseReconsulta(f) === "foto"
+          ? "foto fija, no se actualiza."
+          : claseReconsulta(f) === "no_en_servidor"
+            ? "base de datos de archivo: en el servicio web no se " +
+              "conecta a archivos del servidor."
+            : "es un archivo; vuelve a cargarlo en " +
+              "«2 · Llegada de datos».") + "</li>").join("");
+      abrirDialogoActualizar(
+        "<p>Ninguna fuente de esta salida se puede traer desde " +
+        "aquí, así que «Actualizar ahora» no traería datos " +
+        "nuevos:</p><ul>" + lista + "</ul><p>Puedes ir a " +
+        "«2 · Llegada de datos» a volver a cargar los archivos, " +
+        "o solo recalcular con lo ya cargado, sin que la llegada " +
+        "de ninguna fuente se mueva.</p>",
+        "Solo recalcular con lo cargado",
+        () => lanzarActualizacion(
+          { salida_id: salidaId, contrasenas: [],
+            solo_recalcular: true }),
+        true);
+      return;
+    }
+    const bds = fuentes.filter((f) =>
+      claseReconsulta(f) === "contrasena");
+    if (!bds.length) {
+      lanzarActualizacion(
+        { salida_id: salidaId, contrasenas: [], solo_recalcular: false });
+      return;
+    }
+    /* BD de servidor: contraseña en el momento, nunca guardada.
+       Marcar «No traerla ahora» deja esa fuente sin tocar y
+       declarada en el resumen; el resto sigue su curso. */
+    const campos = bds.map((fuente, indice) =>
+      '<div class="actualizar-fuente-bd">' +
+      "<p><strong>«" + escapar(fuente.nombre || "Fuente") +
+      "»</strong> (tabla «" + escapar(fuente.tabla_bd || "") +
+      "») es una base de datos de servidor y su contraseña no " +
+      "está guardada.</p>" +
+      '<label>Contraseña de «' + escapar(fuente.nombre || "Fuente") +
+      '» <input type="password" autocomplete="off" ' +
+      'data-contrasena-bd="' + indice + '"></label> ' +
+      '<label><input type="checkbox" data-no-traer-bd="' + indice +
+      '"> No traerla ahora (queda como está)</label></div>').join("");
+    const notaArchivos = archivos.length
+      ? "<p>Los archivos (" + archivos.map((f) =>
+          "«" + escapar(f.nombre) + "»").join(", ") +
+        ") no se traen desde aquí: se vuelven a cargar en " +
+        "«2 · Llegada de datos».</p>" : "";
+    const notaFotos = fotos.length
+      ? "<p>La foto fija (" + fotos.map((f) =>
+          "«" + escapar(f.nombre) + "»").join(", ") +
+        ") no se actualiza.</p>" : "";
+    abrirDialogoActualizar(
+      "<p>Para traer datos nuevos de " +
+      traibles.map((f) => "«" + escapar(f.nombre) + "»").join(", ") +
+      " y recalcular después, hace falta la contraseña de cada " +
+      "base de datos de servidor. Solo se usa para conectar " +
+      "ahora: no se guarda, no queda en registros ni se enseña " +
+      "en ningún resumen.</p>" + campos + notaArchivos + notaFotos,
+      "Traer datos nuevos y recalcular",
+      () => {
+        const dialogo = $("dialogo-actualizar-ahora");
+        const contrasenas = [];
+        bds.forEach((fuente, indice) => {
+          const noTraer = dialogo.querySelector(
+            '[data-no-traer-bd="' + indice + '"]');
+          if (noTraer && noTraer.checked) return;
+          const campo = dialogo.querySelector(
+            '[data-contrasena-bd="' + indice + '"]');
+          contrasenas.push({
+            nombre: fuente.nombre,
+            tabla: fuente.tabla_bd || "",
+            contrasena: campo ? campo.value : "",
+          });
+        });
+        lanzarActualizacion(
+          { salida_id: salidaId, contrasenas, solo_recalcular: false });
+      },
+      false);
+  }
+  async function lanzarActualizacion(cuerpo) {
+    const proyectoId = estado.proyectoId;
+    const token = (actualizacionEnCurso
+      ? actualizacionEnCurso.token + 1 : 1) + Date.now();
+    actualizacionEnCurso = {
+      proyectoId, salidaId: cuerpo.salida_id, token, estado: null,
+      temporizador: null, ultimoResumen: "",
+    };
+    pintarContexto();
+    pintarBotonEjecutar();
+    anunciar(cuerpo.solo_recalcular
+      ? "Recalculando con lo ya cargado, sin traer datos nuevos…"
+      : "Trayendo datos nuevos de las fuentes conectadas de esta " +
+        "salida…");
+    try {
+      const estadoNuevo = await apiJson(
+        "/api/proyectos/" + encodeURIComponent(proyectoId) +
+        "/dashboard/actualizar-ahora", "POST", cuerpo);
+      if (!actualizacionEnCurso ||
+          actualizacionEnCurso.token !== token) return;
+      aplicarEstadoActualizacion(estadoNuevo);
+      if (actualizacionEnCurso &&
+          actualizacionEnCurso.token === token) {
+        actualizacionEnCurso.temporizador = setInterval(async () => {
+          if (!actualizacionEnCurso ||
+              actualizacionEnCurso.token !== token ||
+              estado.proyectoId !== proyectoId) return;
+          try {
+            const nuevo = await api(
+              "/api/proyectos/" + encodeURIComponent(proyectoId) +
+              "/dashboard/actualizar-ahora");
+            if (actualizacionEnCurso &&
+                actualizacionEnCurso.token === token) {
+              aplicarEstadoActualizacion(nuevo);
+            }
+          } catch (error) { /* el siguiente tick lo reintenta */ }
+        }, 400);
+      }
+    } catch (error) {
+      if (actualizacionEnCurso &&
+          actualizacionEnCurso.token === token) {
+        actualizacionEnCurso = null;
+      }
+      pintarContexto();
+      pintarBotonEjecutar();
+      mensaje("mensaje-informes",
+        (error && error.message) ||
+        "No se ha podido actualizar. No se ha cambiado nada.",
+        "fallo");
+      anunciar("No se ha podido actualizar: " +
+        ((error && error.message) || "error desconocido"));
+    }
+  }
+  function aplicarEstadoActualizacion(estadoNuevo) {
+    if (!actualizacionEnCurso || !estadoNuevo) return;
+    actualizacionEnCurso.estado = estadoNuevo;
+    if (estadoNuevo.actualizando) {
+      pintarContexto();
+      if (estadoNuevo.resumen &&
+          estadoNuevo.resumen !== actualizacionEnCurso.ultimoResumen) {
+        actualizacionEnCurso.ultimoResumen = estadoNuevo.resumen;
+        anunciar(estadoNuevo.resumen);
+      }
+      return;
+    }
+    const enCurso = actualizacionEnCurso;
+    if (enCurso.temporizador) clearInterval(enCurso.temporizador);
+    actualizacionEnCurso = null;
+    terminarActualizacion(estadoNuevo, enCurso.proyectoId);
+  }
+  function descriptorFocoActual() {
+    const activo = document.activeElement;
+    if (!activo || activo === document.body) return null;
+    if (activo.hasAttribute && activo.hasAttribute("data-actualizar-ahora")) {
+      return "[data-actualizar-ahora]";
+    }
+    if (activo.hasAttribute &&
+        activo.hasAttribute("data-detener-actualizacion")) {
+      return "[data-actualizar-ahora]";
+    }
+    if (activo.id) return "#" + CSS.escape(activo.id);
+    const tarjeta = activo.closest
+      ? activo.closest("[data-pieza]") : null;
+    if (tarjeta) {
+      const etiqueta = activo.getAttribute &&
+        activo.getAttribute("aria-label");
+      return { pieza: tarjeta.dataset.pieza, etiqueta,
+        texto: (activo.textContent || "").trim().slice(0, 60) };
+    }
+    return null;
+  }
+  function restaurarFoco(descriptor) {
+    if (!descriptor) return;
+    if (document.activeElement &&
+        document.activeElement !== document.body) return;
+    let destino = null;
+    if (typeof descriptor === "string") {
+      destino = document.querySelector(descriptor);
+    } else {
+      const tarjeta = document.querySelector(
+        '[data-pieza="' + CSS.escape(descriptor.pieza) + '"]');
+      if (tarjeta) {
+        const candidatos = tarjeta.querySelectorAll(
+          "button, select, input, [tabindex]");
+        destino = [...candidatos].find((c) =>
+          (descriptor.etiqueta &&
+            c.getAttribute("aria-label") === descriptor.etiqueta) ||
+          (descriptor.texto &&
+            (c.textContent || "").trim().slice(0, 60) ===
+              descriptor.texto)) || tarjeta;
+      }
+    }
+    if (destino && typeof destino.focus === "function") {
+      destino.focus({ preventScroll: true });
+    }
+  }
+  async function terminarActualizacion(estadoFinal, proyectoId) {
+    /* F3 intacto: filtros, cruce, comparación, detalle y foco
+       quedan como estaban; una sesión de edición sin guardar no se
+       pisa ni se guarda en silencio. cargarInformes limpia el
+       mensaje, así que el resumen se pinta después. */
+    const foco = descriptorFocoActual();
+    const panelId = PD.panel ? PD.panel.id : null;
+    const editando = PD.editando;
+    const filtrosAntes = PD.panel
+      ? JSON.parse(JSON.stringify(definicion().filtros || [])) : null;
+    const interaccionAntes = PD.panel && definicion().arranque
+      ? JSON.parse(JSON.stringify(
+          definicion().arranque.interaccion || null)) : null;
+    if (estado.proyectoId === proyectoId &&
+        estado.etapa === "informes" &&
+        typeof cargarInformes === "function") {
+      try { await cargarInformes(); } catch (error) { /* el resumen manda */ }
+    }
+    if (estado.proyectoId === proyectoId && PD.panel &&
+        PD.panel.id === panelId) {
+      let restaurar = false;
+      if (!editando && !PD.editando) {
+        if (JSON.stringify(definicion().filtros || []) !==
+            JSON.stringify(filtrosAntes)) {
+          definicion().filtros = filtrosAntes;
+          restaurar = true;
+        }
+        const interaccionAhora = definicion().arranque
+          ? definicion().arranque.interaccion || null : null;
+        if (JSON.stringify(interaccionAhora) !==
+            JSON.stringify(interaccionAntes)) {
+          definicion().arranque = definicion().arranque || {};
+          if (interaccionAntes) {
+            definicion().arranque.interaccion = interaccionAntes;
+          } else {
+            delete definicion().arranque.interaccion;
+          }
+          restaurar = true;
+        }
+      }
+      if (restaurar) pintarTodo();
+      if (editando && PD.editando && estadoFinal.ejecutado) {
+        /* En sesión de edición el panel local no se sustituye:
+           las cifras se recalculan en sitio con el dato nuevo. */
+        await recalcularAfectadas(
+          piezas().map((pieza) => pieza.id),
+          "Actualizar ahora");
+      } else if (restaurar && estadoFinal.ejecutado) {
+        await recalcularAfectadas(
+          piezas().map((pieza) => pieza.id),
+          "Actualizar ahora");
+      }
+    }
+    pintarContexto();
+    pintarBotonEjecutar();
+    pintarResumenActualizacion(estadoFinal);
+    restaurarFoco(foco);
+    anunciar(estadoFinal.resumen +
+      " El detalle por fuente está en el aviso de la cabecera.");
+  }
+  function pintarResumenActualizacion(estadoFinal) {
+    const caja = $("mensaje-informes");
+    if (!caja) return;
+    if (typeof temporizadoresMensaje !== "undefined") {
+      clearTimeout(temporizadoresMensaje.get("mensaje-informes"));
+    }
+    const hayFallo = (estadoFinal.fuentes || []).some((f) =>
+      f.estado === "fallo");
+    const hayAviso = estadoFinal.detenida ||
+      (estadoFinal.fuentes || []).some((f) =>
+        ["sin_tocar", "detenida", "archivo", "foto", "declarada"]
+          .includes(f.estado));
+    caja.className = "mensaje " +
+      (hayFallo ? "fallo" : hayAviso ? "aviso-msg" : "exito");
+    caja.setAttribute("role", hayFallo ? "alert" : "status");
+    const lineas = (estadoFinal.fuentes || [])
+      .filter((f) => f.texto)
+      .map((f) => "<li>" + escapar(f.texto) + "</li>").join("");
+    caja.innerHTML = "<strong>" + escapar(estadoFinal.resumen) +
+      "</strong>" + (lineas
+        ? '<ul class="resumen-actualizacion">' + lineas + "</ul>"
+        : "") +
+      '<span class="fila-botones">' +
+      (estadoFinal.hay_archivos
+        ? '<button type="button" class="boton secundario" ' +
+          'data-actualizar-ir-llegada>Ir a «2 · Llegada de ' +
+          "datos»</button>" : "") +
+      '<button type="button" class="boton secundario" ' +
+      'data-actualizar-cerrar-aviso>Cerrar aviso</button></span>';
+    const irLlegada = caja.querySelector("[data-actualizar-ir-llegada]");
+    if (irLlegada) irLlegada.addEventListener("click", () => {
+      if (typeof mostrarEtapa === "function") mostrarEtapa("llegada");
+    });
+    const cerrar = caja.querySelector("[data-actualizar-cerrar-aviso]");
+    if (cerrar) cerrar.addEventListener("click", () => {
+      caja.innerHTML = "";
+      caja.className = "mensaje";
+      const boton = document.querySelector("[data-actualizar-ahora]");
+      if (boton) boton.focus({ preventScroll: true });
+    });
+  }
+  async function detenerActualizacion() {
+    if (!actualizacionEnCurso) return;
+    const proyectoId = actualizacionEnCurso.proyectoId;
+    try {
+      const estadoNuevo = await apiJson(
+        "/api/proyectos/" + encodeURIComponent(proyectoId) +
+        "/dashboard/actualizar-ahora/detener", "POST", {});
+      aplicarEstadoActualizacion(estadoNuevo);
+      anunciar("Deteniendo la actualización: la fuente que esté " +
+        "llegando termina su espera y lo ya llegado quedará " +
+        "declarado; no se traerá ninguna más.");
+    } catch (error) {
+      anunciar("No se ha podido pedir la detención: " +
+        ((error && error.message) || "error desconocido"));
+    }
+  }
+  async function reanudarActualizacionSiEnCurso() {
+    /* Recargar la página o volver a Dashboard con una actualización
+       en marcha: se reengancha el sondeo, no se lanza otra. */
+    if (actualizacionEnCurso || !estado.proyectoId) return;
+    const proyectoId = estado.proyectoId;
+    try {
+      const estadoNuevo = await api(
+        "/api/proyectos/" + encodeURIComponent(proyectoId) +
+        "/dashboard/actualizar-ahora");
+      if (!estadoNuevo || !estadoNuevo.actualizando ||
+          actualizacionEnCurso || estado.proyectoId !== proyectoId) {
+        return;
+      }
+      actualizacionEnCurso = {
+        proyectoId, salidaId: null, token: Date.now(),
+        estado: estadoNuevo, temporizador: null, ultimoResumen: "",
+      };
+      const token = actualizacionEnCurso.token;
+      aplicarEstadoActualizacion(estadoNuevo);
+      if (actualizacionEnCurso &&
+          actualizacionEnCurso.token === token) {
+        actualizacionEnCurso.temporizador = setInterval(async () => {
+          if (!actualizacionEnCurso ||
+              actualizacionEnCurso.token !== token ||
+              estado.proyectoId !== proyectoId) return;
+          try {
+            const nuevo = await api(
+              "/api/proyectos/" + encodeURIComponent(proyectoId) +
+              "/dashboard/actualizar-ahora");
+            if (actualizacionEnCurso &&
+                actualizacionEnCurso.token === token) {
+              aplicarEstadoActualizacion(nuevo);
+            }
+          } catch (error) { /* el siguiente tick lo reintenta */ }
+        }, 400);
+      }
+    } catch (error) { /* sin actualización que reanudar */ }
+  }
   function pintarContexto() {
     const zona = $("dashboard-contexto");
     if (!zona) return;
@@ -8517,6 +9015,8 @@ const PanelDashboard = (() => {
     const tardes = fuentesTardeDeContexto(contexto);
     const textoChip = tardes.length ? textoChipTarde(tardes) : "";
     zona.hidden = false;
+    const focoCabecera = texto.contains(document.activeElement)
+      ? descriptorFocoActual() : null;
     texto.innerHTML = "<strong>" + escapar(contexto.que_se_mira || "") + "</strong>" +
       "<span>" + escapar(contexto.periodo || "") + "</span>" +
       (salidas.length > 1
@@ -8544,7 +9044,10 @@ const PanelDashboard = (() => {
       (contexto.procedencia
         ? '<button type="button" class="boton secundario" ' +
           'data-procedencia-contexto="' + escapar(contexto.procedencia) +
-          '" aria-haspopup="dialog">De dónde sale</button>' : "");
+          '" aria-haspopup="dialog">De dónde sale</button>' : "") +
+      /* F4 G4 (D2 A): «Actualizar ahora» en la cabecera del panel
+         de arranque, junto a reloj y chip, sin abrir menús. */
+      botonActualizarHtml(contexto);
     const botonReloj = texto.querySelector("[data-reloj-llegada]");
     if (botonReloj) botonReloj.addEventListener("click", () =>
       abrirDetalleFuentes(botonReloj));
@@ -8554,6 +9057,14 @@ const PanelDashboard = (() => {
     const botonChip = texto.querySelector("[data-chip-tarde]");
     if (botonChip) botonChip.addEventListener("click", () =>
       abrirDetalleFuentes(botonChip));
+    const botonActualizar = texto.querySelector("[data-actualizar-ahora]");
+    if (botonActualizar) botonActualizar.addEventListener("click", () =>
+      alPulsarActualizar(botonActualizar));
+    const botonDetenerAct = texto.querySelector(
+      "[data-detener-actualizacion]");
+    if (botonDetenerAct) botonDetenerAct.addEventListener("click", () =>
+      detenerActualizacion());
+    if (focoCabecera) restaurarFoco(focoCabecera);
     tardeEnPantalla = claveTardeEnPantalla();
     programarRelojLlegada();
   }
@@ -9831,6 +10342,28 @@ const PanelDashboard = (() => {
     });
     $("dashboard-arranque").addEventListener("click", () =>
       componerDesdeSalida(null));
+    const botonConfirmarAct = $("actualizar-ahora-confirmar");
+    if (botonConfirmarAct) botonConfirmarAct.addEventListener(
+      "click", () => {
+        const accion = confirmarActualizacionPendiente;
+        cerrarDialogoActualizar();
+        if (accion) accion();
+      });
+    const botonCancelarAct = $("actualizar-ahora-cancelar");
+    if (botonCancelarAct) botonCancelarAct.addEventListener(
+      "click", () => {
+        cerrarDialogoActualizar();
+        anunciar("Actualización cancelada: no se ha traído ni " +
+          "recalculado nada.");
+        const boton = document.querySelector("[data-actualizar-ahora]");
+        if (boton) boton.focus({ preventScroll: true });
+      });
+    const botonLlegadaAct = $("actualizar-ahora-llegada");
+    if (botonLlegadaAct) botonLlegadaAct.addEventListener(
+      "click", () => {
+        cerrarDialogoActualizar();
+        if (typeof mostrarEtapa === "function") mostrarEtapa("llegada");
+      });
     const botonEjecutar = $("dashboard-ejecutar");
     if (botonEjecutar) botonEjecutar.addEventListener("click", () => {
       if (typeof ejecutarTransformacion === "function") {
@@ -10132,6 +10665,7 @@ const PanelDashboard = (() => {
     PD.avisoFiltrosVisto = null;
     PD.avisoFiltrosAnunciado = null;
     if (PD.panel) pintarFiltros();
+    reanudarActualizacionSiEnCurso();
   }
   return { pintar, cargarCalidad, limpiarParaProyecto, MODOS,
     pintarBandaR, alEntrarDashboard };

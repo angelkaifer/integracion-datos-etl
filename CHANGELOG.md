@@ -5,6 +5,34 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.138] - 2026-12-18
+
+### Añadido
+
+- Dashboard F4, Grupo 4 («Actualizar ahora» manual y honesto,
+  visual A): botón en la cabecera del panel de arranque que trae
+  datos nuevos de las fuentes conectadas que alimentan la salida
+  que se mira (base de datos, API, dirección web y Sheets, desde lo
+  guardado y sin reteclear nada) y después recalcula; «▶ Ejecutar
+  transformación» sigue siendo solo recalcular con lo ya cargado y
+  así se declara. Los archivos se declaran por nombre con enlace a
+  «2 · Llegada de datos» y una foto fija no se actualiza; sin
+  ninguna fuente traíble no se promete frescura y se ofrece ir a
+  Llegada o solo recalcular, declarado. La contraseña de una base
+  de datos de servidor se pide en el momento, se usa solo para esa
+  conexión y no se guarda ni queda en registros ni resúmenes;
+  no darla deja esa fuente sin tocar y declarada. Cada fuente
+  traída deja su carga en el historial (idéntica se declara «sin
+  cambios», columnas cambiadas se avisan en llano) y la cadencia
+  declarada se conserva. Si una fuente conectada falla, no se
+  recalcula: las cifras siguen siendo las de la última ejecución
+  completa y el aviso nombra la caída con su última hora buena
+  (hora de Madrid); lo ya llegado queda como dato nuevo sin
+  ejecutar. Dice en qué fuente va, se puede detener entre fuentes
+  o entre pasos sin presentar resultados a medias como buenos, el
+  doble clic no duplica cargas y filtros, cruce, comparación,
+  detalle y foco quedan como estaban. Sin tocar Programar.
+
 ## [0.11.137] - 2026-12-18
 
 ### Añadido

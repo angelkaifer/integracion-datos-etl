@@ -154,6 +154,34 @@ class CadenciaFuenteEntrada(BaseModel):
     cadencia_dias: int | None = None
 
 
+class ContrasenaFuenteEntrada(BaseModel):
+    """Contraseña de una BD de servidor, pedida en el momento (G4).
+
+    Viaja solo en el cuerpo de la petición inicial, asociada por
+    nombre visible y tabla (el id técnico no viaja); no se guarda,
+    no se devuelve y no queda en registros. ``contrasena`` nula o
+    ausente deja esa fuente sin tocar y declarada.
+    """
+
+    nombre: str = Field(min_length=1, max_length=500)
+    tabla: str = Field(default="", max_length=500)
+    contrasena: str | None = Field(default=None, max_length=2000)
+
+
+class ActualizarAhoraEntrada(BaseModel):
+    """Cuerpo de «Actualizar ahora» (F4 G4, D2 A).
+
+    Nombra la salida que se mira; el servidor resuelve sus
+    alimentadoras. ``solo_recalcular`` es la elección declarada de
+    no traer nada cuando ninguna fuente se puede traer desde aquí.
+    """
+
+    salida_id: str = Field(min_length=1)
+    contrasenas: list[ContrasenaFuenteEntrada] = Field(
+        default_factory=list, max_length=50)
+    solo_recalcular: bool = False
+
+
 class CopiarPanelEntrada(BaseModel):
     """Cuerpo de copiar un panel a otro proyecto."""
 
@@ -2365,6 +2393,44 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
                 entrada.cadencia_dias,
             )
         )
+
+    @app.post(
+        "/api/proyectos/{proyecto_id}/dashboard/actualizar-ahora",
+        status_code=202,
+    )
+    def actualizar_ahora(
+        proyecto_id: str, entrada: ActualizarAhoraEntrada
+    ) -> Any:
+        """Trae datos nuevos de las conectadas y reejecuta (D2 A).
+
+        En segundo plano, con estado consultable por fuente y
+        Detener honesto. Las contraseñas de BD solo viven en esta
+        petición y en el hilo que conecta: nunca se guardan ni se
+        devuelven. Sin tocar Programar.
+        """
+        return _a_jsonable(
+            servicio.iniciar_actualizacion(
+                proyecto_id,
+                entrada.salida_id,
+                contrasenas=[
+                    entrada_bd.model_dump()
+                    for entrada_bd in entrada.contrasenas
+                ],
+                solo_recalcular=entrada.solo_recalcular,
+            )
+        )
+
+    @app.get("/api/proyectos/{proyecto_id}/dashboard/actualizar-ahora")
+    def estado_actualizar_ahora(proyecto_id: str) -> Any:
+        """Estado por fuente de la actualización en curso o última."""
+        return _a_jsonable(servicio.estado_actualizacion(proyecto_id))
+
+    @app.post(
+        "/api/proyectos/{proyecto_id}/dashboard/actualizar-ahora/detener"
+    )
+    def detener_actualizar_ahora(proyecto_id: str) -> Any:
+        """Detiene entre fuentes o entre pasos, sin fingir éxito."""
+        return _a_jsonable(servicio.detener_actualizacion(proyecto_id))
 
     @app.get("/api/proyectos/{proyecto_id}/dashboard/paneles")
     def listar_paneles_dashboard(proyecto_id: str) -> Any:

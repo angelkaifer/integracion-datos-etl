@@ -5,7 +5,7 @@ datos nuevos cada…» día/semana/mes o N días), editable en el detalle
 C, propuesta desde el historial confirmada por la persona; tarde =
 pasó la cadencia sin carga nueva. Chip ámbar en cabecera que abre el
 detalle C, aviso en el hueco de las piezas afectadas con la última
-hora buena, resto vivo. Sin «Actualizar ahora» (G4), sin fotos
+hora buena, resto vivo. «Actualizar ahora» llega en G4, sin fotos
 históricas (G5), sin tocar Programar.
 """
 import json
@@ -292,15 +292,15 @@ def test_p5_p6_p7_p12_js_chip_aviso_y_temporizador():
     temporizador = JS.split("function programarRelojLlegada")[1]
     assert "claveTardeEnPantalla" in temporizador[:2600]
     assert "repintarAvisosTarde" in temporizador[:2600]
-    # Sin «Actualizar ahora» (G4) y CSS de chip/aviso/editor.
-    assert "Actualizar ahora" not in JS
+    # «Actualizar ahora» llega en G4; CSS de chip/aviso/editor.
+    assert "Actualizar ahora" in JS  # G4 ya lo trae (0.11.138)
     assert "button.chip-tarde" in HTML
     assert "aviso-fuente-tarde" in HTML
     assert "cadencia-fuente" in HTML
 
 
 def test_version_01137():
-    assert __version__ == "0.11.137"
-    assert 'version = "0.11.137"' in \
+    assert __version__ == "0.11.138"
+    assert 'version = "0.11.138"' in \
         (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.137" in HTML
+    assert "dashboard.js?v=0.11.138" in HTML

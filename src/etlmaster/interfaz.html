@@ -1977,6 +1977,29 @@ body:has(#etapa-informes.visible) .franja{padding-top:.15rem;padding-bottom:.15r
   width:5.5rem}
 .dashboard-procedencia-flotante .cadencia-error{
   color:var(--error);font-weight:600}
+/* F4 G4 (D2 A): «Actualizar ahora» en cabecera (envuelve en
+   estrecho, nunca solo icono), diálogo de contraseña en el
+   momento y resumen por fuente legible en claro/oscuro/320. */
+.dashboard-contexto #dashboard-contexto-texto>button[data-actualizar-ahora],
+.dashboard-contexto #dashboard-contexto-texto>button[data-detener-actualizacion]{
+  flex:0 1 auto;min-width:0;white-space:normal;overflow-wrap:anywhere;
+  text-align:left}
+#dialogo-actualizar-ahora{width:min(560px,94vw);
+  max-height:min(88vh,760px);overflow:auto}
+#dialogo-actualizar-ahora::backdrop{background:rgb(15 23 42 / .45)}
+#dialogo-actualizar-ahora .actualizar-fuente-bd{
+  border-top:1px solid var(--linea);margin-top:.7rem;padding-top:.55rem;
+  display:flex;flex-wrap:wrap;gap:.4rem .8rem;align-items:center}
+#dialogo-actualizar-ahora .actualizar-fuente-bd p{
+  flex:1 1 100%;margin:.2rem 0;overflow-wrap:anywhere}
+#dialogo-actualizar-ahora input[type="password"]{max-width:100%}
+#mensaje-informes:has(.resumen-actualizacion){
+  max-height:62vh;overflow:auto;overflow-wrap:anywhere}
+#mensaje-informes .resumen-actualizacion{
+  margin:.35rem 0 .35rem 1.1rem;padding:0;font-weight:500}
+#mensaje-informes .resumen-actualizacion li{margin:.2rem 0}
+.dashboard-contexto button[data-actualizar-ahora][aria-disabled="true"]{
+  opacity:.65;cursor:wait}
 
 /* Resúmenes densos dentro de la pieza: 24px, no 44. */
 .dashboard-lienzo .pieza-dashboard summary{min-height:24px;display:flex;
@@ -5150,7 +5173,7 @@ button.desglose-otros:hover{
       <button type="button" class="boton" id="dashboard-ejecutar" hidden>▶ Ejecutar transformación</button>
       <button type="button" class="boton secundario" id="dashboard-propuestas-boton" hidden>✦ Propuestas según tus datos</button>
       <button type="button" class="boton secundario" id="dashboard-deshacer" disabled title="Deshacer el último cambio de esta sesión de edición (Ctrl+Z)">Deshacer</button>
-      <button type="button" class="ayuda-info ayuda-dashboard" data-ayuda-titulo="Dashboard" data-ayuda-texto="Panel guiado: se lee como un informe terminado, sin controles de composición a la vista. Pulsa «Editar panel» para componer en la rejilla de 12 columnas con imán suave: añadir piezas por lo que quieres ver, mover, redimensionar, duplicar, bloquear, renombrar y quitar, con deshacer solo dentro de la sesión de edición y guardado al pulsar «Guardar» o «Guardar y salir» (sin guardado automático mientras editas); al guardar, Deshacer ya no vuelve atrás y para volver está «Restaurar una versión pasada». En la barra de edición cambias también la vista y, con «Modificar» en cada pieza, sus cifras. Puedes tener varios paneles por proyecto y copiarlos a otro proyecto; cada panel es un resumen de una pantalla y el detalle vive en su tabla. Modos de vista del mismo panel: Panel guiado, Historia para leer y compartir, Centro de mando con alertas primero y Taller con inspector al editar. Atajos: E editar, + añadir pieza editando, Ctrl+Z deshacer en la sesión, Ctrl+S guardar, Ctrl+D duplicar la pieza enfocada, Supr quitarla editando, Esc salir de pantalla completa. Todos los atajos, por bancos, están en Ajustes y ayuda. Las propiedades del proyecto no viven aquí: están en Proyectos, en su dashboard de calidad de datos." aria-label="Ayuda: Dashboard">ⓘ</button>
+      <button type="button" class="ayuda-info ayuda-dashboard" data-ayuda-titulo="Dashboard" data-ayuda-texto="Panel guiado: se lee como un informe terminado, sin controles de composición a la vista. Pulsa «Editar panel» para componer en la rejilla de 12 columnas con imán suave: añadir piezas por lo que quieres ver, mover, redimensionar, duplicar, bloquear, renombrar y quitar, con deshacer solo dentro de la sesión de edición y guardado al pulsar «Guardar» o «Guardar y salir» (sin guardado automático mientras editas); al guardar, Deshacer ya no vuelve atrás y para volver está «Restaurar una versión pasada». En la barra de edición cambias también la vista y, con «Modificar» en cada pieza, sus cifras. Puedes tener varios paneles por proyecto y copiarlos a otro proyecto; cada panel es un resumen de una pantalla y el detalle vive en su tabla. Modos de vista del mismo panel: Panel guiado, Historia para leer y compartir, Centro de mando con alertas primero y Taller con inspector al editar. Atajos: E editar, + añadir pieza editando, Ctrl+Z deshacer en la sesión, Ctrl+S guardar, Ctrl+D duplicar la pieza enfocada, Supr quitarla editando, Esc salir de pantalla completa. Todos los atajos, por bancos, están en Ajustes y ayuda. «Actualizar ahora», en la cabecera del panel de arranque, trae datos nuevos de las fuentes conectadas de esa salida (base de datos, API, dirección web o Sheets) y después recalcula; los archivos se vuelven a cargar en «2 · Llegada de datos» y una foto fija no se actualiza. La contraseña de una base de datos de servidor se pide en el momento y no se guarda. «▶ Ejecutar transformación» solo recalcula con lo ya cargado. Las propiedades del proyecto no viven aquí: están en Proyectos, en su dashboard de calidad de datos." aria-label="Ayuda: Dashboard">ⓘ</button>
       <span class="suave" id="dashboard-guardado" role="status"></span>
       <span class="suave" id="dashboard-una-pantalla" role="status" hidden></span>
     </div>
@@ -5188,6 +5211,19 @@ button.desglose-otros:hover{
     <div id="dashboard-lienzo" class="dashboard-lienzo"></div>
     <aside class="dashboard-inspector" id="dashboard-inspector" hidden aria-label="Inspector de la pieza elegida"></aside>
     <div id="dashboard-copias-conservadas"></div>
+    <!-- F4 G4 (D2 A): «Actualizar ahora» pide la contraseña de una
+         BD de servidor en el momento (nunca se guarda) o, sin
+         ninguna fuente traíble, ofrece ir a Llegada o solo
+         recalcular declarado. -->
+    <dialog id="dialogo-actualizar-ahora" aria-labelledby="titulo-actualizar-ahora">
+      <h2 id="titulo-actualizar-ahora">Actualizar ahora</h2>
+      <div id="actualizar-ahora-cuerpo"></div>
+      <div class="fila-botones">
+        <button type="button" class="boton" id="actualizar-ahora-confirmar">Traer datos nuevos y recalcular</button>
+        <button type="button" class="boton secundario" id="actualizar-ahora-llegada" hidden>Ir a «2 · Llegada de datos»</button>
+        <button type="button" class="boton secundario" id="actualizar-ahora-cancelar">No actualizar nada</button>
+      </div>
+    </dialog>
     <dialog id="dialogo-catalogo-dashboard" aria-labelledby="titulo-catalogo-dashboard">
       <h2 id="titulo-catalogo-dashboard">Añadir una pieza</h2>
       <p class="suave">Elige por lo que quieres ver, no por el tipo de gráfico.</p>
@@ -23035,6 +23071,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.137"></script>
+<script src="/activos/dashboard.js?v=0.11.138"></script>
 </body>
 </html>

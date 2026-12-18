@@ -2634,6 +2634,14 @@ class Servicio:
         # enseñaba el resumen anterior como si nada (0.9.8).
         self._errores_ejecucion: dict[str, str] = {}
         self._cerrojo_ejecucion = threading.Lock()
+        # F4 G4 (D2 A): «Actualizar ahora» en curso por proyecto y
+        # último resumen terminado, para que el sondeo del Dashboard
+        # lea el final aunque el hilo ya haya acabado. La operación
+        # también consta en _ejecuciones_en_curso desde el principio
+        # (mismo registro y mismo Detener): así Ejecutar, Programar y
+        # las mutaciones de fuentes la respetan sin tocar Programar.
+        self._actualizaciones_en_curso: dict[str, dict] = {}
+        self._ultima_actualizacion: dict[str, dict] = {}
         # Si la aplicación se cerró ejecutando, no finge seguir: las
         # ejecuciones «ejecutando» quedan detenidas y etiquetadas.
         if hasattr(self.repo, "cerrar_ejecuciones_interrumpidas"):
@@ -3391,6 +3399,12 @@ class Servicio:
         Raises:
             ValueError: si hay una ejecución en curso.
         """
+        if proyecto_id in self._actualizaciones_en_curso:
+            raise ValueError(
+                "Se están actualizando las fuentes de esta salida: "
+                "espera a que termine o detén la actualización para "
+                "cambiar el flujo o las fuentes."
+            )
         if proyecto_id in self._ejecuciones_en_curso:
             raise ValueError(
                 "Se está ejecutando la transformación: espera a que termine "
@@ -3607,6 +3621,7 @@ class Servicio:
         hasta_nodo_id: str | None = None,
         desde_nodo_id: str | None = None,
         _registro_previo: dict | None = None,
+        _desde_actualizacion: bool = False,
     ) -> dict:
         """Ejecuta la transformación (completa o parcial) y guarda resultados.
 
@@ -3640,6 +3655,18 @@ class Servicio:
         registro_en_curso = _registro_previo
         try:
             self._proyecto_o_error(proyecto_id)
+            # F4 G4: mientras «Actualizar ahora» trae fuentes, ninguna
+            # otra ejecución (Trabajo o Programar, sin tocarla) calcula
+            # con datos a medias; la propia actualización sí encadena
+            # su reejecución al final, declarada como tal.
+            if not _desde_actualizacion and (
+                proyecto_id in self._actualizaciones_en_curso
+            ):
+                raise ValueError(
+                    "Se están actualizando las fuentes de esta salida: "
+                    "espera a que termine o detén la actualización "
+                    "antes de ejecutar."
+                )
             # El alcance (sin tocar resultados) se valida antes de abrir
             # la ejecución: un rechazo en llano no deja registro. Después
             # se registra la ejecución en curso y solo entonces se cargan
@@ -3693,6 +3720,12 @@ class Servicio:
                 pierda en segundo plano.
         """
         self._proyecto_o_error(proyecto_id)
+        if proyecto_id in self._actualizaciones_en_curso:
+            raise ValueError(
+                "Se están actualizando las fuentes de esta salida: "
+                "espera a que termine o detén la actualización "
+                "antes de ejecutar."
+            )
         alcance = _alcance_completa()
         if hasta_nodo_id is not None or desde_nodo_id is not None:
             alcance = self._plan_ejecucion(proyecto_id, hasta_nodo_id, desde_nodo_id)["alcance"]
@@ -8269,40 +8302,57 @@ class Servicio:
             detalle["avisos_archivo"] = avisos_archivo
         if excepciones is not None:
             detalle["excepciones_mes_nuevo"] = excepciones
-        antes = [columna.nombre for columna in fuente.columnas]
-        misma_forma = self._columnas_mismo_nombre_otra_forma(antes, columnas_nombres)
+        aviso_esquema = self._aviso_esquema_recarga(
+            [columna.nombre for columna in fuente.columnas], columnas_nombres)
+        if aviso_esquema:
+            detalle["aviso_esquema"] = aviso_esquema
+        return detalle
+
+    @classmethod
+    def _aviso_esquema_recarga(
+        cls, antes: list, columnas_nombres: list
+    ) -> str | None:
+        """Aviso llano si las columnas cambiaron al recargar, o None.
+
+        Misma vara en Llegada («Volver a cargar») y en «Actualizar
+        ahora» (F4 G4 p9): forma del nombre, solo orden, o columnas
+        nuevas/ausentes, sin tragar el cambio en silencio.
+        """
+        misma_forma = cls._columnas_mismo_nombre_otra_forma(
+            antes, columnas_nombres)
         solo_forma = bool(misma_forma) and len(misma_forma) == len(
             [c for c in columnas_nombres if c not in antes]
         ) == len([c for c in antes if c not in columnas_nombres])
         if antes != columnas_nombres and solo_forma:
             parejas = ", ".join(
-                f"«{par['antes']}» ahora viene como «{par['ahora']}»" for par in misma_forma
+                f"«{par['antes']}» ahora viene como «{par['ahora']}»"
+                for par in misma_forma
             )
-            detalle["aviso_esquema"] = (
+            return (
                 "Solo ha cambiado la forma de los nombres de columna ("
                 + parejas
                 + "): son las mismas columnas, pero los pasos buscan el "
                 "nombre exacto; renómbralas en Trabajo al nombre de "
                 "antes o reexporta con las cabeceras de siempre."
             )
-        elif antes != columnas_nombres and set(antes) == set(columnas_nombres):
+        if antes != columnas_nombres and set(antes) == set(columnas_nombres):
             # Solo cambia el orden (típico al reexportar el Excel del
             # mes): las columnas son las mismas y el lienzo trabaja por
             # nombre, así que no hay nada que revisar.
-            detalle["aviso_esquema"] = (
+            return (
                 "Solo ha cambiado el orden de las columnas (ahora: "
                 f"{', '.join(columnas_nombres)}): son las mismas de la "
                 "carga anterior y no rompe nada, porque los pasos "
                 "trabajan por nombre de columna."
             )
-        elif antes != columnas_nombres:
-            detalle["aviso_esquema"] = (
+        if antes != columnas_nombres:
+            return (
                 "Ojo: las columnas han cambiado respecto a la carga "
                 f"anterior (antes: {', '.join(antes) or 'ninguna'}; ahora: "
                 f"{', '.join(columnas_nombres) or 'ninguna'}). Revisa el "
                 "lienzo y los informes que usaban las columnas de antes."
             )
-        return detalle
+        return None
 
     @staticmethod
     def _forma_nombre_columna(nombre: str) -> str:
@@ -14100,6 +14150,16 @@ class Servicio:
                             "num_filas": carga.num_filas if carga else None,
                             "aviso_total": carga.aviso_total if carga else None,
                             "sin_cargar": carga is None,
+                            # F4 G4 (D2 A): qué puede hacer
+                            # «Actualizar ahora» con esta fuente,
+                            # declarado sin id técnico ni secretos:
+                            # directa / contrasena / archivo / foto /
+                            # no_en_servidor / sin_conexion.
+                            "reconsulta": self._clase_reconsulta(fuente),
+                            "tabla_bd": (
+                                str((fuente.detalle or {}).get("tabla") or "")
+                                if fuente.origen == "base_datos" else ""
+                            ),
                             "recarga_identica": bool(
                                 llegada
                                 and (fuente.detalle or {}).get(
@@ -14800,6 +14860,762 @@ class Servicio:
             "cadencia_propuesta_dias": propuesta[0] if propuesta else None,
             "cadencia_propuesta_cargas": propuesta[1] if propuesta else None,
         }
+
+    # -- F4 Grupo 4: «Actualizar ahora» manual y honesto (D2 A) --------
+    # Recarga las alimentadoras reconsultables de la salida que se
+    # mira (URL/API/Sheets/BD de archivo desde lo guardado; BD de
+    # servidor con su contraseña pedida en el momento y nunca
+    # guardada), declara archivo/foto sin fingirlos traídos y solo
+    # reejecuta si ninguna reconsultable falló. Sin tocar Programar:
+    # su ejecución en curso se respeta como cualquier otra.
+
+    def _clase_reconsulta(self, fuente: Fuente) -> str:
+        """Qué puede hacer «Actualizar ahora» con una fuente.
+
+        Returns:
+            ``directa`` (URL/API/Sheets/BD de archivo en local, desde
+            lo guardado), ``contrasena`` (BD de servidor: se pide en
+            el momento, no se guarda), ``archivo`` o ``foto`` (se
+            declaran, no se traen), ``no_en_servidor`` (BD de archivo
+            en modo servidor: no se intenta) o ``sin_conexion`` (le
+            falta lo guardado para reconsultar: fallo declarado).
+        """
+        detalle = fuente.detalle or {}
+        if fuente.origen == "foto":
+            return "foto"
+        if fuente.origen == "archivo":
+            return "archivo"
+        if fuente.origen in ("url", "api"):
+            return "directa" if str(detalle.get("direccion") or "").strip() \
+                else "sin_conexion"
+        if fuente.origen == "sheets":
+            return "directa" if str(detalle.get("hoja_id") or "").strip() \
+                and str(detalle.get("pestana") or "").strip() \
+                else "sin_conexion"
+        if fuente.origen == "base_datos":
+            try:
+                tipo = bases_datos.tipo_bd(str(detalle.get("tipo") or ""))
+            except ValueError:
+                return "sin_conexion"
+            if not str(detalle.get("tabla") or "").strip():
+                return "sin_conexion"
+            if tipo.get("archivo"):
+                if self.modo_servidor:
+                    return "no_en_servidor"
+                return "directa" if str(
+                    detalle.get("base_datos") or "").strip() \
+                    else "sin_conexion"
+            return "contrasena"
+        return "sin_conexion"
+
+    @staticmethod
+    def _momento_madrid_texto(fecha: datetime) -> str:
+        """Instante absoluto declarado: Europe/Madrid (D5, como G1)."""
+        if fecha.tzinfo is None:
+            fecha = fecha.replace(tzinfo=UTC)
+        return fecha.astimezone(ZoneInfo("Europe/Madrid")).strftime(
+            "%d/%m/%Y a las %H:%M (hora de Madrid)")
+
+    def _error_llano_actualizacion(
+        self, fuente: Fuente, error: Exception, contrasena: Any = None
+    ) -> str:
+        """Motivo de fallo en llano, sin secretos ni ids técnicos.
+
+        Los lectores ya lanzan ``ValueError`` en llano; aquí se quita
+        cualquier resto: la contraseña pedida en el momento, la clave
+        de API si apareciera, credenciales incrustadas en una
+        dirección y la dirección guardada tal cual (se enseña limpia,
+        como en el panel de fuentes G2).
+        """
+        if es_error_espacio(error):
+            return MENSAJE_SIN_ESPACIO
+        if not isinstance(error, ValueError):
+            return (
+                "No se ha podido traer: ha fallado la conexión con su "
+                "origen. Comprueba que sigue disponible y vuelve a "
+                "intentarlo; no se ha cambiado nada de esta fuente."
+            )
+        texto = bases_datos.quitar_contrasena(str(error), contrasena)
+        detalle = fuente.detalle or {}
+        direccion = str(detalle.get("direccion") or "")
+        if direccion and direccion in texto:
+            texto = texto.replace(direccion, _limpiar_direccion(direccion))
+        texto = re.sub(
+            r"(https?://)[^/\s@]+@", r"\1***@", texto, flags=re.IGNORECASE)
+        from etlmaster.config import obtener_config
+
+        clave = obtener_config().fuente_api_clave
+        if clave:
+            texto = texto.replace(clave, "***")
+        if fuente.origen == "sheets" and (
+            "Google" in texto or "sesión" in texto
+        ) and "Llegada" not in texto:
+            texto += (
+                " Vuelve a conectar tu cuenta de Google en "
+                "«2 · Llegada de datos» y reinténtalo; nunca te "
+                "pediremos tu contraseña de Google."
+            )
+        return texto.strip() or (
+            "No se ha podido traer y no se ha cambiado nada de esta "
+            "fuente. Vuelve a intentarlo."
+        )
+
+    def _leer_origen_conectado(
+        self, fuente: Fuente, contrasena: str | None
+    ) -> tuple[list, list, dict]:
+        """Relee una fuente conectada desde lo guardado, sin reteclear.
+
+        Reutiliza los lectores y defensas de la carga inicial: clave
+        API solo del entorno a destinos autorizados, destinos
+        internos bloqueados en servidor, IP pública fijada en BD de
+        servidor y BD de archivo prohibida en servidor.
+
+        Returns:
+            Terna (columnas, filas, detalle_a_actualizar): el detalle
+            solo trae lo que puede cambiar al reconsultar (formato de
+            la URL); identidad, dirección, tabla, hoja y cadencia
+            declarada se conservan tal cual.
+
+        Raises:
+            ValueError: en llano, del lector de cada origen.
+        """
+        detalle = fuente.detalle or {}
+        if fuente.origen == "url":
+            direccion = fuentes_web.validar_direccion(
+                str(detalle.get("direccion") or ""))
+            columnas, filas, formato = fuentes_web.leer_archivo_url(
+                direccion, bloquear_internas=self.modo_servidor)
+            return columnas, filas, {"formato": formato}
+        if fuente.origen == "api":
+            direccion = fuentes_web.validar_direccion(
+                str(detalle.get("direccion") or ""))
+            columnas, filas = fuentes_web.leer_api(
+                direccion,
+                self._clave_api(bool(detalle.get("pide_clave")), direccion),
+                bloquear_internas=self.modo_servidor,
+            )
+            return columnas, filas, {}
+        if fuente.origen == "sheets":
+            columnas, filas = self._google().leer_hoja(
+                str(detalle.get("hoja_id") or ""),
+                str(detalle.get("pestana") or ""))
+            return columnas, filas, {}
+        if fuente.origen == "base_datos":
+            datos = {
+                "tipo": detalle.get("tipo") or "",
+                "servidor": detalle.get("servidor") or "",
+                "puerto": detalle.get("puerto"),
+                "base_datos": detalle.get("base_datos") or "",
+                "usuario": detalle.get("usuario") or "",
+                "tabla": detalle.get("tabla") or "",
+            }
+            direccion_fijada = self._validar_bd_en_servidor(datos)
+            tipo = bases_datos.tipo_bd(str(datos["tipo"]))
+            columnas, filas = bases_datos.leer_tabla_bd(
+                tipo["id"],
+                str(datos["servidor"]).strip() or None,
+                datos["puerto"],
+                str(datos["base_datos"]).strip() or None,
+                datos["usuario"] or None,
+                contrasena,
+                str(datos["tabla"]).strip(),
+                direccion_fijada=direccion_fijada,
+            )
+            return columnas, filas, {}
+        raise ValueError(
+            f"«{fuente.nombre}» no se puede traer desde aquí: vuelve a "
+            "cargarla en «2 · Llegada de datos». No se ha cambiado nada."
+        )
+
+    def _registrar_carga_conectada(
+        self,
+        proyecto_id: str,
+        fuente: Fuente,
+        columnas_nombres: list,
+        filas: list,
+        detalle_nuevo: dict | None = None,
+    ) -> dict:
+        """Carga nueva en una fuente existente, hermana de recargar.
+
+        Conserva id, identidad, nombre, detalle (incluida la
+        cadencia declarada de G3) y nodo: no crea fuente duplicada.
+        Misma verdad que «Volver a cargar» en Llegada: cuota antes de
+        guardar, tipos y avisos, idéntica declarada sin cambios,
+        excepciones de mes nuevo, aviso de esquema, carga atómica
+        carga→fuente con retirada si falla, retención y actividad
+        sin secretos.
+
+        Returns:
+            Dict {num_filas, aviso_total, sin_cambios, aviso_esquema,
+            excepciones_mes_nuevo, llegada_en} de la carga registrada.
+        """
+        if self.comprobar_cuota_carga is not None:
+            estimado = len(json.dumps(
+                filas, ensure_ascii=False, default=str).encode("utf-8"))
+            self.comprobar_cuota_carga(estimado)
+        columnas = tuple(detectar_tipos(columnas_nombres, filas))
+        aviso = aviso_tipos(columnas_nombres, filas)
+        ahora = self._ahora()
+        huella = hashlib.sha256(
+            repr((columnas_nombres, filas)).encode("utf-8", "replace")
+        ).hexdigest()
+        ultima = self.repo.ultima_carga(fuente.id)
+        identico = bool(ultima) and huella == fuente.huella_sha256
+        if ultima is not None and not identico:
+            # La huella guardada puede venir de un archivo subido a
+            # mano sobre esta misma fuente: manda el contenido de la
+            # última carga, no la forma en que llegó.
+            filas_antes = self.repo.filas_de_carga(ultima.id)
+            identico = (
+                [columna.nombre for columna in fuente.columnas]
+                == list(columnas_nombres)
+                and json.dumps(filas_antes, ensure_ascii=False,
+                               sort_keys=True, default=str)
+                == json.dumps(filas, ensure_ascii=False,
+                              sort_keys=True, default=str)
+            )
+        excepciones = self._excepciones_mes_nuevo(
+            fuente, columnas_nombres, filas, int(aviso["total"]))
+        aviso_esquema = self._aviso_esquema_recarga(
+            [columna.nombre for columna in fuente.columnas],
+            columnas_nombres)
+        detalle = {**dict(fuente.detalle), **(detalle_nuevo or {})}
+        if identico:
+            detalle["recarga_identica_en"] = ahora.isoformat()
+        else:
+            detalle.pop("recarga_identica_en", None)
+        actualizada = Fuente(
+            id=fuente.id,
+            proyecto_id=proyecto_id,
+            nombre=fuente.nombre,
+            tipo_archivo=fuente.tipo_archivo,
+            huella_sha256=huella,
+            columnas=columnas,
+            creado_en=fuente.creado_en,
+            origen=fuente.origen,
+            identidad=fuente.identidad,
+            detalle=detalle,
+        )
+        carga = Carga(
+            id=_nuevo_id(),
+            fuente_id=fuente.id,
+            fecha=ahora,
+            num_filas=len(filas),
+            aviso_total=int(aviso["total"]),
+        )
+        # Atómica: primero la carga y después la fuente; si algo
+        # falla, ni la fuente queda actualizada sin su carga ni la
+        # carga queda en el historial sin la fuente que la describe.
+        self.repo.guardar_carga(carga, filas)
+        try:
+            self.repo.guardar_fuente(actualizada)
+        except Exception:
+            with contextlib.suppress(Exception):
+                self.repo.borrar_carga(carga.id)
+            raise
+        self._purgar_cargas_antiguas(fuente.id)
+        self._actividad_segura(
+            proyecto_id,
+            f"Fuente «{fuente.nombre}» actualizada desde su origen con "
+            f"{len(filas)} {_plural(len(filas), 'fila', 'filas')}"
+            + ("; sin cambios respecto a la carga anterior."
+               if identico else "; el historial se conserva."),
+            ahora,
+        )
+        return {
+            "num_filas": len(filas),
+            "aviso_total": int(aviso["total"]),
+            "sin_cambios": identico,
+            "aviso_esquema": aviso_esquema,
+            "excepciones_mes_nuevo": excepciones,
+            "llegada_en": ahora.isoformat(),
+        }
+
+    @staticmethod
+    def _texto_fuente_actualizada(nombre: str, resultado: dict) -> str:
+        """Línea llana por fuente que llegó, con avisos si los hay."""
+        filas = resultado["num_filas"]
+        if resultado["sin_cambios"]:
+            texto = (
+                f"«{nombre}»: sin cambios, el origen devuelve lo "
+                f"mismo ({_miles(filas)} "
+                f"{_plural(filas, 'fila', 'filas')}); la carga queda "
+                "registrada en el historial."
+            )
+        else:
+            texto = (
+                f"«{nombre}»: datos nuevos traídos, {_miles(filas)} "
+                f"{_plural(filas, 'fila', 'filas')}."
+            )
+        if resultado["aviso_total"]:
+            avisos = resultado["aviso_total"]
+            texto += (
+                f" Con {_miles(avisos)} "
+                f"{_plural(avisos, 'aviso', 'avisos')} de tipos "
+                "(valores que no encajan con el tipo detectado de su "
+                "columna)."
+            )
+        if resultado.get("aviso_esquema"):
+            texto += " " + resultado["aviso_esquema"]
+        excepciones = resultado.get("excepciones_mes_nuevo") or {}
+        if excepciones.get("resumen"):
+            texto += " " + str(excepciones["resumen"])
+        return texto
+
+    def iniciar_actualizacion(
+        self,
+        proyecto_id: str,
+        salida_id: str,
+        contrasenas: list | None = None,
+        solo_recalcular: bool = False,
+    ) -> dict:
+        """Inicia «Actualizar ahora» en segundo plano (D2 A).
+
+        Actúa solo sobre las alimentadoras de esa salida. Las
+        contraseñas de BD de servidor viajan asociadas por nombre
+        visible y tabla (el id técnico no viaja), se usan solo para
+        esa conexión y no se guardan, no quedan en el estado ni en
+        registros. Sin contraseña para una BD de servidor, esa
+        fuente queda sin tocar y declarada; el resto sigue.
+
+        Args:
+            proyecto_id: id del proyecto.
+            salida_id: salida que se mira en el Dashboard.
+            contrasenas: lista de {nombre, tabla, contrasena}.
+            solo_recalcular: no traer nada y solo recalcular con lo
+                cargado, declarado como tal (salida sin ninguna
+                reconsultable, a elección de la persona).
+
+        Returns:
+            Estado de la actualización con el plan por fuente.
+
+        Raises:
+            ValueError: en llano si la salida no existe en ese
+                proyecto, no tiene alimentadoras, ninguna se puede
+                traer y no se pidió solo recalcular, o ya hay una
+                ejecución/actualización en curso (doble clic).
+        """
+        self._proyecto_o_error(proyecto_id)
+        salida = self._salida_o_error(proyecto_id, salida_id)
+        alimentadoras = self._fuentes_alimentadoras_de_salida(
+            proyecto_id, salida)
+        if not alimentadoras:
+            raise ValueError(
+                "Esta salida no tiene fuentes alimentadoras conectadas "
+                "en el lienzo, así que no hay nada que traer desde "
+                "aquí. Conecta una fuente en «3 · Trabajo» y vuelve a "
+                "intentarlo; no se ha cambiado nada."
+            )
+        clases = {f.id: self._clase_reconsulta(f) for f in alimentadoras}
+        reconsultables = [
+            f for f in alimentadoras
+            if clases[f.id] in ("directa", "contrasena", "sin_conexion")
+        ]
+        if not reconsultables and not solo_recalcular:
+            nombres = ", ".join(f"«{f.nombre}»" for f in alimentadoras)
+            raise ValueError(
+                "Ninguna fuente de esta salida se puede traer desde "
+                f"aquí ({nombres}): los archivos se vuelven a cargar "
+                "en «2 · Llegada de datos» y una foto fija no se "
+                "actualiza. No se ha traído ni recalculado nada."
+            )
+        # Contraseñas por nombre+tabla, consumidas en orden: dos BD
+        # con el mismo nombre y tabla reciben cada una la suya en el
+        # orden en que la cabecera las pidió. Solo viven en este
+        # hilo y se borran al usarlas.
+        pendientes = list(contrasenas or [])
+        contrasena_por_fuente: dict[str, str | None] = {}
+        for fuente in alimentadoras:
+            if clases[fuente.id] != "contrasena":
+                continue
+            tabla = str((fuente.detalle or {}).get("tabla") or "")
+            for indice, entrada in enumerate(pendientes):
+                if not isinstance(entrada, dict):
+                    continue
+                if str(entrada.get("nombre") or "") == fuente.nombre \
+                        and str(entrada.get("tabla") or "") == tabla:
+                    valor = entrada.get("contrasena")
+                    contrasena_por_fuente[fuente.id] = (
+                        valor if isinstance(valor, str) else None)
+                    pendientes.pop(indice)
+                    break
+        pendientes.clear()
+        registro_ejecucion = self._registro_en_curso(_alcance_completa())
+        registro_ejecucion["resumen"] = (
+            "Actualizando las fuentes de esta salida…")
+        registro = {
+            "actualizando": True,
+            "fase": "trayendo",
+            "salida": self._nombres_visibles_salidas(
+                proyecto_id, [salida],
+                *self.repo.cargar_flujo(proyecto_id)).get(
+                    salida.id, salida.nombre),
+            "resumen": "Trayendo datos nuevos de las fuentes "
+                       "conectadas de esta salida…",
+            "fuentes": [
+                {
+                    "nombre": fuente.nombre,
+                    "origen": fuente.origen,
+                    "estado": "pendiente",
+                    "texto": "",
+                }
+                for fuente in alimentadoras
+            ],
+            "ejecutado": False,
+            "ejecucion_resumen": None,
+            "detenida": False,
+            "solo_recalcular": bool(solo_recalcular),
+            "hay_archivos": any(
+                clases[f.id] == "archivo" for f in alimentadoras),
+            "iniciada_en": self._ahora().isoformat(),
+            "terminada_en": None,
+            "detener": registro_ejecucion["detener"],
+        }
+        with self._cerrojo_ejecucion:
+            if proyecto_id in self._actualizaciones_en_curso:
+                raise ValueError(
+                    "Ya se están actualizando las fuentes de esta "
+                    "salida: espera a que termine o detén la "
+                    "actualización."
+                )
+            if proyecto_id in self._ejecuciones_en_curso:
+                raise ValueError(
+                    "Ya se está ejecutando la transformación de este "
+                    "proyecto: espera a que termine o detén la "
+                    "ejecución antes de actualizar."
+                )
+            self._actualizaciones_en_curso[proyecto_id] = registro
+            self._ejecuciones_en_curso[proyecto_id] = registro_ejecucion
+            self._ultima_actualizacion[proyecto_id] = registro
+            self._errores_ejecucion.pop(proyecto_id, None)
+
+        def trabajar() -> None:
+            try:
+                self._actualizar_en_hilo(
+                    proyecto_id, alimentadoras, clases,
+                    contrasena_por_fuente, registro, registro_ejecucion,
+                    solo_recalcular=bool(solo_recalcular))
+            except Exception:
+                # Red de seguridad: el resumen nunca finge éxito.
+                registro["resumen"] = (
+                    "Algo ha fallado al actualizar y no se ha "
+                    "presentado ningún resultado a medias como bueno. "
+                    "Las cifras siguen siendo las de la última "
+                    "ejecución; vuelve a intentarlo."
+                )
+            finally:
+                contrasena_por_fuente.clear()
+                registro["actualizando"] = False
+                registro["fase"] = "terminada"
+                registro["terminada_en"] = self._ahora().isoformat()
+                with self._cerrojo_ejecucion:
+                    if self._actualizaciones_en_curso.get(
+                            proyecto_id) is registro:
+                        self._actualizaciones_en_curso.pop(
+                            proyecto_id, None)
+                    if self._ejecuciones_en_curso.get(
+                            proyecto_id) is registro_ejecucion:
+                        self._ejecuciones_en_curso.pop(proyecto_id, None)
+
+        hilo = threading.Thread(
+            target=trabajar, name=f"actualizacion-{proyecto_id}",
+            daemon=True)
+        hilo.start()
+        return self.estado_actualizacion(proyecto_id)
+
+    def _actualizar_en_hilo(
+        self,
+        proyecto_id: str,
+        alimentadoras: list,
+        clases: dict,
+        contrasena_por_fuente: dict,
+        registro: dict,
+        registro_ejecucion: dict,
+        *,
+        solo_recalcular: bool,
+    ) -> None:
+        """Trae en serie, declara lo no traído y reejecuta si procede.
+
+        Orden y atomicidad de la matriz: primero todas las
+        reconsultables (cada una deja su carga solo si llegó entera)
+        y solo si ninguna falló se reejecuta; si alguna falló, las
+        cifras siguen las de la última ejecución completa y el
+        resumen nombra la caída con su última hora buena.
+        """
+        detener = registro["detener"]
+        fallos = 0
+        traidas = 0
+        nuevas = 0
+        sin_cambios = 0
+        sin_tocar = 0
+        for fuente, linea in zip(
+                alimentadoras, registro["fuentes"], strict=True):
+            clase = clases[fuente.id]
+            if solo_recalcular:
+                linea["estado"] = "declarada"
+                linea["texto"] = self._texto_no_traida(
+                    fuente, clase, solo_recalcular=True)
+                continue
+            if clase == "archivo":
+                linea["estado"] = "archivo"
+                linea["texto"] = (
+                    f"«{fuente.nombre}» es un archivo: no se trae "
+                    "desde aquí; vuelve a cargarlo en "
+                    "«2 · Llegada de datos» si hay uno nuevo.")
+                continue
+            if clase == "foto":
+                linea["estado"] = "foto"
+                linea["texto"] = (
+                    f"«{fuente.nombre}» es una foto fija "
+                    f"({_de_donde_fuente(fuente)}): no se actualiza.")
+                continue
+            if clase == "no_en_servidor":
+                linea["estado"] = "declarada"
+                linea["texto"] = (
+                    f"«{fuente.nombre}» es una base de datos de "
+                    "archivo y en el servicio web no se conecta a "
+                    "archivos del servidor: queda como está; sube el "
+                    "archivo nuevo por «2 · Llegada de datos».")
+                continue
+            if clase == "contrasena" \
+                    and contrasena_por_fuente.get(fuente.id) is None:
+                sin_tocar += 1
+                linea["estado"] = "sin_tocar"
+                tabla = str((fuente.detalle or {}).get("tabla") or "")
+                linea["texto"] = (
+                    f"«{fuente.nombre}» (tabla «{tabla}») queda sin "
+                    "tocar: no se ha dado su contraseña, así que no "
+                    "se ha traído nada de ella y su última carga "
+                    "sigue siendo la de antes.")
+                continue
+            if detener.is_set():
+                linea["estado"] = "detenida"
+                linea["texto"] = (
+                    f"«{fuente.nombre}» no se ha traído porque se "
+                    "detuvo la actualización antes de llegar a ella.")
+                continue
+            if clase == "sin_conexion":
+                fallos += 1
+                linea["estado"] = "fallo"
+                linea["texto"] = (
+                    f"«{fuente.nombre}» no se ha podido traer: no "
+                    "consta guardado desde dónde reconsultarla. "
+                    "Vuelve a cargarla en «2 · Llegada de datos»."
+                    + self._texto_ultima_hora_buena(fuente))
+                continue
+            linea["estado"] = "trayendo"
+            registro["resumen"] = f"Trayendo «{fuente.nombre}»…"
+            contrasena = contrasena_por_fuente.pop(fuente.id, None)
+            try:
+                columnas, filas, detalle_nuevo = \
+                    self._leer_origen_conectado(fuente, contrasena)
+                with self._cerrojo:
+                    resultado = self._registrar_carga_conectada(
+                        proyecto_id, fuente, columnas, filas,
+                        detalle_nuevo)
+            except Exception as error:
+                fallos += 1
+                linea["estado"] = "fallo"
+                linea["texto"] = (
+                    f"«{fuente.nombre}» no se ha podido traer: "
+                    + self._error_llano_actualizacion(
+                        fuente, error, contrasena)
+                    + self._texto_ultima_hora_buena(fuente))
+            else:
+                traidas += 1
+                if resultado["sin_cambios"]:
+                    sin_cambios += 1
+                else:
+                    nuevas += 1
+                linea["estado"] = (
+                    "sin_cambios" if resultado["sin_cambios"] else "llego")
+                linea["num_filas"] = resultado["num_filas"]
+                linea["sin_cambios"] = resultado["sin_cambios"]
+                linea["texto"] = self._texto_fuente_actualizada(
+                    fuente.nombre, resultado)
+            finally:
+                contrasena = None
+        detenida = bool(detener.is_set()) and not solo_recalcular
+        registro["detenida"] = detenida
+        if fallos or detenida:
+            # No se reejecuta: las cifras enseñadas siguen siendo las
+            # de la última ejecución completa, y lo ya llegado queda
+            # en el historial declarado como dato nuevo sin ejecutar.
+            partes = []
+            if detenida:
+                partes.append(
+                    "Actualización detenida: no se ha recalculado y "
+                    "ningún resultado a medias se presenta como bueno.")
+            if fallos:
+                partes.append(
+                    "No se ha recalculado porque "
+                    + ("una fuente no ha llegado"
+                       if fallos == 1 else
+                       f"{fallos} fuentes no han llegado")
+                    + ": las cifras siguen siendo las de la última "
+                    "ejecución completa.")
+            if traidas:
+                partes.append(
+                    "Lo que sí ha llegado queda en el historial como "
+                    "dato nuevo sin ejecutar; cuando la fuente caída "
+                    "vuelva, pulsa «Actualizar ahora» otra vez o "
+                    "«▶ Ejecutar transformación» para recalcular con "
+                    "lo cargado.")
+            registro["resumen"] = " ".join(partes)
+            return
+        registro["fase"] = "ejecutando"
+        registro["resumen"] = (
+            "Recalculando con lo cargado…" if solo_recalcular else
+            "Datos traídos: recalculando la transformación…")
+        try:
+            resultado = self.ejecutar_transformacion(
+                proyecto_id,
+                _registro_previo=registro_ejecucion,
+                _desde_actualizacion=True,
+            )
+        except ValueError as error:
+            registro["ejecucion_resumen"] = str(error)
+            registro["resumen"] = (
+                ("Se ha traído lo que se podía traer, pero no se ha "
+                 "podido recalcular: " if not solo_recalcular else
+                 "No se ha podido recalcular con lo cargado: ")
+                + str(error)
+                + " Las cifras siguen siendo las de la última "
+                "ejecución completa.")
+            return
+        except Exception as error:
+            registro["ejecucion_resumen"] = (
+                MENSAJE_SIN_ESPACIO if es_error_espacio(error) else
+                "Algo ha fallado al recalcular y no se ha guardado "
+                "el resultado nuevo; el anterior sigue ahí.")
+            registro["resumen"] = (
+                registro["ejecucion_resumen"]
+                + " Las cifras siguen siendo las de la última "
+                "ejecución completa.")
+            return
+        ejecucion = resultado.get("ejecucion") or {}
+        registro["ejecutado"] = True
+        registro["ejecucion_resumen"] = ejecucion.get("resumen") or ""
+        if ejecucion.get("estado") == "detenida":
+            registro["detenida"] = True
+            registro["resumen"] = (
+                "Recálculo detenido entre pasos: el resultado "
+                "anterior se conserva marcado como antiguo y ningún "
+                "resultado a medias se presenta como bueno. "
+                + str(registro["ejecucion_resumen"]))
+        elif ejecucion.get("estado") == "completada_con_errores":
+            registro["resumen"] = (
+                "Actualizado con errores en alguna rama: la que "
+                "falló conserva su resultado anterior y lo declara. "
+                + str(registro["ejecucion_resumen"]))
+        elif solo_recalcular:
+            registro["resumen"] = (
+                "Solo recalculado con lo ya cargado: no se ha traído "
+                "ningún dato nuevo, así que la llegada de cada "
+                "fuente sigue siendo la de antes.")
+        elif nuevas:
+            registro["resumen"] = (
+                "Actualizado: datos traídos de las fuentes conectadas "
+                "de esta salida y cifras recalculadas. "
+                + str(registro["ejecucion_resumen"]))
+        elif sin_cambios:
+            registro["resumen"] = (
+                "Actualizado sin cambios: el origen devuelve lo "
+                "mismo, la carga queda registrada y las cifras se "
+                "han recalculado con lo cargado. "
+                + str(registro["ejecucion_resumen"]))
+        else:
+            # Solo declaradas/sin tocar (p. ej. BD sin contraseña):
+            # no se finge traído lo que no llegó.
+            registro["resumen"] = (
+                "No se ha traído ningún dato nuevo: lo declarado "
+                "abajo queda como estaba y se ha recalculado con lo "
+                "ya cargado; la llegada de cada fuente sigue siendo "
+                "la de antes. "
+                + str(registro["ejecucion_resumen"]))
+
+    def _texto_no_traida(
+        self, fuente: Fuente, clase: str, *, solo_recalcular: bool
+    ) -> str:
+        """Declaración llana de una fuente no traída al recalcular."""
+        if clase == "archivo":
+            return (
+                f"«{fuente.nombre}» es un archivo: sigue con su "
+                "última carga; vuelve a cargarlo en "
+                "«2 · Llegada de datos» si hay uno nuevo.")
+        if clase == "foto":
+            return (
+                f"«{fuente.nombre}» es una foto fija "
+                f"({_de_donde_fuente(fuente)}): no se actualiza.")
+        return (
+            f"«{fuente.nombre}» no se ha traído en este recálculo: "
+            "sigue con su última carga.")
+
+    def _texto_ultima_hora_buena(self, fuente: Fuente) -> str:
+        """Última hora buena de una caída, para enlazar con G3."""
+        ultima = self.repo.ultima_carga(fuente.id)
+        if ultima is None:
+            return (" Aún no tiene ninguna carga buena: no hay hora "
+                    "buena anterior que enseñar.")
+        return (
+            " Su última hora buena es el "
+            + self._momento_madrid_texto(ultima.fecha)
+            + "; las cifras siguen siendo de esa llegada.")
+
+    def estado_actualizacion(self, proyecto_id: str) -> dict:
+        """Estado de «Actualizar ahora»: en curso o último resumen.
+
+        Sin contraseñas ni ids técnicos: nombre visible, estado y
+        texto llano por fuente, fase y resumen.
+        """
+        self._proyecto_o_error(proyecto_id)
+        registro = self._actualizaciones_en_curso.get(proyecto_id) \
+            or self._ultima_actualizacion.get(proyecto_id)
+        if registro is None:
+            return {
+                "actualizando": False,
+                "fase": "sin_actualizar",
+                "salida": "",
+                "resumen": "",
+                "fuentes": [],
+                "ejecutado": False,
+                "ejecucion_resumen": None,
+                "detenida": False,
+                "solo_recalcular": False,
+                "hay_archivos": False,
+                "iniciada_en": None,
+                "terminada_en": None,
+            }
+        return {
+            clave: (
+                [dict(linea) for linea in registro["fuentes"]]
+                if clave == "fuentes" else registro.get(clave))
+            for clave in (
+                "actualizando", "fase", "salida", "resumen", "fuentes",
+                "ejecutado", "ejecucion_resumen", "detenida",
+                "solo_recalcular", "hay_archivos", "iniciada_en",
+                "terminada_en")
+        }
+
+    def detener_actualizacion(self, proyecto_id: str) -> dict:
+        """Pide detener la actualización en curso, con honestidad.
+
+        Entre fuentes impide las siguientes y la reejecución; una
+        petición de red/BD ya en curso no se corta a mitad (termina
+        o vence su espera: 15 s web, 10 s conexión BD) y lo que
+        llegue queda en el historial declarado. Ya recalculando, es
+        el Detener de siempre entre pasos (mismo registro).
+        """
+        self._proyecto_o_error(proyecto_id)
+        registro = self._actualizaciones_en_curso.get(proyecto_id)
+        if registro is not None:
+            registro["detener"].set()
+            registro["resumen"] = (
+                "Deteniendo: la fuente que esté llegando termina su "
+                "espera (hasta 15 s en web, 10 s en base de datos) y "
+                "lo ya llegado quedará declarado; no se traerá "
+                "ninguna más ni se recalculará a medias.")
+        return self.estado_actualizacion(proyecto_id)
 
     def dashboard(self, proyecto_id: str) -> dict:
         """Devuelve el dashboard: paneles e informes dinámicos.

@@ -1,0 +1,585 @@
+"""F4 Grupo 4: «Actualizar ahora» manual y honesto (matriz 20 puntos).
+
+D2 A (Angel, 2026-12-18): recarga las alimentadoras reconsultables
+de la salida que se mira (URL/API/Sheets/BD de archivo desde lo
+guardado; BD de servidor con su contraseña pedida en el momento y
+nunca guardada), declara archivo/foto con enlace a Llegada y solo
+reejecuta si ninguna reconsultable falló. Sin tocar Programar.
+Sheets se siembra con el arnés simulado existente (cliente Google
+falso); Sheets real queda declarado como hueco en el informe.
+"""
+import json
+import sqlite3
+import time
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from etlmaster import __version__, aplicacion
+from etlmaster.api import crear_app
+from etlmaster.aplicacion import Servicio
+from etlmaster.dominio import Carga, Columna, Fuente
+from etlmaster.persistencia import crear_repositorio
+
+RAIZ = Path(__file__).resolve().parents[1]
+JS = (RAIZ / "src/etlmaster/activos/dashboard.js").read_text(encoding="utf-8")
+HTML = (RAIZ / "src/etlmaster/interfaz.html").read_text(encoding="utf-8")
+FILAS3 = [
+    {"fecha": "2026-12-01", "importe": 10},
+    {"fecha": "2026-12-02", "importe": 20},
+    {"fecha": "2026-12-03", "importe": 30},
+]
+FILAS4 = FILAS3 + [{"fecha": "2026-12-04", "importe": 40}]
+
+
+@pytest.fixture()
+def servicio(tmp_path):
+    repo = crear_repositorio(f"sqlite:///{tmp_path}/f4g4.db")
+    yield Servicio(repo, retencion_cargas=0)
+    repo.cerrar()
+
+
+def _conectar(servicio, pid, fuente_ids):
+    """Flujo fuente(s) -> (apilar) -> salida; devuelve salida_id."""
+    flujo = servicio.obtener_flujo(pid)
+    # Solo los nodos fuente: reconectar no duplica salida ni apilar.
+    nodos = [n for n in flujo["nodos"] if n["tipo"] == "fuente"]
+    conocidos = {n.get("fuente_id") for n in nodos if n["tipo"] == "fuente"}
+    for indice, fuente_id in enumerate(fuente_ids):
+        if fuente_id not in conocidos:
+            nodos.append({
+                "id": f"nodo-fuente-{indice}", "tipo": "fuente",
+                "accion": None, "fuente_id": fuente_id,
+                "nombre": "fuente", "parametros": {},
+                "x": 40, "y": 40 + indice * 120})
+    por_fuente = {n["fuente_id"]: n["id"] for n in nodos
+                  if n["tipo"] == "fuente" and n.get("fuente_id")}
+    destino = "salida-1"
+    if len(fuente_ids) > 1:
+        nodos.append({
+            "id": "apilar-1", "tipo": "accion", "accion": "apilar",
+            "fuente_id": None, "nombre": "Apilar", "parametros": {},
+            "x": 400, "y": 40})
+        destino = "apilar-1"
+    nodos.append({
+        "id": "salida-1", "tipo": "salida", "accion": None,
+        "fuente_id": None, "nombre": "resultado", "parametros": {},
+        "x": 640, "y": 40})
+    conexiones = [{
+        "id": f"c-{indice}", "origen_id": por_fuente[fuente_id],
+        "destino_id": destino, "salida": "correcta", "puerto": indice,
+    } for indice, fuente_id in enumerate(fuente_ids)]
+    if destino == "apilar-1":
+        conexiones.append({
+            "id": "c-salida", "origen_id": "apilar-1",
+            "destino_id": "salida-1", "salida": "correcta", "puerto": 0})
+    servicio.guardar_flujo(pid, nodos, conexiones)
+    return servicio.repo.listar_salidas(pid)[0].id
+
+
+def _esperar(servicio, pid, timeout=15):
+    limite = time.time() + timeout
+    while time.time() < limite:
+        estado = servicio.estado_actualizacion(pid)
+        if not estado["actualizando"]:
+            return estado
+        time.sleep(0.02)
+    raise AssertionError("la actualización no terminó a tiempo")
+
+
+def _actualizar(servicio, pid, salida_id, **kwargs):
+    servicio.iniciar_actualizacion(pid, salida_id, **kwargs)
+    return _esperar(servicio, pid)
+
+
+def _contexto(servicio, pid):
+    return servicio.dashboard(pid)["arranque"]["contexto"]
+
+
+def _suma_salida(servicio, pid, salida_id):
+    resultado = servicio.resultado_salida(pid, salida_id)
+    filas = resultado.get("filas") or []
+    return sum(float(f["importe"]) for f in filas), len(filas)
+
+
+def _proyecto_url(servicio, monkeypatch, filas):
+    """Proyecto con alimentadora URL sembrada, ejecutado (suma 60)."""
+    pid = servicio.crear_proyecto("Tienda")["id"]
+    estado_origen = {"filas": [dict(f) for f in filas], "fallo": None}
+
+    def leer(direccion, **_kw):
+        if estado_origen["fallo"]:
+            raise ValueError(estado_origen["fallo"])
+        return (["fecha", "importe"],
+                [dict(f) for f in estado_origen["filas"]], "csv")
+
+    monkeypatch.setattr(aplicacion.fuentes_web, "leer_archivo_url", leer)
+    fuente = servicio.cargar_url(pid, "https://ejemplo.es/ventas.csv")
+    salida_id = _conectar(servicio, pid, [fuente["id"]])
+    servicio.ejecutar_transformacion(pid)
+    return pid, fuente["id"], salida_id, estado_origen
+
+
+def test_p2_trae_datos_nuevos_cuenta_a_mano(servicio, monkeypatch):
+    pid, fuente_id, salida_id, origen = _proyecto_url(
+        servicio, monkeypatch, FILAS3)
+    assert _suma_salida(servicio, pid, salida_id) == (60, 3)
+    origen["filas"] = [dict(f) for f in FILAS4]  # 10+20+30+40 = 100
+    estado = _actualizar(servicio, pid, salida_id)
+    assert estado["ejecutado"] is True
+    assert estado["fuentes"][0]["estado"] == "llego"
+    assert "datos nuevos traídos, 4 filas" in estado["fuentes"][0]["texto"]
+    assert _suma_salida(servicio, pid, salida_id) == (100, 4)
+    fuente = _contexto(servicio, pid)["fuentes"][0]
+    assert fuente["historial_total"] == 2
+    assert fuente["num_filas"] == 4
+    assert fuente["reconsulta"] == "directa"
+    # Sin fuente duplicada ni nodo nuevo.
+    assert len(servicio.repo.listar_fuentes(pid)) == 1
+    assert servicio.repo.listar_fuentes(pid)[0].id == fuente_id
+
+
+def test_p8_identica_se_declara_sin_cambios(servicio, monkeypatch):
+    pid, _fid, salida_id, _origen = _proyecto_url(
+        servicio, monkeypatch, FILAS3)
+    estado = _actualizar(servicio, pid, salida_id)
+    assert estado["fuentes"][0]["estado"] == "sin_cambios"
+    assert "sin cambios" in estado["fuentes"][0]["texto"]
+    assert "Actualizado sin cambios" in estado["resumen"]
+    assert _suma_salida(servicio, pid, salida_id) == (60, 3)
+    fuente = _contexto(servicio, pid)["fuentes"][0]
+    assert fuente["historial_total"] == 2  # se registra igual
+    assert fuente["recarga_identica"] is True
+
+
+def test_p9_columnas_cambiadas_se_avisan(servicio, monkeypatch):
+    pid, _fid, salida_id, origen = _proyecto_url(
+        servicio, monkeypatch, FILAS3)
+    monkeypatch.setattr(
+        aplicacion.fuentes_web, "leer_archivo_url",
+        lambda direccion, **_kw: (
+            ["fecha", "importe", "canal"],
+            [{**f, "canal": "tienda"} for f in FILAS3], "csv"))
+    estado = _actualizar(servicio, pid, salida_id)
+    assert "columnas han cambiado" in estado["fuentes"][0]["texto"]
+    assert "canal" in estado["fuentes"][0]["texto"]
+
+
+def test_p10_fuente_caida_no_reejecuta_y_declara_hora_buena(
+        servicio, monkeypatch):
+    pid, _fid, salida_id, origen = _proyecto_url(
+        servicio, monkeypatch, FILAS3)
+    llegada_antes = _contexto(servicio, pid)["fuentes"][0]["llegada_en"]
+    origen["fallo"] = "La dirección no responde (404)."
+    estado = _actualizar(servicio, pid, salida_id)
+    assert estado["ejecutado"] is False
+    assert estado["fuentes"][0]["estado"] == "fallo"
+    assert "última hora buena" in estado["fuentes"][0]["texto"]
+    assert "hora de Madrid" in estado["fuentes"][0]["texto"]
+    assert "No se ha recalculado" in estado["resumen"]
+    assert _suma_salida(servicio, pid, salida_id) == (60, 3)
+    fuente = _contexto(servicio, pid)["fuentes"][0]
+    assert fuente["historial_total"] == 1  # la caída no deja carga
+    assert fuente["llegada_en"] == llegada_antes
+
+
+def test_p3_bd_de_archivo_sqlite_real(servicio, tmp_path):
+    ruta = tmp_path / "ventas.db"
+    conexion = sqlite3.connect(ruta)
+    conexion.execute("CREATE TABLE ventas (fecha TEXT, importe INTEGER)")
+    conexion.executemany("INSERT INTO ventas VALUES (?, ?)",
+                         [("2026-12-01", 10), ("2026-12-02", 20)])
+    conexion.commit()
+    conexion.close()
+    pid = servicio.crear_proyecto("Tienda")["id"]
+    fuente = servicio.cargar_base_datos(pid, {
+        "tipo": "sqlite", "base_datos": str(ruta), "tabla": "ventas"})
+    salida_id = _conectar(servicio, pid, [fuente["id"]])
+    servicio.ejecutar_transformacion(pid)
+    assert _suma_salida(servicio, pid, salida_id) == (30, 2)
+    conexion = sqlite3.connect(ruta)
+    conexion.execute("INSERT INTO ventas VALUES ('2026-12-03', 70)")
+    conexion.commit()
+    conexion.close()
+    estado = _actualizar(servicio, pid, salida_id)
+    assert estado["fuentes"][0]["estado"] == "llego"
+    assert _suma_salida(servicio, pid, salida_id) == (100, 3)
+    assert _contexto(servicio, pid)["fuentes"][0]["historial_total"] == 2
+
+
+def test_p3_api_con_clave_del_entorno_y_sin_clave_falla_llano(
+        servicio, monkeypatch):
+    pid = servicio.crear_proyecto("Tienda")["id"]
+    claves_vistas = []
+
+    def leer_api(direccion, clave=None, **_kw):
+        claves_vistas.append(clave)
+        return ["fecha", "importe"], [dict(f) for f in FILAS3]
+
+    monkeypatch.setattr(aplicacion.fuentes_web, "leer_api", leer_api)
+    monkeypatch.setenv("ETLMASTER_FUENTE_API_CLAVE", "clave-secreta-g4")
+    monkeypatch.delenv("ETLMASTER_FUENTE_API_DESTINOS", raising=False)
+    fuente = servicio.cargar_api(
+        pid, "https://ejemplo.es/api/ventas", pide_clave=True)
+    salida_id = _conectar(servicio, pid, [fuente["id"]])
+    servicio.ejecutar_transformacion(pid)
+    estado = _actualizar(servicio, pid, salida_id)
+    assert estado["fuentes"][0]["estado"] == "sin_cambios"
+    assert claves_vistas[-1] == "clave-secreta-g4"
+    assert "clave-secreta-g4" not in json.dumps(estado)
+    # Sin clave puesta: fallo declarado, la clave no viaja.
+    monkeypatch.delenv("ETLMASTER_FUENTE_API_CLAVE", raising=False)
+    estado = _actualizar(servicio, pid, salida_id)
+    assert estado["fuentes"][0]["estado"] == "fallo"
+    assert "ETLMASTER_FUENTE_API_CLAVE" in estado["fuentes"][0]["texto"]
+    assert estado["ejecutado"] is False
+
+
+class _GoogleFalso:
+    configurado = True
+
+    def __init__(self):
+        self.filas = [dict(f) for f in FILAS3]
+        self.fallo = None
+
+    def estado(self):
+        return {"conectado": True, "correo": "angel@ejemplo.es"}
+
+    def pestanas(self, hoja_id):
+        return {"titulo": "Ventas diciembre", "pestanas": ["Hoja 1"]}
+
+    def leer_hoja(self, hoja_id, pestana):
+        if self.fallo:
+            raise ValueError(self.fallo)
+        return ["fecha", "importe"], [dict(f) for f in self.filas]
+
+
+def test_p3_sheets_simulado_y_desconectado_declara_reconectar(servicio):
+    google = _GoogleFalso()
+    servicio._google_cliente = google
+    pid = servicio.crear_proyecto("Tienda")["id"]
+    fuente = servicio.cargar_sheets(
+        pid, hoja_id="1AbC_dEfGhIjKlMnOpQrStUvWxYz0123456789",
+        pestana="Hoja 1")
+    salida_id = _conectar(servicio, pid, [fuente["id"]])
+    servicio.ejecutar_transformacion(pid)
+    google.filas = [dict(f) for f in FILAS4]
+    estado = _actualizar(servicio, pid, salida_id)
+    assert estado["fuentes"][0]["estado"] == "llego"
+    assert _suma_salida(servicio, pid, salida_id) == (100, 4)
+    google.fallo = "No hay sesión con Google: conecta tu cuenta."
+    estado = _actualizar(servicio, pid, salida_id)
+    assert estado["fuentes"][0]["estado"] == "fallo"
+    assert "Llegada de datos" in estado["fuentes"][0]["texto"]
+    assert "contraseña de Google" in estado["fuentes"][0]["texto"]
+
+
+def _proyecto_bd_servidor(servicio, monkeypatch):
+    pid = servicio.crear_proyecto("Tienda")["id"]
+    contrasenas_vistas = []
+
+    def leer_bd(tipo, servidor, puerto, base, usuario, contrasena,
+                tabla, direccion_fijada=None):
+        contrasenas_vistas.append(contrasena)
+        if contrasena != "secreta-bd-g4":
+            raise ValueError(
+                "La base de datos rechaza el usuario o la contraseña.")
+        return ["fecha", "importe"], [dict(f) for f in FILAS4]
+
+    monkeypatch.setattr(aplicacion.bases_datos, "leer_tabla_bd", leer_bd)
+    fuente = servicio.cargar_base_datos(pid, {
+        "tipo": "postgres", "servidor": "bd.ejemplo.es", "puerto": 5432,
+        "base_datos": "tienda", "usuario": "angel",
+        "contrasena": "secreta-bd-g4", "tabla": "ventas"})
+    salida_id = _conectar(servicio, pid, [fuente["id"]])
+    servicio.ejecutar_transformacion(pid)
+    return pid, fuente, salida_id, contrasenas_vistas
+
+
+def test_p4_bd_servidor_contrasena_en_el_momento_sin_guardarla(
+        servicio, monkeypatch):
+    pid, fuente, salida_id, vistas = _proyecto_bd_servidor(
+        servicio, monkeypatch)
+    contexto = _contexto(servicio, pid)
+    assert contexto["fuentes"][0]["reconsulta"] == "contrasena"
+    assert contexto["fuentes"][0]["tabla_bd"] == "ventas"
+    assert "secreta-bd-g4" not in json.dumps(contexto)
+    # Cancelar (sin contraseña): sin tocar y declarado; el resto
+    # sigue y se reejecuta con lo cargado.
+    estado = _actualizar(servicio, pid, salida_id)
+    assert estado["fuentes"][0]["estado"] == "sin_tocar"
+    assert "queda sin tocar" in estado["fuentes"][0]["texto"]
+    assert "No se ha traído ningún dato nuevo" in estado["resumen"]
+    assert _contexto(servicio, pid)["fuentes"][0]["historial_total"] == 1
+    # Con la correcta recarga; el secreto no aparece en ningún sitio.
+    estado = _actualizar(servicio, pid, salida_id, contrasenas=[{
+        "nombre": fuente["nombre"], "tabla": "ventas",
+        "contrasena": "secreta-bd-g4"}])
+    assert estado["fuentes"][0]["estado"] == "sin_cambios"
+    assert vistas[-1] == "secreta-bd-g4"
+    assert "secreta-bd-g4" not in json.dumps(estado)
+    assert "secreta-bd-g4" not in json.dumps(servicio.dashboard(pid))
+    detalle = servicio.repo.listar_fuentes(pid)[0].detalle
+    assert "secreta-bd-g4" not in json.dumps(detalle)
+    # Con la incorrecta: fallo llano sin el valor tecleado.
+    estado = _actualizar(servicio, pid, salida_id, contrasenas=[{
+        "nombre": fuente["nombre"], "tabla": "ventas",
+        "contrasena": "mal-tecleada-g4"}])
+    assert estado["fuentes"][0]["estado"] == "fallo"
+    assert "mal-tecleada-g4" not in json.dumps(estado)
+
+
+def test_p5_archivo_y_foto_se_declaran_sin_fingir(
+        servicio, monkeypatch):
+    pid, _fid, _salida, origen = _proyecto_url(
+        servicio, monkeypatch, FILAS3)
+    archivo = servicio.subir_fuente(
+        pid, "gastos.csv", b"fecha,importe\n2026-12-01,5\n")
+    ahora = datetime.now(UTC)
+    foto = Fuente(
+        id="foto-g4", proyecto_id=pid, nombre="foto noviembre",
+        tipo_archivo="foto", huella_sha256="huella-foto",
+        columnas=(Columna("fecha", "fecha"), Columna("importe", "numero"),
+                  Columna("fecha de la foto", "fecha")),
+        creado_en=ahora - timedelta(days=20), origen="foto",
+        identidad="foto|salida|2026-11-30|huella",
+        detalle={"foto": True, "salida_nombre": "resultado",
+                 "fecha_foto": "2026-11-30"})
+    servicio.repo.guardar_fuente(foto)
+    servicio.repo.guardar_carga(Carga(
+        id="carga-foto", fuente_id="foto-g4",
+        fecha=ahora - timedelta(days=20), num_filas=1, aviso_total=0),
+        [{"fecha": "2026-11-30", "importe": 7,
+          "fecha de la foto": "2026-11-30"}])
+    url_id = next(f.id for f in servicio.repo.listar_fuentes(pid)
+                  if f.origen == "url")
+    salida_id = _conectar(servicio, pid, [url_id, archivo["id"], "foto-g4"])
+    servicio.ejecutar_transformacion(pid)
+    origen["filas"] = [dict(f) for f in FILAS4]
+    estado = _actualizar(servicio, pid, salida_id)
+    por_nombre = {f["nombre"]: f for f in estado["fuentes"]}
+    assert por_nombre["gastos.csv"]["estado"] == "archivo"
+    assert "vuelve a cargarlo en" in por_nombre["gastos.csv"]["texto"]
+    assert por_nombre["foto noviembre"]["estado"] == "foto"
+    assert "no se actualiza" in por_nombre["foto noviembre"]["texto"]
+    assert estado["hay_archivos"] is True
+    fuentes = {f["nombre"]: f for f in _contexto(servicio, pid)["fuentes"]}
+    assert fuentes["gastos.csv"]["historial_total"] == 1
+    assert fuentes["foto noviembre"]["historial_total"] == 1
+    assert fuentes["ventas.csv"]["historial_total"] == 2
+
+
+def test_p6_sin_reconsultables_no_promete_frescura(servicio):
+    pid = servicio.crear_proyecto("Tienda")["id"]
+    archivo = servicio.subir_fuente(
+        pid, "ventas.csv", b"fecha,importe\n2026-12-01,10\n")
+    salida_id = _conectar(servicio, pid, [archivo["id"]])
+    servicio.ejecutar_transformacion(pid)
+    llegada = _contexto(servicio, pid)["fuentes"][0]["llegada_en"]
+    with pytest.raises(ValueError, match="Ninguna fuente"):
+        servicio.iniciar_actualizacion(pid, salida_id)
+    # Solo recalcular, a elección y declarado: llegada intacta.
+    estado = _actualizar(servicio, pid, salida_id, solo_recalcular=True)
+    assert estado["ejecutado"] is True
+    assert "Solo recalculado" in estado["resumen"]
+    assert "no se ha traído ningún dato nuevo" in estado["resumen"]
+    assert _contexto(servicio, pid)["fuentes"][0]["llegada_en"] == llegada
+    assert _contexto(servicio, pid)["fuentes"][0]["historial_total"] == 1
+
+
+def test_p13_doble_clic_y_ejecucion_en_curso_no_duplican(
+        servicio, monkeypatch):
+    pid, _fid, salida_id, origen = _proyecto_url(
+        servicio, monkeypatch, FILAS3)
+    origen["filas"] = [dict(f) for f in FILAS4]
+    leer_original = aplicacion.fuentes_web.leer_archivo_url
+
+    def leer_lento(direccion, **kw):
+        time.sleep(0.4)
+        return leer_original(direccion, **kw)
+
+    monkeypatch.setattr(
+        aplicacion.fuentes_web, "leer_archivo_url", leer_lento)
+    servicio.iniciar_actualizacion(pid, salida_id)
+    with pytest.raises(ValueError, match="Ya se están actualizando"):
+        servicio.iniciar_actualizacion(pid, salida_id)
+    with pytest.raises(ValueError, match="actualizando las fuentes"):
+        servicio.iniciar_ejecucion(pid)
+    estado = _esperar(servicio, pid)
+    assert estado["ejecutado"] is True
+    # Una sola carga nueva pese al doble intento.
+    assert _contexto(servicio, pid)["fuentes"][0]["historial_total"] == 2
+
+
+def test_p14_detener_entre_fuentes_honesto(servicio, monkeypatch):
+    pid = servicio.crear_proyecto("Tienda")["id"]
+
+    def leer(direccion, **_kw):
+        time.sleep(0.35)
+        return ["fecha", "importe"], [dict(f) for f in FILAS4], "csv"
+
+    monkeypatch.setattr(aplicacion.fuentes_web, "leer_archivo_url", leer)
+    ids = []
+    for nombre in ("a.csv", "b.csv"):
+        fuente = servicio.cargar_url(pid, f"https://ejemplo.es/{nombre}")
+        ids.append(fuente["id"])
+    salida_id = _conectar(servicio, pid, ids)
+    servicio.ejecutar_transformacion(pid)
+    servicio.iniciar_actualizacion(pid, salida_id)
+    time.sleep(0.1)
+    servicio.detener_actualizacion(pid)
+    estado = _esperar(servicio, pid)
+    assert estado["detenida"] is True
+    assert estado["ejecutado"] is False
+    estados = [f["estado"] for f in estado["fuentes"]]
+    assert "detenida" in estados
+    assert "detenida" in estado["resumen"].lower()
+    # Lo ya llegado queda en el historial, declarado.
+    historiales = [f["historial_total"]
+                   for f in _contexto(servicio, pid)["fuentes"]]
+    assert sum(historiales) == 3  # 2 iniciales + 1 que llegó
+
+
+def test_p16_solo_alimentadoras_de_esta_salida(servicio, monkeypatch):
+    pid, _fid, salida_id, origen = _proyecto_url(
+        servicio, monkeypatch, FILAS3)
+    otra = servicio.cargar_url(pid, "https://ejemplo.es/otra.csv")
+    origen["filas"] = [dict(f) for f in FILAS4]
+    estado = _actualizar(servicio, pid, salida_id)
+    assert [f["nombre"] for f in estado["fuentes"]] == ["ventas.csv"]
+    cargas_otra = servicio.repo.listar_cargas(otra["id"])
+    assert len(cargas_otra) == 1  # no alimentadora: no se recarga
+
+
+def test_p17_sin_ejecutar_trae_y_ejecuta(servicio, monkeypatch):
+    pid = servicio.crear_proyecto("Tienda")["id"]
+    monkeypatch.setattr(
+        aplicacion.fuentes_web, "leer_archivo_url",
+        lambda direccion, **_kw: (
+            ["fecha", "importe"], [dict(f) for f in FILAS3], "csv"))
+    fuente = servicio.cargar_url(pid, "https://ejemplo.es/ventas.csv")
+    salida_id = _conectar(servicio, pid, [fuente["id"]])
+    # Sin ejecutar todavía: actualizar trae (sin cambios) y ejecuta.
+    estado = _actualizar(servicio, pid, salida_id)
+    assert estado["ejecutado"] is True
+    assert _suma_salida(servicio, pid, salida_id) == (60, 3)
+    reloj = _contexto(servicio, pid)["reloj"]
+    assert reloj["ejecutado_en"] is not None
+    # Sin alimentadoras: no promete nada y lo declara.
+    otro = servicio.crear_proyecto("Vacío")["id"]
+    with pytest.raises(ValueError):
+        servicio.iniciar_actualizacion(otro, salida_id)
+
+
+def test_p18_servidor_bd_archivo_no_se_intenta_y_cuota(
+        servicio, monkeypatch, tmp_path):
+    ruta = tmp_path / "ventas.db"
+    conexion = sqlite3.connect(ruta)
+    conexion.execute("CREATE TABLE ventas (fecha TEXT, importe INTEGER)")
+    conexion.execute("INSERT INTO ventas VALUES ('2026-12-01', 10)")
+    conexion.commit()
+    conexion.close()
+    pid = servicio.crear_proyecto("Tienda")["id"]
+    fuente = servicio.cargar_base_datos(pid, {
+        "tipo": "sqlite", "base_datos": str(ruta), "tabla": "ventas"})
+    salida_id = _conectar(servicio, pid, [fuente["id"]])
+    servicio.ejecutar_transformacion(pid)
+    servicio.modo_servidor = True
+    assert _contexto(servicio, pid)["fuentes"][0]["reconsulta"] == \
+        "no_en_servidor"
+    with pytest.raises(ValueError, match="Ninguna fuente"):
+        servicio.iniciar_actualizacion(pid, salida_id)
+    servicio.modo_servidor = False
+    # Cuota comprobada antes de guardar: fallo llano sin carga nueva.
+    def cuota(estimado):
+        raise ValueError("Has llegado al límite de espacio de tu cuenta.")
+
+    servicio.comprobar_cuota_carga = cuota
+    estado = _actualizar(servicio, pid, salida_id)
+    assert estado["fuentes"][0]["estado"] == "fallo"
+    assert "límite de espacio" in estado["fuentes"][0]["texto"]
+    assert _contexto(servicio, pid)["fuentes"][0]["historial_total"] == 1
+
+
+def test_cadencia_g3_se_conserva_al_reconsultar(servicio, monkeypatch):
+    pid, _fid, salida_id, origen = _proyecto_url(
+        servicio, monkeypatch, FILAS3)
+    servicio.guardar_cadencia_fuente(pid, salida_id, "ventas.csv", 7)
+    origen["filas"] = [dict(f) for f in FILAS4]
+    _actualizar(servicio, pid, salida_id)
+    fuente = _contexto(servicio, pid)["fuentes"][0]
+    assert fuente["cadencia_dias"] == 7
+    assert fuente["tarde"] is False
+
+
+def test_api_rutas_y_contrasena_solo_en_cuerpo(servicio, monkeypatch):
+    pid, fuente, salida_id, _vistas = _proyecto_bd_servidor(
+        servicio, monkeypatch)
+    cliente = TestClient(crear_app(servicio))
+    respuesta = cliente.post(
+        f"/api/proyectos/{pid}/dashboard/actualizar-ahora",
+        json={"salida_id": salida_id, "contrasenas": [{
+            "nombre": fuente["nombre"], "tabla": "ventas",
+            "contrasena": "secreta-bd-g4"}]})
+    assert respuesta.status_code == 202, respuesta.text
+    assert "secreta-bd-g4" not in respuesta.text
+    for _ in range(200):
+        estado = cliente.get(
+            f"/api/proyectos/{pid}/dashboard/actualizar-ahora").json()
+        if not estado["actualizando"]:
+            break
+        time.sleep(0.02)
+    assert estado["ejecutado"] is True
+    assert "secreta-bd-g4" not in json.dumps(estado)
+    detener = cliente.post(
+        f"/api/proyectos/{pid}/dashboard/actualizar-ahora/detener",
+        json={})
+    assert detener.status_code == 200
+
+
+def test_p1_p12_p15_p19_js_boton_dialogo_resumen_y_f3():
+    # Botón en cabecera con alcance declarado y ayuda.
+    assert "data-actualizar-ahora" in JS
+    assert "↻ Actualizar ahora" in JS
+    assert "Trae datos nuevos de las fuentes conectadas de " in JS
+    assert "solo recalcula con lo ya cargado" in JS
+    assert "botonActualizarHtml(contexto)" in JS
+    # Trabajando por fuente, detener y doble clic.
+    assert "data-detener-actualizacion" in JS
+    assert "Trayendo datos nuevos" in JS
+    assert "Ya se están actualizando" in JS
+    assert "/dashboard/actualizar-ahora" in JS
+    assert "/dashboard/actualizar-ahora/detener" in JS
+    # Contraseña en el momento, sin guardarla; cancelar declarado.
+    assert 'type="password"' in JS
+    assert "no se guarda" in JS
+    assert "No traerla ahora (queda como está)" in JS
+    assert 'id="dialogo-actualizar-ahora"' in HTML
+    # Archivo/foto declarados con enlace a Llegada.
+    assert "data-actualizar-ir-llegada" in JS
+    assert 'mostrarEtapa("llegada")' in JS
+    assert "foto fija" in JS
+    # Sin reconsultables: elección declarada, sin prometer frescura.
+    assert "Solo recalcular con lo cargado" in JS
+    assert "Ninguna fuente de esta salida se puede traer" in JS
+    # F3: filtros/cruce/comparación/foco y sesión sin guardar.
+    assert "filtrosAntes" in JS
+    assert "interaccionAntes" in JS
+    assert "descriptorFocoActual" in JS
+    assert "restaurarFoco(foco)" in JS
+    # Resumen por fuente que no caduca y se anuncia.
+    assert "resumen-actualizacion" in JS
+    assert "resumen-actualizacion" in HTML
+    assert "Cerrar aviso" in JS
+    # CSS cabecera/diálogo que envuelve en estrecho.
+    assert "data-actualizar-ahora" in HTML
+    assert "#dialogo-actualizar-ahora" in HTML
+
+
+def test_version_01138():
+    assert __version__ == "0.11.138"
+    assert 'version = "0.11.138"' in \
+        (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.138" in HTML

@@ -222,10 +222,10 @@ def test_p1_p13_p15_js_reloj_boton_panel_lectura():
     assert "selectorFocoProcedencia" in JS.split(
         "function abrirDetalleFuentes")[1][:900]
     # G3 añade chip de tarde y editor de cadencia al panel C;
-    # sigue sin «Actualizar ahora» (G4).
+    # «Actualizar ahora» llega en G4 (0.11.138).
     assert "data-chip-tarde" in JS
     assert "data-cadencia-guardar" in JS
-    assert "Actualizar ahora" not in JS
+    assert "Actualizar ahora" in JS  # G4 ya lo trae (0.11.138)
     assert "detalle-fuente" in HTML
     assert "historial-cargas" in HTML
     assert "button.reloj-llegada" in HTML
@@ -254,7 +254,7 @@ def test_p11_sin_ejecutar_contexto_sin_ejecutado(servicio):
 
 
 def test_version_01136():
-    assert __version__ == "0.11.137"
-    assert 'version = "0.11.137"' in \
+    assert __version__ == "0.11.138"
+    assert 'version = "0.11.138"' in \
         (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.137" in HTML
+    assert "dashboard.js?v=0.11.138" in HTML

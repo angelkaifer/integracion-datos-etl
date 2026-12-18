@@ -144,15 +144,15 @@ def test_p12_p15_js_reloj_avanza_sin_recargar_y_css_no_trunca():
     assert "setInterval" in JS.split("function programarRelojLlegada")[1][:600]
     assert "span.reloj-llegada" in HTML
     assert "white-space:normal" in HTML.split("span.reloj-llegada")[1][:200]
-    # G3 ya trae el chip de tarde; sigue sin «Actualizar ahora» (G4).
+    # G3 ya trae el chip de tarde; «Actualizar ahora» llega en G4 (0.11.138).
     assert "data-chip-tarde" in JS
-    assert "Actualizar ahora" not in JS
+    assert "Actualizar ahora" in JS  # G4 ya lo trae (0.11.138)
 
 
 def test_version_01135():
-    assert __version__ == "0.11.137"
-    assert 'version = "0.11.137"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.137" in HTML
+    assert __version__ == "0.11.138"
+    assert 'version = "0.11.138"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.138" in HTML
 
 
 @pytest.fixture()
@@ -376,7 +376,7 @@ def test_correccion_js_espejo_y_panel_blanco_con_reloj():
     assert "solo_recarga_identica" in JS
     assert "momentoMadridLlano" in JS
     assert "llega tarde" in JS
-    assert "Actualizar ahora" not in JS
+    assert "Actualizar ahora" in JS  # G4 ya lo trae (0.11.138)
 
 
 def test_correccion_integracion_sin_ejecutar_reloj_en_dashboard(servicio):
