@@ -654,10 +654,17 @@ def escribir_png_panel(
     cabecera: list[tuple[str, float, bool, tuple]] = []
     for parte in _envolver(fuente, titulo, ANCHO_UTIL, 44, True):
         cabecera.append((parte, 44, True, ACENTO))
-    cabecera.append((_llano(
-        f"Proyecto «{proyecto}» · Panel «{panel}» · Exportado el "
-        f"{foto.get('exportada_texto')}", "la cabecera del documento",
-        FORMATO), 24, False, SUAVE))
+    # Envueltas como el resto de la cabecera: con los marcadores
+    # de personal oculto en proyecto y panel la línea no cabe en
+    # el ancho útil y la fecha salía recortada por la derecha
+    # (corrección QA final2 0.11.157 P10).
+    for parte in _envolver(
+            fuente, _llano(
+                f"Proyecto «{proyecto}» · Panel «{panel}» · "
+                f"Exportado el {foto.get('exportada_texto')}",
+                "la cabecera del documento", FORMATO),
+            ANCHO_UTIL, 24):
+        cabecera.append((parte, 24, False, SUAVE))
     recorte = " · ".join(contexto.get("recorte_declarado") or [])
     if recorte:
         for parte in _envolver(

@@ -105,10 +105,10 @@ def test_p1_p2_ventana_compartir_y_nombre_previsto(entorno):
     assert "quien reciba el archivo verá el aviso" in JS
     assert "Quien reciba el archivo los verá" in JS
     assert "Queda registrado en la actividad del proyecto" in JS
-    assert __version__ == "0.11.157"
-    assert 'version = "0.11.157"' in (
+    assert __version__ == "0.11.158"
+    assert 'version = "0.11.158"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.157" in HTML
+    assert "dashboard.js?v=0.11.158" in HTML
     # Preparación declara compartir desde servidor, sin registrar.
     servicio, _reloj = entorno
     pid, _f, _s = _proyecto(servicio)
@@ -331,6 +331,10 @@ def test_p10_p11_vista_exacta_y_cero_enlaces(entorno):
 
 
 def test_p11_valor_con_forma_de_url_inerte(entorno):
+    # Matriz G6 P11: el valor con forma de URL sale como texto
+    # inerte escapado, nunca como enlace y sin perder el dato
+    # (corrección QA final2 0.11.157: antes se sustituía por
+    # «[enlace omitido…]» en HTML/PDF/PNG).
     servicio, _reloj = entorno
     csv_url = (
         b"fecha,canal,provincia,cliente_nombre,nota,importe\n"
@@ -339,15 +343,39 @@ def test_p11_valor_con_forma_de_url_inerte(entorno):
         b"2026-03-12,tienda,Sevilla,Persona Secreta3,vale,20\n")
     pid, _f, _s = _proyecto(servicio, csv=csv_url)
     panel = servicio.crear_panel_arranque(pid)
+    definicion = deepcopy(panel["definicion"])
+    foto = servicio.componer_foto_exportacion(
+        pid, panel["id"], definicion=deepcopy(definicion))
+    assert "https://malo.example/x" in str(foto["detalle"])
+    assert "enlace omitido" not in str(foto)
     html = _exportar(
         servicio, pid, panel, "html",
-        definicion=deepcopy(panel["definicion"]))[0].decode(
-        "utf-8")
-    assert "malo.example" not in html
+        definicion=deepcopy(definicion))[0].decode("utf-8")
+    assert "https://malo.example/x" in html
+    assert "enlace omitido" not in html
     assert "<a " not in html
-    linea = _compartidas(servicio, pid)[0]["texto"]
-    assert "malo.example" not in linea
-    assert "http" not in linea
+    assert 'href="http' not in html
+    assert 'src="http' not in html
+    pdf, _n, _m = _exportar(
+        servicio, pid, panel, "pdf", definicion=deepcopy(definicion))
+    texto_pdf = "\n".join(_paginas_texto(pdf))
+    assert "https://malo.example/x" in texto_pdf
+    assert "enlace omitido" not in texto_pdf
+    assert b"/URI" not in pdf
+    csv_bytes, _n, _m = _exportar(
+        servicio, pid, panel, "csv", definicion=deepcopy(definicion))
+    assert b"https://malo.example/x" in csv_bytes
+    assert b"enlace omitido" not in csv_bytes
+    xlsx, _n, _m = _exportar(
+        servicio, pid, panel, "xlsx", definicion=deepcopy(definicion))
+    _libro, hojas = _leer_xlsx(xlsx)
+    celdas = [str(celda) for fila in hojas["Datos"] for celda in fila]
+    assert "https://malo.example/x" in celdas
+    assert not any("enlace omitido" in celda for celda in celdas)
+    # El registro sigue sin enlaces ni el valor (P7).
+    for hecho in _compartidas(servicio, pid):
+        assert "malo.example" not in hecho["texto"]
+        assert "http" not in hecho["texto"]
 
 
 def test_p12_fecha_coherente_y_congelado(entorno):
@@ -968,3 +996,160 @@ def test_correccion2_manual_grafico_con_marcador_sin_imagen(entorno):
     assert "Persona Secreta2" in html
     assert "data:image/png;base64," in html
     assert "incluidas porque se pidió expresamente" in html
+
+
+# -- Corrección 3 QA final2 0.11.157: P10/P11 (0.11.158) ---------
+
+def _png_lineas_pintadas(servicio, pid, panel, definicion,
+                        monkeypatch, **kwargs):
+    """PNG real capturando cada línea que el escritor pinta."""
+    from etlmaster import dashboard_exportacion_png as png_mod
+
+    lineas = []
+    original = png_mod._Fuente.dibujar
+
+    def captura(self, lienzo, x, y, texto, tamano, negrita, color):
+        lineas.append((x, texto, tamano, negrita))
+        return original(self, lienzo, x, y, texto, tamano,
+                        negrita, color)
+
+    monkeypatch.setattr(png_mod._Fuente, "dibujar", captura)
+    datos, nombre, _m = servicio.exportar_panel_png(
+        pid, panel["id"], definicion=definicion, **kwargs)
+    monkeypatch.undo()
+    return png_mod, datos, nombre, lineas
+
+
+def test_correccion3_p10_cabecera_png_envuelta_con_marcadores(
+        entorno, monkeypatch):
+    # P10: con marcadores en proyecto y panel, la línea
+    # Proyecto/Panel/Exportado no cabía y «(hora de Madrid)»
+    # quedaba recortada por la derecha (arranque y manual).
+    servicio, _reloj = entorno
+    pid, _f, _s = _proyecto(
+        servicio, nombre="Tienda Persona Secreta2")
+    manual = _panel_manual_secreto(servicio, pid)
+    arranque = servicio.crear_panel_arranque(pid)
+    arranque_nombre = servicio.crear_panel_dashboard(
+        pid, nombre="Panel Persona Secreta2",
+        definicion=deepcopy(arranque["definicion"]))
+    casos = (
+        (manual, deepcopy(manual["definicion"])),
+        (arranque_nombre, _definicion_marzo(arranque_nombre)),
+    )
+    for panel, definicion in casos:
+        png_mod, datos, _nombre, lineas = _png_lineas_pintadas(
+            servicio, pid, panel, definicion, monkeypatch,
+            titulo=TITULO)
+        assert datos.startswith(b"\x89PNG")
+        fuente = png_mod._fuente()
+        for x, texto, tamano, negrita in lineas:
+            assert x + fuente.ancho_texto(
+                texto, tamano, negrita) \
+                <= png_mod.ANCHO - png_mod.MARGEN + 1, texto
+        pintado = " ".join(texto for _x, texto, _t, _n in lineas)
+        assert f"Proyecto «Tienda {MARCADOR}»" in pintado
+        assert f"Panel «Panel {MARCADOR}»" in pintado
+        assert "Exportado el 18/12/2026 a las 11:00 " \
+            "(hora de Madrid)" in pintado
+        for secreto in SECRETOS_MANUAL:
+            assert secreto not in pintado, secreto
+
+
+def test_correccion3_p11_url_contenido_inerte_y_vecinos(
+        entorno, monkeypatch):
+    # P11: URL en pieza de texto manual como texto inerte en
+    # HTML/PDF; ruta omitida; personal dentro de la URL tapado;
+    # URL en procedencia/proyecto/título-nombre/registro sigue
+    # omitida (vecinos P4/P7).
+    servicio, _reloj = entorno
+    pid, _f, _s = _proyecto(
+        servicio, nombre="Tienda https://proyecto.example")
+    manual = servicio.crear_panel_dashboard(
+        pid, nombre="Manual", definicion={
+            "piezas": [{
+                "id": "nota", "tipo": "texto", "titulo": "Nota",
+                "posicion": {"x": 0, "y": 0, "ancho": 12,
+                             "alto": 2},
+                "datos": {"texto": (
+                    "Ver https://ejemplo.invalid/nota y "
+                    "https://ejemplo.invalid/secreta2@ejemplo.es "
+                    "y /home/angel/secreto.txt")},
+                "opciones": {
+                    "procedencia":
+                        "Fuente https://interna.example/datos"},
+            }],
+            "filtros": [],
+        })
+    definicion = deepcopy(manual["definicion"])
+    foto = servicio.componer_foto_exportacion(
+        pid, manual["id"], definicion=deepcopy(definicion))
+    assert "proyecto.example" not in foto["proyecto"]["nombre"]
+    assert "enlace omitido" in foto["proyecto"]["nombre"]
+    assert "interna.example" not in foto["piezas"][0]["procedencia"]
+    texto_pieza = foto["piezas"][0]["datos"]["texto"]
+    assert "https://ejemplo.invalid/nota" in texto_pieza
+    assert "secreta2@ejemplo.es" not in texto_pieza
+    assert MARCADOR in texto_pieza
+    assert "/home/angel" not in texto_pieza
+    titulo = "Ver https://titulo.example/x"
+    previsto = servicio.nombre_previsto_exportacion_panel(
+        pid, manual["id"], definicion=deepcopy(definicion),
+        titulo=titulo, formato="html")["nombre_previsto"]
+    assert "titulo.example" not in previsto
+    assert "http" not in previsto
+    html_bytes, nombre, _m = servicio.exportar_panel_html(
+        pid, manual["id"], definicion=deepcopy(definicion),
+        titulo=titulo)
+    html = html_bytes.decode("utf-8")
+    assert nombre == previsto
+    assert "https://ejemplo.invalid/nota" in html
+    assert "https://titulo.example/x" in html
+    assert "<a " not in html
+    assert 'href="http' not in html
+    assert "interna.example" not in html
+    assert "proyecto.example" not in html
+    assert "secreta2@ejemplo.es" not in html
+    assert "/home/angel" not in html
+    pdf, _n, _m = servicio.exportar_panel_pdf(
+        pid, manual["id"], definicion=deepcopy(definicion),
+        titulo=titulo)
+    texto_pdf = "\n".join(_paginas_texto(pdf))
+    assert "https://ejemplo.invalid/nota" in texto_pdf
+    assert b"/URI" not in pdf
+    assert "interna.example" not in texto_pdf
+    # PNG: la URL se pinta como texto en su pieza, sin enlace
+    # posible (píxeles) y sin salirse del ancho útil.
+    png_mod, _datos, _n, lineas = _png_lineas_pintadas(
+        servicio, pid, manual, deepcopy(definicion), monkeypatch,
+        titulo=titulo)
+    pintado = " ".join(texto for _x, texto, _t, _n in lineas)
+    assert "https://ejemplo.invalid/nota" in pintado
+    assert "interna.example" not in pintado
+    fuente = png_mod._fuente()
+    for x, texto, tamano, negrita in lineas:
+        assert x + fuente.ancho_texto(texto, tamano, negrita) \
+            <= png_mod.ANCHO - png_mod.MARGEN + 1, texto
+    for hecho in _compartidas(servicio, pid):
+        assert "http" not in hecho["texto"]
+        assert "example" not in hecho["texto"]
+
+
+def test_correccion3_p11_declaracion_csv_sin_url_del_titulo(entorno):
+    # Vecino G5: la declaración CSV sigue sin URLs aunque el
+    # título la lleve; la fila con URL viaja como dato.
+    servicio, _reloj = entorno
+    csv_url = (
+        b"fecha,canal,provincia,cliente_nombre,nota,importe\n"
+        b"2026-03-05,web,Sevilla,Persona Secreta2,"
+        b"https://malo.example/x,10\n")
+    pid, _f, _s = _proyecto(servicio, csv=csv_url)
+    panel = servicio.crear_panel_arranque(pid)
+    datos, nombre, _m = _exportar(
+        servicio, pid, panel, "csv",
+        definicion=deepcopy(panel["definicion"]),
+        titulo="Ver https://titulo.example/x")
+    assert "titulo.example" not in nombre
+    declaracion, filas = _leer_csv(datos)
+    assert "titulo.example" not in "\n".join(declaracion)
+    assert "https://malo.example/x" in str(filas)

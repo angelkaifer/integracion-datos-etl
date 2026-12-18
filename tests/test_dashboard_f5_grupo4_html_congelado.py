@@ -70,13 +70,14 @@ class _Nodos(HTMLParser):
         self.atributos.extend(atributos)
 
 
-def _sin_js_ni_red(documento: str) -> None:
+def _sin_js_ni_red(documento: str, url_dato_inerte=False) -> None:
     bajo = documento.casefold()
     assert "<script" not in bajo
     assert "<form" not in bajo
     assert "<a " not in bajo and "<a>" not in bajo
-    assert "http://" not in bajo and "https://" not in bajo
-    assert "www." not in bajo
+    if not url_dato_inerte:
+        assert "http://" not in bajo and "https://" not in bajo
+        assert "www." not in bajo
     assert "@import" not in bajo and "url(" not in bajo
     assert "href=" not in bajo
     # El único src posible es la imagen de datos incrustada.
@@ -105,10 +106,10 @@ def test_p1_p2_ventana_html_habilitada_y_declarada():
     assert "Detalle como tabla de la muestra declarada" in JS
     assert "pie del archivo" in JS
     assert "AbortController" in JS
-    assert __version__ == "0.11.157"
-    assert 'version = "0.11.157"' in (
+    assert __version__ == "0.11.158"
+    assert 'version = "0.11.158"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.157" in HTML
+    assert "dashboard.js?v=0.11.158" in HTML
 
 
 def test_p5_p6_p14_html_cifras_foto_detalle_y_pie(entorno):
@@ -232,10 +233,14 @@ def test_p13_valor_hostil_inerte(entorno):
         servicio, pid, panel, definicion=definicion,
         titulo='Título <script>alert(2)</script>')
     # Sale como texto escapado, nunca como etiqueta ni código.
+    # La URL del contenido sale como texto inerte, nunca enlace
+    # (corrección QA final2 0.11.157 P11, matriz G6).
     assert "&lt;script&gt;" in documento
     assert "&lt;img" in documento
     assert "onerror=&quot;" in documento
-    _sin_js_ni_red(documento)
+    assert "https://ejemplo.invalid/x" in documento
+    assert "enlace omitido" not in documento
+    _sin_js_ni_red(documento, url_dato_inerte=True)
     nodos = _Nodos()
     nodos.feed(documento)
     assert "script" not in nodos.etiquetas

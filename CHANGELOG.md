@@ -5,6 +5,29 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.158] - 2026-12-18
+
+### Corregido
+
+- Dashboard F5 Grupo 6, corrección 3 tras QA final2 0.11.157
+  (16 cumple + 2 parcial, sin declarar cierre): en el PNG sin
+  inclusión la línea de cabecera «Proyecto · Panel · Exportado
+  el…» se salía por la derecha con los marcadores de personal
+  oculto y la fecha quedaba recortada; ahora se envuelve como
+  el resto de la cabecera y la fecha entera, con «(hora de
+  Madrid)», queda dentro de la imagen. Un valor de los datos o
+  del contenido con forma de URL se sustituía por «[enlace
+  omitido: la foto es un archivo local]» en HTML, PDF y PNG,
+  perdiendo el dato; ahora viaja como texto inerte escapado,
+  nunca como enlace (sin `<a>`/`href` en HTML, sin `/URI` en
+  PDF, píxeles en PNG, como ya viajaba en CSV/Excel), con el
+  personal dentro de la URL tapado sin inclusión y las rutas
+  del equipo omitidas en todo el documento. La procedencia, el
+  nombre de proyecto/panel, el nombre de archivo, la
+  declaración de datos y la línea de registro siguen sin URLs.
+  Sin tocar Programar. Pendiente de re-QA de parciales y
+  vecinos y de QA final entera del grupo; no se declara 0/0/0.
+
 ## [0.11.157] - 2026-12-18
 
 ### Corregido

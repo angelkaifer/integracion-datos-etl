@@ -10,8 +10,10 @@ dentro de diez años, porque no ejecuta nada ni llama a casa.
 
 Todo texto de datos, título o foto se escapa como texto HTML: un
 valor con ``<script>`` en los datos es texto visible e inerte,
-nunca código. Las URLs y rutas del equipo se omiten declaradas,
-como en la foto G1. Los gráficos llegan como imagen PNG del
+nunca código, y un valor con forma de URL sale como texto
+escapado, nunca como enlace (matriz G6 P11). Las rutas del
+equipo se omiten declaradas y la procedencia ya llega sin URLs
+desde la foto. Los gráficos llegan como imagen PNG del
 cliente en claro (D4 A, como el documento PNG de G3) y se
 incrustan re-codificados desde sus píxeles validados: solo
 píxeles, sin metadatos ni contenido ajeno disfrazado. Título,
@@ -30,7 +32,7 @@ import struct
 import zlib
 from typing import Any
 
-from etlmaster.dashboard_exportacion import sin_enlaces_ni_rutas
+from etlmaster.dashboard_exportacion import sin_rutas
 from etlmaster.dashboard_exportacion_pdf import (
     _numero,
     _valor_celda,
@@ -110,12 +112,15 @@ footer{break-inside:auto}
 def _e(valor: Any) -> str:
     """Texto de datos listo para HTML: escapado e inerte.
 
-    Sin enlaces ni rutas del equipo (declarados omitidos, como en
-    la foto), sin caracteres de control y con todo lo demás
-    escapado: ``<script>`` en un dato sale como texto visible.
+    Sin rutas del equipo (declaradas omitidas, como en la foto),
+    sin caracteres de control y con todo lo demás escapado:
+    ``<script>`` en un dato sale como texto visible y una URL de
+    los datos sale como texto escapado, nunca como enlace
+    (corrección QA final2 0.11.157 P11; la procedencia ya llega
+    sin URLs desde la foto).
     """
     texto = str(valor if valor is not None else "")
-    texto = sin_enlaces_ni_rutas(texto)
+    texto = sin_rutas(texto)
     texto = "".join(
         caracter for caracter in texto
         if caracter in "\n\t" or ord(caracter) >= 0x20

@@ -428,9 +428,14 @@ def test_p14_p17_sin_secretos_ni_enlaces(entorno):
     foto = servicio.componer_foto_exportacion(
         pid, panel["id"], definicion=definicion)
     texto = json.dumps(foto, ensure_ascii=False)
-    assert "http://" not in texto and "https://" not in texto
-    assert "secreto.example" not in texto
+    # Corrección QA final2 0.11.157 P11 (matriz G6): la URL del
+    # contenido que se veía es dato inerte y viaja como texto,
+    # nunca como enlace; la ruta del equipo se sigue omitiendo y
+    # la procedencia no gana URLs (ver test G6 corrección 3).
+    assert "https://secreto.example/x" in texto
+    assert "enlace omitido" not in texto
     assert "/home/angel" not in texto
+    assert "ruta del equipo omitida" in texto
     assert salida_id not in texto
     assert "salida_id" not in texto
     assert "detalle\"" not in json.dumps(foto["salidas"])
@@ -967,10 +972,10 @@ def test_correccion3_p7_fuente_sin_cargar_panel_nacido(entorno):
 
 
 def test_version_y_sin_formato_ni_ventana_todavia():
-    assert __version__ == "0.11.157"
-    assert 'version = "0.11.157"' in \
+    assert __version__ == "0.11.158"
+    assert 'version = "0.11.158"' in \
         (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.157" in HTML
+    assert "dashboard.js?v=0.11.158" in HTML
     assert "/foto-exportacion" in API
     # G1 no adelanta ventana ni formatos: eso es G2-G5.
     assert "foto-exportacion-descargar" not in API

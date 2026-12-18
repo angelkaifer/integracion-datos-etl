@@ -129,6 +129,79 @@ def sin_enlaces_ni_rutas(valor: Any) -> Any:
     return valor
 
 
+def sin_rutas(valor: Any) -> Any:
+    """Quita solo las rutas del equipo; la URL queda como texto.
+
+    Para el contenido que la persona veía (corrección QA final2
+    0.11.157 P11, matriz G6): un valor de los datos con forma de
+    URL es dato inerte y viaja como texto escapado en cada
+    formato, nunca como enlace; perderlo sustituyéndolo por
+    «[enlace omitido…]» rompía la vista exacta. Dónde vive el
+    dato en el equipo sí se sigue omitiendo, también aquí.
+    """
+    if isinstance(valor, dict):
+        return {clave: sin_rutas(item)
+                for clave, item in valor.items()}
+    if isinstance(valor, list | tuple):
+        return [sin_rutas(item) for item in valor]
+    if isinstance(valor, str):
+        return _PATRON_RUTA.sub("[ruta del equipo omitida]", valor)
+    return valor
+
+
+# Contenido de la foto que la persona veía: ahí una URL es dato
+# inerte (P11). Todo lo demás —proyecto, panel, alcance,
+# salidas/procedencia/fuentes, avisos, personales, límites y la
+# procedencia/declaración de cada pieza— sigue sin URLs ni rutas,
+# como el registro y la declaración de datos.
+_CONTENIDO_FOTO = frozenset({
+    ("piezas", "titulo"), ("piezas", "datos"),
+    ("piezas", "cifra"), ("piezas", "aviso_en_su_hueco"),
+    ("detalle", "titulo"), ("detalle", "columnas"),
+    ("detalle", "filas"),
+    ("contexto", "que_se_mira"), ("contexto", "periodo"),
+    ("contexto", "recorte_declarado"),
+    ("contexto", "interaccion"),
+    ("comparacion_foto", "recorte_foto"),
+    ("comparacion_foto", "recorte_vivo"),
+    ("comparacion_foto", "filas"),
+})
+
+
+def foto_sin_enlaces_ni_rutas(foto: dict) -> dict:
+    """Foto cerrada: contenido inerte, resto sin enlaces ni rutas.
+
+    Se aplica después de ocultar personales: un valor personal
+    dentro de una URL del contenido ya va tapado con la marca
+    antes de conservar el resto como texto. Las claves de dict
+    del contenido (nombres de columna en filas) también son
+    dato y solo pierden rutas; fuera del contenido, claves y
+    valores pierden URLs y rutas como hasta ahora.
+    """
+    def _cerrar(item: Any, ruta: tuple = ()) -> Any:
+        # Ruta sin índices: («piezas», 0, «datos») casa con
+        # («piezas», «datos») y todo lo que cuelga de ahí es
+        # contenido.
+        sin_indices = tuple(
+            parte for parte in ruta if not isinstance(parte, int))
+        if any(sin_indices[:2] == contenido
+               for contenido in _CONTENIDO_FOTO):
+            return sin_rutas(item)
+        if isinstance(item, dict):
+            return {
+                (sin_enlaces_ni_rutas(clave)
+                 if isinstance(clave, str) else clave):
+                _cerrar(dato, ruta + (clave,))
+                for clave, dato in item.items()
+            }
+        if isinstance(item, list | tuple):
+            return [_cerrar(dato, ruta + (indice,))
+                    for indice, dato in enumerate(item)]
+        return sin_enlaces_ni_rutas(item)
+
+    return _cerrar(foto)
+
+
 def _normalizar_con_mapa(texto: str) -> tuple[str, list[int]]:
     """Texto sin caja ni acentos y mapa a posiciones del original.
 

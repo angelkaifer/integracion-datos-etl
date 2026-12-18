@@ -83,6 +83,7 @@ from etlmaster.dashboard_arranque import (
 from etlmaster.dashboard_exportacion import (
     TEXTO_PERSONAL_OCULTO,
     columnas_personales,
+    foto_sin_enlaces_ni_rutas,
     ocultar_valores_personales,
     sin_enlaces_ni_rutas,
     tapar_valores_personales_en_texto,
@@ -15472,7 +15473,10 @@ class Servicio:
             # La lista de ocultadas nombra las columnas (eso sí se
             # declara); la ocultación no debe comérsela.
             foto["personales"]["ocultadas"] = personales_detectadas
-        return sin_enlaces_ni_rutas(foto)
+        # Contenido con forma de URL = dato inerte que viaja como
+        # texto (P11); procedencia, nombres y declaraciones
+        # siguen sin URLs ni rutas, y las rutas se omiten en todo.
+        return foto_sin_enlaces_ni_rutas(foto)
 
     def preparar_exportacion_panel(
         self,
@@ -16066,7 +16070,11 @@ class Servicio:
         proyecto en descargas ajenas.
         """
         proyecto = (proyecto_seguro or "").strip()
-        base = titulo_documento.strip()
+        # El nombre no lleva enlaces ni rutas aunque el título
+        # del documento los enseñe como texto inerte (P11): el
+        # previsto y el real salen de este mismo camino.
+        base = str(sin_enlaces_ni_rutas(
+            titulo_documento.strip())).strip()
         con_marcador = (
             TEXTO_PERSONAL_OCULTO in proyecto
             or TEXTO_PERSONAL_OCULTO in base)
