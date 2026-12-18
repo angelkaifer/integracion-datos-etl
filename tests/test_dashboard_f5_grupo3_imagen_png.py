@@ -120,8 +120,9 @@ def test_p1_p2_ventana_png_habilitada_y_declarada():
     assert 'value="png" disabled' not in HTML
     assert "Imagen PNG del panel entero" in HTML
     assert "Documento en claro con todas las piezas" in HTML
-    # HTML y CSV/Excel siguen declarados aún no, sin fingir.
-    assert HTML.count("Aún no: llegará en su grupo") == 2
+    # CSV/Excel sigue declarado aún no, sin fingir (HTML va
+    # construido desde G4).
+    assert HTML.count("Aún no: llegará en su grupo") == 1
     assert "Exportar imagen PNG" in JS
     assert "Generando la imagen PNG" in JS
     assert "exportar-png" in JS
@@ -129,10 +130,10 @@ def test_p1_p2_ventana_png_habilitada_y_declarada():
     assert "Detalle declarado en la imagen, sin filas" in JS
     assert "pie de la imagen" in JS
     assert "AbortController" in JS
-    assert __version__ == "0.11.150"
-    assert 'version = "0.11.150"' in (
+    assert __version__ == "0.11.151"
+    assert 'version = "0.11.151"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.150" in HTML
+    assert "dashboard.js?v=0.11.151" in HTML
     # Atlas de glifos versionado con licencia y huella (sin red).
     manifiesto = json.loads(
         (RAIZ / "src/etlmaster/activos/MANIFIESTO-VENDOR.json")

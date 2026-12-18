@@ -85,6 +85,7 @@ from etlmaster.dashboard_exportacion import (
     ocultar_valores_personales,
     sin_enlaces_ni_rutas,
 )
+from etlmaster.dashboard_exportacion_html import escribir_html_panel
 from etlmaster.dashboard_exportacion_pdf import escribir_pdf_panel
 from etlmaster.dashboard_exportacion_png import escribir_png_panel
 from etlmaster.dashboard_paneles import (
@@ -15535,6 +15536,33 @@ class Servicio:
             incluir_personales=incluir_personales,
             foto_comparada_id=foto_comparada_id, imagenes=imagenes)
 
+    def exportar_panel_html(
+        self,
+        proyecto_id: str,
+        panel_id: str,
+        definicion: Any = None,
+        titulo: str = "",
+        confirmar_datos_viejos: bool = False,
+        incluir_personales: bool = False,
+        foto_comparada_id: str | None = None,
+        imagenes: Any = None,
+    ) -> tuple[bytes, str, str]:
+        """HTML congelado autónomo desde la foto G1 (F5 G4).
+
+        Un solo archivo estático, sin JavaScript y sin red
+        (D6 A): se abre en cualquier navegador sin ETLMaster,
+        con el detalle como tabla de la muestra declarada y los
+        gráficos incrustados en claro. Mismas confirmaciones y
+        misma red de personales que PDF y PNG. Sin registro
+        todavía (G6/D8).
+        """
+        return self._exportar_panel_documento(
+            proyecto_id, panel_id, "html", definicion=definicion,
+            titulo=titulo,
+            confirmar_datos_viejos=confirmar_datos_viejos,
+            incluir_personales=incluir_personales,
+            foto_comparada_id=foto_comparada_id, imagenes=imagenes)
+
     def _exportar_panel_documento(
         self,
         proyecto_id: str,
@@ -15547,7 +15575,7 @@ class Servicio:
         foto_comparada_id: str | None = None,
         imagenes: Any = None,
     ) -> tuple[bytes, str, str]:
-        """Documento (PDF G2 o PNG G3) desde la foto G1.
+        """Documento (PDF G2, PNG G3 o HTML G4) desde la foto G1.
 
         Textos, cifras y pie salen de la foto compuesta en
         servidor; las imágenes son las de los gráficos ECharts
@@ -15557,8 +15585,8 @@ class Servicio:
         declara en su hueco: los píxeles no tapan personales que
         la foto sí tapa en texto. Sin registro todavía (G6/D8).
         """
-        nombre_formato = "el PDF" if formato == "pdf" \
-            else "la imagen PNG"
+        nombre_formato = {"pdf": "el PDF", "png": "la imagen PNG",
+                          "html": "el HTML"}[formato]
         if not isinstance(titulo, str) or not titulo.strip():
             raise ValueError(
                 "Pon un título al documento antes de exportar "
@@ -15620,10 +15648,14 @@ class Servicio:
             contenido = escribir_pdf_panel(
                 foto, titulo.strip(), imagenes_png, descartadas)
             mime = "application/pdf"
-        else:
+        elif formato == "png":
             contenido = escribir_png_panel(
                 foto, titulo.strip(), imagenes_png, descartadas)
             mime = "image/png"
+        else:
+            contenido = escribir_html_panel(
+                foto, titulo.strip(), imagenes_png, descartadas)
+            mime = "text/html; charset=utf-8"
         nombre = _nombre_copia_congelada(
             titulo.strip(), formato, self._ahora())
         return contenido, nombre, mime

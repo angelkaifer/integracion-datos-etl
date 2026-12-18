@@ -150,9 +150,9 @@ def test_p12_p15_js_reloj_avanza_sin_recargar_y_css_no_trunca():
 
 
 def test_version_01135():
-    assert __version__ == "0.11.150"
-    assert 'version = "0.11.150"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.150" in HTML
+    assert __version__ == "0.11.151"
+    assert 'version = "0.11.151"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.151" in HTML
 
 
 @pytest.fixture()

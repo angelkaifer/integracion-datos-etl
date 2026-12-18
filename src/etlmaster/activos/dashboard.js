@@ -10879,13 +10879,14 @@ const PanelDashboard = (() => {
       "guarda el panel para que quede así.");
   }
   /* ---------- F5 G2 · Exportar esta vista como documento ----------
-     Ventana flotante A: PDF A4 apaisado + anexo (G2) e imagen
-     PNG documento en claro (G3, D5 A) ya construidos; HTML/CSV
-     se declaran aún no. La verdad la compone el servidor desde
+     Ventana flotante A: PDF A4 apaisado + anexo (G2), imagen
+     PNG documento en claro (G3, D5 A) y HTML congelado autónomo
+     sin JavaScript ni red (G4, D6 A) ya construidos; CSV/Excel
+     se declara aún no. La verdad la compone el servidor desde
      la foto G1 con la definición viva tal como se ve; el cliente
      solo entrega la imagen de cada gráfico ECharts (D4 A; para
-     PNG capturada en claro aunque la app esté en oscuro) y las
-     confirmaciones D7/personales. */
+     PNG y HTML capturada en claro aunque la app esté en oscuro)
+     y las confirmaciones D7/personales. */
   function rutaExportarPanel(sufijo) {
     return rutaPaneles() + "/" + encodeURIComponent(PD.panel.id) +
       sufijo;
@@ -10905,13 +10906,18 @@ const PanelDashboard = (() => {
   function formatoExportar() {
     const elegido = document.querySelector(
       'input[name="exportar-formato"]:checked');
-    return elegido && elegido.value === "png" ? "png" : "pdf";
+    return elegido && (elegido.value === "png" ||
+      elegido.value === "html") ? elegido.value : "pdf";
+  }
+  function botonFormatoExportar() {
+    const formato = formatoExportar();
+    return formato === "png" ? "Exportar imagen PNG"
+      : formato === "html" ? "Exportar HTML" : "Exportar PDF";
   }
   function actualizarBotonExportar() {
     const boton = $("exportar-confirmar");
     if (!boton) return;
-    boton.textContent = formatoExportar() === "png"
-      ? "Exportar imagen PNG" : "Exportar PDF";
+    boton.textContent = botonFormatoExportar();
     const preparacion = exportacionPanel.preparacion;
     const titulo = ($("exportar-titulo") || {}).value || "";
     const viejos = $("exportar-confirmar-viejos");
@@ -10967,7 +10973,10 @@ const PanelDashboard = (() => {
     if (datos.detalle && datos.detalle.declaracion) {
       lineas.push("<li>" + (formato === "png"
         ? "Detalle declarado en la imagen, sin filas: "
-        : "Detalle en el anexo: ") +
+        : formato === "html"
+          ? "Detalle como tabla de la muestra declarada, " +
+            "con su total: "
+          : "Detalle en el anexo: ") +
         escapar(datos.detalle.declaracion) + "</li>");
     }
     if (datos.comparacion_foto) {
@@ -10980,9 +10989,16 @@ const PanelDashboard = (() => {
         "scroll; los gráficos van capturados en claro aunque la " +
         "app esté en oscuro, con sus cifras exactas escritas " +
         "desde los datos en la leyenda.</li>"
-      : "<li>Los gráficos van como imagen tal como se ven, " +
-        "con sus cifras exactas escritas desde los datos en la " +
-        "leyenda y en el anexo.</li>");
+      : formato === "html"
+        ? "<li>El HTML es un solo archivo estático, sin " +
+          "JavaScript y sin red: se abre en cualquier navegador " +
+          "sin ETLMaster, con todas las piezas y el detalle como " +
+          "tabla; los gráficos van capturados en claro aunque " +
+          "la app esté en oscuro, con sus cifras exactas " +
+          "escritas desde los datos en la leyenda.</li>"
+        : "<li>Los gráficos van como imagen tal como se ven, " +
+          "con sus cifras exactas escritas desde los datos en la " +
+          "leyenda y en el anexo.</li>");
     const ocultadas = (datos.personales &&
       datos.personales.ocultadas) || [];
     if (ocultadas.length) {
@@ -11000,8 +11016,11 @@ const PanelDashboard = (() => {
       (formato === "png"
         ? "<p>Procedencia, frescura y recorte van impresos en " +
           "el pie de la imagen.</p>"
-        : "<p>Procedencia, frescura y recorte van impresos en " +
-          "el pie de cada página.</p>");
+        : formato === "html"
+          ? "<p>Procedencia, frescura y recorte van escritos " +
+            "en el pie del archivo.</p>"
+          : "<p>Procedencia, frescura y recorte van impresos " +
+            "en el pie de cada página.</p>");
     const avisos = datos.avisos_datos || [];
     $("exportar-avisos").innerHTML = avisos.length
       ? '<div class="exportar-aviso"><strong>Antes de exportar, ' +
@@ -11081,7 +11100,8 @@ const PanelDashboard = (() => {
        ni el título ni el formato en la segunda exportación. */
     for (const nodo of dialogo.querySelectorAll("input")) {
       if (nodo.name === "exportar-formato" &&
-          nodo.value !== "pdf" && nodo.value !== "png") {
+          nodo.value !== "pdf" && nodo.value !== "png" &&
+          nodo.value !== "html") {
         continue;
       }
       nodo.disabled = false;
@@ -11120,8 +11140,7 @@ const PanelDashboard = (() => {
       }
       pintarPreparacionExportar(datos);
       anunciar("Exportar esta vista como documento: revisa qué " +
-        "incluye y pulsa «" + (formatoExportar() === "png"
-          ? "Exportar imagen PNG" : "Exportar PDF") + "».");
+        "incluye y pulsa «" + botonFormatoExportar() + "».");
     } catch (error) {
       if (secuencia !== exportacionPanel.secuencia || !dialogo.open) {
         return;
@@ -11308,7 +11327,7 @@ const PanelDashboard = (() => {
       }
       try {
         let url = null;
-        if (formato === "png") {
+        if (formato === "png" || formato === "html") {
           try {
             url = capturarGraficoEnClaro(grafico);
           } catch (e) {
@@ -11321,7 +11340,7 @@ const PanelDashboard = (() => {
         if (!url) {
           url = grafico.getDataURL({
             type: "png", pixelRatio: 2,
-            backgroundColor: formato === "png" || !oscuro
+            backgroundColor: formato !== "pdf" || !oscuro
               ? "#ffffff" : "#242a32",
           });
         }
@@ -11338,7 +11357,7 @@ const PanelDashboard = (() => {
         !exportacionPanel.preparacion) return;
     const formato = formatoExportar();
     const nombreFormato = formato === "png"
-      ? "la imagen PNG" : "el PDF";
+      ? "la imagen PNG" : formato === "html" ? "el HTML" : "el PDF";
     const titulo = $("exportar-titulo").value.trim();
     if (!titulo) {
       errorExportar("Pon un título al documento antes de " +
@@ -11359,17 +11378,23 @@ const PanelDashboard = (() => {
     $("exportar-estado").textContent = formato === "png"
       ? "Generando la imagen PNG… Puedes cancelar; no se " +
         "descargará nada hasta que termine."
-      : "Generando el PDF… Puedes cancelar; no se descargará " +
-        "nada hasta que termine.";
+      : formato === "html"
+        ? "Generando el HTML… Puedes cancelar; no se " +
+          "descargará nada hasta que termine."
+        : "Generando el PDF… Puedes cancelar; no se descargará " +
+          "nada hasta que termine.";
     anunciar(formato === "png"
       ? "Generando la imagen PNG de esta vista…"
-      : "Generando el PDF de esta vista…");
+      : formato === "html"
+        ? "Generando el HTML de esta vista…"
+        : "Generando el PDF de esta vista…");
     const viejos = $("exportar-confirmar-viejos");
     const incluir = $("exportar-incluir-personales");
     try {
       const respuesta = await fetch(
         rutaExportarPanel(formato === "png"
-          ? "/exportar-png" : "/exportar-pdf"), {
+          ? "/exportar-png" : formato === "html"
+            ? "/exportar-html" : "/exportar-pdf"), {
           method: "POST",
           headers: Object.assign(
             { "Content-Type": "application/json" },
@@ -11396,7 +11421,8 @@ const PanelDashboard = (() => {
         cabecera.match(/filename="([^"]+)"/);
       const nombre = coincidencia
         ? decodeURIComponent(coincidencia[1])
-        : (formato === "png" ? "panel.png" : "panel.pdf");
+        : (formato === "png" ? "panel.png"
+          : formato === "html" ? "panel.html" : "panel.pdf");
       const enlace = document.createElement("a");
       enlace.href = URL.createObjectURL(await respuesta.blob());
       enlace.download = nombre;
@@ -11408,13 +11434,17 @@ const PanelDashboard = (() => {
       if (dialogo.open) dialogo.close();
       mensaje("mensaje-informes",
         (formato === "png" ? "Imagen PNG exportada: «"
-          : "PDF exportado: «") + nombre + "», con el recorte, " +
+          : formato === "html" ? "HTML exportado: «"
+            : "PDF exportado: «") + nombre + "», con el recorte, " +
         "la procedencia y la frescura impresos. Es un archivo " +
         "local para enviar" +
         (formato === "png" ? " o pegar en un correo."
-          : " o imprimir."), "exito");
+          : formato === "html"
+            ? " y abrir en cualquier navegador, sin red."
+            : " o imprimir."), "exito");
       anunciar((formato === "png" ? "Imagen PNG exportada: "
-        : "PDF exportado: ") + nombre);
+        : formato === "html" ? "HTML exportado: "
+          : "PDF exportado: ") + nombre);
     } catch (error) {
       if (error && error.name === "AbortError") {
         $("exportar-estado").textContent =
@@ -11434,7 +11464,8 @@ const PanelDashboard = (() => {
       dialogo.removeAttribute("aria-busy");
       for (const nodo of dialogo.querySelectorAll("input")) {
         if (nodo.name === "exportar-formato" &&
-            nodo.value !== "pdf" && nodo.value !== "png") {
+            nodo.value !== "pdf" && nodo.value !== "png" &&
+            nodo.value !== "html") {
           continue;
         }
         nodo.disabled = false;

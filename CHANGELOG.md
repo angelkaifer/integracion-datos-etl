@@ -5,6 +5,27 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.151] - 2026-12-18
+
+### Añadido
+
+- Dashboard F5 Grupo 4: HTML congelado autónomo desde la ventana
+  «Exportar esta vista como documento» (visual A, D6 A). Un solo
+  archivo estático, sin JavaScript y sin red, que se abre en
+  cualquier navegador sin ETLMaster: panel entero como documento
+  en claro desde la foto G1 sin recalcular cifras, gráficos
+  incrustados en claro con su leyenda de valores, detalle como
+  tabla de la muestra con su total y su suma declarados, recorte,
+  procedencia y frescura escritos en el pie. Todo texto escapado
+  (un valor con código en los datos es texto inerte, nunca
+  código), sin enlaces ni peticiones externas, personales ocultos
+  y listados por defecto con inclusión solo marcando y
+  confirmando, datos viejos confirmando con aviso impreso,
+  generando dice que trabaja y se puede cancelar sin descargar
+  nada. Sin registro de exportación todavía (G6) y sin tocar
+  Programar. Pendiente de QA ciega del grupo; no se declara
+  cierre.
+
 ## [0.11.150] - 2026-12-18
 
 ### Añadido
