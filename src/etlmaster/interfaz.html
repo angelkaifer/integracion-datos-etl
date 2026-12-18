@@ -1954,6 +1954,29 @@ body:has(#etapa-informes.visible) .franja{padding-top:.15rem;padding-bottom:.15r
   margin:.3rem 0 .3rem 1.1rem;padding:0}
 .dashboard-procedencia-flotante .historial-cargas li{
   margin:.25rem 0;overflow-wrap:anywhere}
+/* F4 G3: chip ámbar de fuente tarde en cabecera (botón que abre el
+   detalle C; envuelve en estrecho, no empuja fuera el reloj) y
+   aviso en el hueco de las piezas afectadas, sin tapar la cifra. */
+.dashboard-contexto #dashboard-contexto-texto>button.chip-tarde{
+  white-space:normal;overflow-wrap:anywhere;text-align:left;
+  border:0;font:inherit;cursor:pointer;flex:0 1 auto;min-width:0}
+.pieza-dashboard .aviso-fuente-tarde{
+  background:var(--aviso-fondo);color:var(--aviso);
+  border-radius:var(--radio-control);padding:.35rem .55rem;
+  margin:.15rem 0 .45rem;font-weight:600;overflow-wrap:anywhere;
+  font-size:.92em;line-height:1.3}
+.dashboard-procedencia-flotante .cadencia-fuente{
+  margin:.45rem 0;display:flex;flex-wrap:wrap;gap:.4rem;
+  align-items:center}
+.dashboard-procedencia-flotante .cadencia-fuente p{
+  flex:1 1 100%;margin:.2rem 0}
+.dashboard-procedencia-flotante .cadencia-fuente select,
+.dashboard-procedencia-flotante .cadencia-fuente input[type="number"]{
+  max-width:100%}
+.dashboard-procedencia-flotante .cadencia-fuente input[type="number"]{
+  width:5.5rem}
+.dashboard-procedencia-flotante .cadencia-error{
+  color:var(--error);font-weight:600}
 
 /* Resúmenes densos dentro de la pieza: 24px, no 44. */
 .dashboard-lienzo .pieza-dashboard summary{min-height:24px;display:flex;
@@ -23012,6 +23035,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.136"></script>
+<script src="/activos/dashboard.js?v=0.11.137"></script>
 </body>
 </html>

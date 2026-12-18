@@ -5,6 +5,25 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.137] - 2026-12-18
+
+### Añadido
+
+- Dashboard F4, Grupo 3 (fuente tarde o caída sin fingir, visual
+  A + C): cada fuente puede declarar en el detalle de fuentes
+  «espero datos nuevos cada…» (cada día, cada semana, cada mes de
+  30 días o cada N días), con propuesta desde su historial de
+  cargas que la persona confirma antes de guardarla. Si pasa la
+  cadencia sin carga nueva, la cabecera enseña un chip ámbar
+  «⚠ «Ventas» llega tarde: última vez el … (hora de Madrid)» que
+  abre el detalle de fuentes, y las piezas de esa salida lo dicen
+  en su hueco con la última hora buena sin tapar la cifra; el
+  resto del panel sigue vivo con los datos de la última llegada.
+  Sin cadencia declarada no hay aviso de tarde (el reloj sigue
+  diciendo la verdad), la foto fija no admite cadencia, y
+  reejecutar no apaga el aviso: solo una carga nueva. Guardar una
+  cadencia no recarga fuentes ni ejecuta nada. Sin tocar Programar.
+
 ## [0.11.136] - 2026-12-18
 
 ### Corregido

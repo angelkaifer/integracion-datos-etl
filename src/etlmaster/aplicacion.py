@@ -585,6 +585,64 @@ def _de_donde_fuente(fuente: Fuente) -> str:
     return f"el archivo «{fuente.nombre}»"
 
 
+# F4 G3 (D1 A): cadencia declarada por fuente, «espero datos nuevos
+# cada N días» (día=1, semana=7, mes=30 declarados, o N 1-365). Es
+# negocio como datos guardado en detalle (sin migración); sin
+# declaración no hay «tarde» y nunca se infiere en silencio.
+CADENCIA_DIAS_MIN = 1
+CADENCIA_DIAS_MAX = 365
+
+
+def _cadencia_dias_valida(valor: Any) -> int | None:
+    """Cadencia en días si es un entero 1-365; si no, ``None``.
+
+    Un valor corrupto en ``detalle`` se trata como sin cadencia:
+    nunca como un «tarde» inventado.
+    """
+    if isinstance(valor, bool) or not isinstance(valor, int):
+        return None
+    if CADENCIA_DIAS_MIN <= valor <= CADENCIA_DIAS_MAX:
+        return valor
+    return None
+
+
+def _cadencia_dias_fuente(fuente: Fuente) -> int | None:
+    """Cadencia declarada de la fuente, o ``None`` sin declarar."""
+    if fuente.origen == "foto":
+        return None
+    return _cadencia_dias_valida((fuente.detalle or {}).get("cadencia_dias"))
+
+
+def _cadencia_propuesta(cargas: list[Carga]) -> tuple[int, int] | None:
+    """Propuesta de cadencia desde el historial, sin aplicarla.
+
+    Mediana de los intervalos entre cargas (orden de llegada) en
+    días, acotada 1-365. Solo con al menos 3 cargas y 2 intervalos
+    positivos: con menos no hay patrón que proponer sin fingir. La
+    persona la confirma en el detalle C o elige otra (D1 A).
+
+    Returns:
+        ``(dias_propuestos, num_cargas)`` o ``None`` sin propuesta.
+    """
+    if len(cargas) < 3:
+        return None
+    intervalos = sorted(
+        (siguiente.fecha - anterior.fecha).total_seconds() / 86400
+        for anterior, siguiente in zip(cargas, cargas[1:], strict=False)
+        if siguiente.fecha > anterior.fecha
+    )
+    if len(intervalos) < 2:
+        return None
+    mitad = len(intervalos) // 2
+    mediana = (
+        intervalos[mitad]
+        if len(intervalos) % 2
+        else (intervalos[mitad - 1] + intervalos[mitad]) / 2
+    )
+    dias = max(CADENCIA_DIAS_MIN, min(CADENCIA_DIAS_MAX, round(mediana)))
+    return dias, len(cargas)
+
+
 def _valor_de_archivo(valor: Any) -> Any:
     """Recupera un valor leído de un archivo .etlmaster.
 
@@ -13960,9 +14018,12 @@ class Servicio:
         # llegada), acotado a las 20 más recientes con total
         # declarado; caché por fuente porque varias salidas pueden
         # compartirla. Solo lectura: abrir el panel no pide nada.
-        historial_por_fuente: dict[str, tuple[list[dict], int]] = {}
+        historial_por_fuente: dict[
+            str, tuple[list[dict], int, tuple[int, int] | None]] = {}
 
-        def _historial(fuente_id: str) -> tuple[list[dict], int]:
+        def _historial(
+            fuente_id: str,
+        ) -> tuple[list[dict], int, tuple[int, int] | None]:
             if fuente_id not in historial_por_fuente:
                 cargas = self.repo.listar_cargas(fuente_id)
                 recientes = list(reversed(cargas[-20:]))
@@ -13977,6 +14038,9 @@ class Servicio:
                         for indice, carga in enumerate(recientes)
                     ],
                     len(cargas),
+                    # F4 G3: propuesta de cadencia sobre TODAS las
+                    # cargas, no solo las 20 enseñadas.
+                    _cadencia_propuesta(cargas),
                 )
             return historial_por_fuente[fuente_id]
         entrantes: dict[str, list[str]] = {}
@@ -14005,7 +14069,9 @@ class Servicio:
                         fuentes_vistas.add(fuente.id)
                         carga = ultima_por_fuente.get(fuente.id)
                         llegada = carga.fecha.isoformat() if carga else None
-                        historial, historial_total = _historial(fuente.id)
+                        historial, historial_total, propuesta = _historial(
+                            fuente.id)
+                        cadencia = _cadencia_dias_fuente(fuente)
                         # Sin "id": el id técnico de la fuente no
                         # viaja en el payload (matriz G2 P9); el
                         # panel no lo usa ni lo enseña.
@@ -14017,6 +14083,19 @@ class Servicio:
                             "de_donde": _de_donde_fuente(fuente),
                             "historial": historial,
                             "historial_total": historial_total,
+                            # F4 G3 (D1 A): cadencia declarada y,
+                            # solo sin declarar y sin ser foto,
+                            # propuesta desde el historial con su
+                            # base; no se aplica sin confirmación.
+                            "cadencia_dias": cadencia,
+                            "cadencia_propuesta_dias": (
+                                propuesta[0]
+                                if propuesta and cadencia is None
+                                and fuente.origen != "foto" else None),
+                            "cadencia_propuesta_cargas": (
+                                propuesta[1]
+                                if propuesta and cadencia is None
+                                and fuente.origen != "foto" else None),
                             "llegada_en": llegada,
                             "num_filas": carga.num_filas if carga else None,
                             "aviso_total": carga.aviso_total if carga else None,
@@ -14603,6 +14682,124 @@ class Servicio:
             finales=arranque.get("_finales"),
             perfiles={arranque["perfil"]["salida_id"]: arranque["perfil"]},
         )[0]
+
+    def _fuentes_alimentadoras_de_salida(
+        self, proyecto_id: str, salida: Salida
+    ) -> list[Fuente]:
+        """Fuentes que alimentan una salida (recorrido inverso G1)."""
+        nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
+        fuentes_por_id = {f.id: f for f in self.repo.listar_fuentes(proyecto_id)}
+        entrantes: dict[str, list[str]] = {}
+        for conexion in conexiones:
+            entrantes.setdefault(conexion.destino_id, []).append(conexion.origen_id)
+        hijos: dict[str, list[str]] = {}
+        for nodo in nodos:
+            if nodo.padre_id:
+                hijos.setdefault(nodo.padre_id, []).append(nodo.id)
+        nodo_por_id = {nodo.id: nodo for nodo in nodos}
+        vistos: set[str] = set()
+        fuentes_vistas: set[str] = set()
+        encontradas: list[Fuente] = []
+        pila = [salida.nodo_id]
+        while pila:
+            actual = pila.pop()
+            if actual in vistos:
+                continue
+            vistos.add(actual)
+            nodo = nodo_por_id.get(actual)
+            if nodo is not None and nodo.tipo == "fuente" and nodo.fuente_id:
+                fuente = fuentes_por_id.get(nodo.fuente_id)
+                if fuente is not None and fuente.id not in fuentes_vistas:
+                    fuentes_vistas.add(fuente.id)
+                    encontradas.append(fuente)
+            pila.extend(entrantes.get(actual) or [])
+            pila.extend(hijos.get(actual) or [])
+            if nodo is not None and nodo.padre_id:
+                pila.append(nodo.padre_id)
+        return encontradas
+
+    def guardar_cadencia_fuente(
+        self,
+        proyecto_id: str,
+        salida_id: str,
+        nombre_fuente: str,
+        cadencia_dias: int | None,
+    ) -> dict:
+        """Declara o quita la cadencia esperada de una alimentadora.
+
+        F4 G3 (D1 A): «espero datos nuevos cada N días», editable en
+        el detalle C. Se resuelve por salida y nombre visible para
+        no hacer viajar el id técnico de la fuente (vara G2 P9).
+        Guardar no recarga ni ejecuta nada.
+
+        Args:
+            proyecto_id: id del proyecto.
+            salida_id: salida que la fuente alimenta.
+            nombre_fuente: nombre visible de la fuente.
+            cadencia_dias: días entre datos nuevos esperados
+                (1-365), o ``None`` para quitar la cadencia.
+
+        Returns:
+            Dict {nombre, cadencia_dias} ya guardado.
+
+        Raises:
+            ValueError: en llano si la salida/fuente no existe en ese
+                proyecto, el nombre es ambiguo, la fuente es una
+                foto fija o la cadencia sale de rango; nada guardado.
+        """
+        self._proyecto_o_error(proyecto_id)
+        if cadencia_dias is not None and (
+            _cadencia_dias_valida(cadencia_dias) is None
+        ):
+            raise ValueError(
+                "La cadencia tiene que ser un número entero de días "
+                f"entre {CADENCIA_DIAS_MIN} y {CADENCIA_DIAS_MAX} "
+                "(cada día, cada semana, cada mes o cada N días). "
+                "No se ha guardado nada."
+            )
+        salida = self._salida_o_error(proyecto_id, salida_id)
+        nombre = " ".join(str(nombre_fuente or "").split())
+        candidatas = [
+            f for f in self._fuentes_alimentadoras_de_salida(proyecto_id, salida)
+            if f.nombre == nombre
+        ]
+        if not candidatas:
+            raise ValueError(
+                f"«{nombre}» no alimenta esa salida en este proyecto, "
+                "así que no se le puede declarar cadencia desde aquí. "
+                "No se ha guardado nada."
+            )
+        if len(candidatas) > 1:
+            raise ValueError(
+                f"Hay {len(candidatas)} fuentes llamadas «{nombre}» "
+                "alimentando esa salida y no se puede saber a cuál te "
+                "refieres: renombra una en Llegada y vuelve a "
+                "intentarlo. No se ha guardado nada."
+            )
+        fuente = candidatas[0]
+        if fuente.origen == "foto":
+            raise ValueError(
+                f"«{nombre}» es una foto fija: no se actualiza, así "
+                "que no tiene cadencia que esperar. No se ha "
+                "guardado nada."
+            )
+        detalle = dict(fuente.detalle)
+        if cadencia_dias is None:
+            detalle.pop("cadencia_dias", None)
+        else:
+            detalle["cadencia_dias"] = cadencia_dias
+        fuente.detalle = detalle
+        self.repo.guardar_fuente(fuente)
+        propuesta = (
+            _cadencia_propuesta(self.repo.listar_cargas(fuente.id))
+            if cadencia_dias is None else None
+        )
+        return {
+            "nombre": fuente.nombre,
+            "cadencia_dias": cadencia_dias,
+            "cadencia_propuesta_dias": propuesta[0] if propuesta else None,
+            "cadencia_propuesta_cargas": propuesta[1] if propuesta else None,
+        }
 
     def dashboard(self, proyecto_id: str) -> dict:
         """Devuelve el dashboard: paneles e informes dinámicos.

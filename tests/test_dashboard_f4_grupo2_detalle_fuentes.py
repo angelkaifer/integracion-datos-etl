@@ -1,9 +1,9 @@
 """F4 Grupo 2: detalle de fuentes e historial de cargas (matriz 16).
 
-Panel C de solo lectura al pulsar el reloj: alimentadoras de la
+Panel C al pulsar el reloj: alimentadoras de la
 salida, quién/de dónde en llano sin secretos, última carga e
-historial (≤20 con total declarado), retención declarada. Sin chip
-de tarde (G3/D1), sin actualizar (G4/D2), sin tocar Programar.
+historial (≤20 con total declarado), retención declarada. El chip de tarde y el editor de cadencia
+llegan en G3; sin actualizar (G4/D2), sin tocar Programar.
 """
 import json
 from datetime import UTC, datetime, timedelta
@@ -221,8 +221,10 @@ def test_p1_p13_p15_js_reloj_boton_panel_lectura():
     assert '"[data-reloj-llegada]"' in JS
     assert "selectorFocoProcedencia" in JS.split(
         "function abrirDetalleFuentes")[1][:900]
-    # Solo lectura: ni chip de tarde ni actualizar ni cadencias.
-    assert "llega tarde" not in JS
+    # G3 añade chip de tarde y editor de cadencia al panel C;
+    # sigue sin «Actualizar ahora» (G4).
+    assert "data-chip-tarde" in JS
+    assert "data-cadencia-guardar" in JS
     assert "Actualizar ahora" not in JS
     assert "detalle-fuente" in HTML
     assert "historial-cargas" in HTML
@@ -252,7 +254,7 @@ def test_p11_sin_ejecutar_contexto_sin_ejecutado(servicio):
 
 
 def test_version_01136():
-    assert __version__ == "0.11.136"
-    assert 'version = "0.11.136"' in \
+    assert __version__ == "0.11.137"
+    assert 'version = "0.11.137"' in \
         (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.136" in HTML
+    assert "dashboard.js?v=0.11.137" in HTML

@@ -141,6 +141,19 @@ class InteraccionDashboardEntrada(BaseModel):
     contexto: dict[str, Any] | None = None
 
 
+class CadenciaFuenteEntrada(BaseModel):
+    """Cuerpo de declarar la cadencia de una fuente (F4 G3, D1 A).
+
+    Se resuelve por salida y nombre visible: el id técnico de la
+    fuente no viaja en el payload del Dashboard (vara G2 P9).
+    ``cadencia_dias`` nulo quita la cadencia declarada.
+    """
+
+    salida_id: str = Field(min_length=1)
+    nombre_fuente: str = Field(min_length=1, max_length=500)
+    cadencia_dias: int | None = None
+
+
 class CopiarPanelEntrada(BaseModel):
     """Cuerpo de copiar un panel a otro proyecto."""
 
@@ -2332,6 +2345,24 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
                 orden_columna=entrada.orden_columna,
                 orden_direccion=entrada.orden_direccion,
                 contexto=entrada.contexto,
+            )
+        )
+
+    @app.put("/api/proyectos/{proyecto_id}/dashboard/cadencia-fuente")
+    def guardar_cadencia_fuente(
+        proyecto_id: str, entrada: CadenciaFuenteEntrada
+    ) -> Any:
+        """Declara/quita «espero datos nuevos cada N días» (F4 G3).
+
+        Solo guarda la cadencia: no recarga fuentes ni ejecuta la
+        transformación (eso es G4/D2, sin tocar Programar).
+        """
+        return _a_jsonable(
+            servicio.guardar_cadencia_fuente(
+                proyecto_id,
+                entrada.salida_id,
+                entrada.nombre_fuente,
+                entrada.cadencia_dias,
             )
         )
 

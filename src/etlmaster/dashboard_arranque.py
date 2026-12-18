@@ -230,6 +230,17 @@ _VIA_FUENTE = {
 }
 
 
+def _cadencia_llana(dias: Any) -> str:
+    """Cadencia declarada en llano: día/semana/mes (30 días)/N días."""
+    if dias == 1:
+        return "cada día"
+    if dias == 7:
+        return "cada semana"
+    if dias == 30:
+        return "cada mes (30 días)"
+    return f"cada {dias} días"
+
+
 def _fuentes_de(salida: dict | None, perfil: dict) -> list[dict]:
     fuentes = perfil.get("fuentes_alimentadoras")
     if not isinstance(fuentes, list):
@@ -269,6 +280,27 @@ def _resumen_llegada(
     def _nombres(lista: list[dict]) -> list[str]:
         return [str(f.get("nombre") or "Fuente") for f in lista]
 
+    # F4 G3 (D1 A): tarde = cadencia declarada y pasó sin carga
+    # nueva (ahora > llegada + cadencia; en el límite exacto aún
+    # no). Sin cadencia, foto, sin cargar o llegada futura nunca
+    # son «tarde»: cada uno ya dice su verdad en G1/G2. Espejo en
+    # dashboard.js (fuentesTarde) para que el aviso nazca con el
+    # tiempo sin recargar.
+    for fuente in fuentes:
+        cadencia = fuente.get("cadencia_dias")
+        llegada = _instante(fuente.get("llegada_en"))
+        esperada = (
+            llegada + timedelta(days=cadencia)
+            if llegada and isinstance(cadencia, int)
+            and not isinstance(cadencia, bool)
+            and 1 <= cadencia <= 365
+            and fuente.get("origen") != "foto"
+            else None
+        )
+        fuente["esperada_en"] = esperada.isoformat() if esperada else None
+        fuente["tarde"] = bool(
+            esperada and llegada <= ahora and ahora > esperada)
+    tarde = [f for f in fuentes if f.get("tarde")]
     futuras = [f for f in con_fecha if _instante(f["llegada_en"]) > ahora]
     tras_ejecutar = [
         f for f in con_fecha
@@ -292,6 +324,11 @@ def _resumen_llegada(
         "fuente_mas_antigua": antigua.get("nombre") if antigua else None,
         "es_foto": bool(antigua and antigua.get("origen") == "foto"),
         "futuras": _nombres(futuras),
+        # F4 G3: alimentadoras que llegan tarde según su cadencia
+        # declarada, y la salida de este reloj (para editar la
+        # cadencia desde el panel C sin id técnico de fuente).
+        "tarde": _nombres(tarde),
+        "salida_id": perfil.get("salida_id") or (salida or {}).get("id"),
         "nuevas_sin_ejecutar": _nombres(nuevas),
         "identicas_sin_ejecutar": _nombres(identicas),
         "solo_recarga_identica": solo_identica,
@@ -1779,7 +1816,8 @@ def _procedencia(
     frescura = estado.get("etiqueta") or "sin ejecutar"
     ejecutado = estado.get("ejecutado_en")
     ahora = ahora or datetime.now(UTC)
-    if _resumen_llegada(perfil, salida, ahora=ahora)["solo_recarga_identica"]:
+    resumen = _resumen_llegada(perfil, salida, ahora=ahora)
+    if resumen["solo_recarga_identica"]:
         # Solo recarga idéntica: la etiqueta de vigencia dice
         # cambios por la huella de la carga, pero las cifras son
         # las de esos mismos datos y no se promete cambio.
@@ -1805,7 +1843,7 @@ def _procedencia(
     # dónde (vía, D4) y cuándo llegó, en hora de Madrid declarada
     # (D5); el reloj es de esta salida y no promete por piezas de
     # otro origen (D6).
-    fuentes = _fuentes_de(salida, perfil)
+    fuentes = resumen["fuentes"]
     if fuentes:
         partes = []
         for fuente in fuentes:
@@ -1813,7 +1851,12 @@ def _procedencia(
             via = _VIA_FUENTE.get(str(fuente.get("origen") or ""), "desde su origen")
             llegada = fuente.get("llegada_en")
             if not llegada:
-                partes.append(f"«{nombre}» ({via}) aún sin cargar")
+                parte = f"«{nombre}» ({via}) aún sin cargar"
+                if fuente.get("cadencia_dias"):
+                    parte += (
+                        "; esperas datos nuevos "
+                        f"{_cadencia_llana(fuente['cadencia_dias'])}")
+                partes.append(parte)
                 continue
             parte = f"«{nombre}» ({via}) llegó el {_momento_madrid(llegada)}"
             if fuente.get("origen") == "foto":
@@ -1829,6 +1872,18 @@ def _procedencia(
                 # el resumen de cabecera.
                 parte += ("; esa llegada tiene fecha futura: "
                           "revisa el reloj del equipo")
+            if fuente.get("tarde"):
+                # F4 G3: la procedencia de la cifra dice también
+                # que la fuente llega tarde según su cadencia
+                # declarada, con la última hora buena (la llegada).
+                parte += (
+                    "; llega tarde: esperabas datos nuevos "
+                    f"{_cadencia_llana(fuente.get('cadencia_dias'))} "
+                    "y esa fue la última vez")
+            elif fuente.get("cadencia_dias"):
+                parte += (
+                    "; esperas datos nuevos "
+                    f"{_cadencia_llana(fuente['cadencia_dias'])}")
             partes.append(parte)
         texto += (
             f" Fuentes que alimentan la salida «{perfil['nombre']}»: "

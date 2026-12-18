@@ -2169,6 +2169,7 @@ const PanelDashboard = (() => {
       barraEdicion(pieza) +
       "</div>" +
       '<div class="pieza-cuerpo">' +
+      avisoTardePiezaHtml(pieza) +
       (pieza.informe_id ? contenidoInforme(pieza) : contenidoPropia(pieza)) +
       detalleAmpliadoHtml(pieza) +
       "</div></article>";
@@ -7848,6 +7849,77 @@ const PanelDashboard = (() => {
     return de("day") + "/" + de("month") + "/" + de("year") +
       " a las " + de("hour") + ":" + de("minute") + " (hora de Madrid)";
   }
+  /* F4 G3 (D1 A): fuente tarde sin fingir. Espejo de
+     _resumen_llegada: tarde solo con cadencia declarada, última
+     carga no futura y ahora > llegada + cadencia (en el límite
+     exacto aún no). Sin cadencia, foto, sin cargar o futura nunca
+     son «tarde». Recalcular en cliente hace que el aviso nazca al
+     cumplirse la cadencia con la pantalla abierta. */
+  function cadenciaLlana(dias) {
+    if (dias === 1) return "cada día";
+    if (dias === 7) return "cada semana";
+    if (dias === 30) return "cada mes (30 días)";
+    return "cada " + dias + " días";
+  }
+  function fuenteTarde(fuente, ahoraMs) {
+    const dias = fuente && fuente.cadencia_dias;
+    if (!Number.isInteger(dias) || dias < 1 || dias > 365) return false;
+    if (fuente.origen === "foto" || !fuente.llegada_en) return false;
+    const llegada = Date.parse(fuente.llegada_en);
+    if (Number.isNaN(llegada) || llegada > ahoraMs) return false;
+    return ahoraMs > llegada + dias * 86400000;
+  }
+  function fuentesTardeDeContexto(contexto, ahoraMs) {
+    const reloj = (contexto && contexto.reloj) || {};
+    const fuentes = reloj.fuentes || (contexto && contexto.fuentes) || [];
+    const ahora = ahoraMs === undefined ? Date.now() : ahoraMs;
+    return fuentes.filter((f) => fuenteTarde(f, ahora));
+  }
+  function contextoDeSalida(salidaId) {
+    const arranque = (estado.dashboard && estado.dashboard.arranque) || null;
+    if (!arranque || !salidaId) return null;
+    const propio = arranque.por_salida
+      ? arranque.por_salida[salidaId] : null;
+    if (propio) return propio.contexto || null;
+    const actual = arranqueActual();
+    return actual && actual.contexto &&
+      actual.contexto.reloj &&
+      actual.contexto.reloj.salida_id === salidaId
+      ? actual.contexto : null;
+  }
+  function textoUltimaVezTarde(fuente) {
+    return "«" + (fuente.nombre || "Fuente") + "» llega tarde: " +
+      "última vez el " +
+      momentoMadridLlano(Date.parse(fuente.llegada_en));
+  }
+  function textoChipTarde(tardes) {
+    if (tardes.length === 1) return "⚠ " + textoUltimaVezTarde(tardes[0]);
+    return "⚠ " + tardes.length + " fuentes llegan tarde: " +
+      tardes.map((f) => "«" + (f.nombre || "Fuente") +
+        "» (última vez el " +
+        momentoMadridLlano(Date.parse(f.llegada_en)) + ")").join(", ");
+  }
+  function avisoTardePiezaHtml(pieza) {
+    /* Aviso en el hueco de las piezas afectadas (Bloque 6): solo
+       piezas de arranque de la salida que la fuente alimenta; las
+       de banco, manuales o de informe no heredan aviso ajeno. La
+       cifra sigue visible y viva: el aviso no la tapa ni la
+       recalcula. */
+    const receta = (pieza.opciones && pieza.opciones.arranque) || {};
+    if (!receta.salida_id || pieza.informe_id) return "";
+    const tardes = fuentesTardeDeContexto(
+      contextoDeSalida(receta.salida_id));
+    if (!tardes.length) return "";
+    const partes = tardes.map((f) =>
+      "⚠ «" + escapar(f.nombre || "Fuente") + "» llega tarde: " +
+      "última hora buena el " +
+      escapar(momentoMadridLlano(Date.parse(f.llegada_en))) +
+      "; esperabas datos nuevos " +
+      escapar(cadenciaLlana(f.cadencia_dias)) + ".");
+    return '<p class="aviso-fuente-tarde" data-aviso-tarde>' +
+      partes.join(" ") +
+      " Las cifras son de esa última llegada.</p>";
+  }
   function textoRelojLlegada(contexto) {
     /* Espejo de _frescura_llana (corrección QA 0.11.133): dato
        nuevo, recarga idéntica y fecha futura se miran por
@@ -7921,6 +7993,45 @@ const PanelDashboard = (() => {
     return texto || contexto.frescura || "";
   }
   let temporizadorReloj = null;
+  let tardeEnPantalla = null;
+  function claveTardeEnPantalla() {
+    /* Conjunto de tarde de todas las salidas del payload: si
+       cambia con la pantalla abierta (se cumplió una cadencia),
+       chip y avisos se repintan en sitio. */
+    const arranque = (estado.dashboard && estado.dashboard.arranque) || {};
+    const contextos = [];
+    if (arranque.contexto) contextos.push(arranque.contexto);
+    for (const propio of Object.values(arranque.por_salida || {})) {
+      if (propio && propio.contexto) contextos.push(propio.contexto);
+    }
+    const claves = new Set();
+    for (const contexto of contextos) {
+      for (const f of fuentesTardeDeContexto(contexto)) {
+        claves.add(((contexto.reloj || {}).salida_id || "") +
+          "|" + (f.nombre || ""));
+      }
+    }
+    return [...claves].sort().join(";");
+  }
+  function repintarAvisosTarde() {
+    /* Avisos de pieza en sitio, sin reconstruir tarjetas (foco,
+       gráficos y filtros intactos): se inserta o retira solo el
+       <p data-aviso-tarde> de cada pieza afectada. */
+    document.querySelectorAll("[data-pieza]").forEach((tarjeta) => {
+      const pieza = piezaPorId(tarjeta.dataset.pieza);
+      if (!pieza) return;
+      const cuerpo = tarjeta.querySelector(".pieza-cuerpo");
+      if (!cuerpo) return;
+      const html = avisoTardePiezaHtml(pieza);
+      const actual = cuerpo.querySelector("[data-aviso-tarde]");
+      if (!html && actual) actual.remove();
+      else if (html && !actual) {
+        cuerpo.insertAdjacentHTML("afterbegin", html);
+      } else if (html && actual && actual.outerHTML !== html) {
+        actual.outerHTML = html;
+      }
+    });
+  }
   function programarRelojLlegada() {
     if (temporizadorReloj) return;
     temporizadorReloj = setInterval(() => {
@@ -7934,14 +8045,42 @@ const PanelDashboard = (() => {
         span.setAttribute("aria-label", nuevo +
           ". Ver fuentes e historial de cargas");
       }
+      /* F4 G3 P12: si una cadencia se cumple con el Dashboard
+         abierto, chip y avisos nacen en este avance sin robar el
+         foco: si el foco estaba en reloj/chip, vuelve a su
+         equivalente tras repintar la cabecera. */
+      const clave = claveTardeEnPantalla();
+      if (tardeEnPantalla !== null && clave !== tardeEnPantalla) {
+        const activo = document.activeElement;
+        const selectorFoco = activo && activo.hasAttribute &&
+          activo.hasAttribute("data-chip-tarde")
+          ? "[data-chip-tarde]"
+          : activo && activo.hasAttribute &&
+            activo.hasAttribute("data-reloj-llegada")
+            ? "[data-reloj-llegada]" : null;
+        pintarContexto();
+        repintarAvisosTarde();
+        if (selectorFoco) {
+          const destino = document.querySelector(selectorFoco) ||
+            document.querySelector("[data-reloj-llegada]");
+          if (destino) destino.focus({ preventScroll: true });
+        }
+        if (clave) {
+          anunciar("Una fuente llega tarde según su cadencia " +
+            "declarada. El chip de la cabecera lo dice con la " +
+            "última hora buena.");
+        }
+      }
+      tardeEnPantalla = clave;
     }, 30000);
   }
   /* F4 G2 (visual C): detalle de fuentes e historial de cargas al
      pulsar el reloj (y «De dónde sale» de la cabecera abre el mismo
-     panel: una sola verdad). Solo lectura: sin cadencias (G3/D1),
-     sin actualizar/recargar (G4/D2), sin borrar ni restaurar cargas.
-     Todo sale del payload ya pedido; abrir no hace peticiones ni
-     ejecuta nada. */
+     panel: una sola verdad). F4 G3 añade el editor de cadencia
+     declarada por fuente (D1 A) y el chip de tarde abre este mismo
+     panel. Sin actualizar/recargar (G4/D2), sin borrar ni restaurar
+     cargas. Abrir no hace peticiones ni ejecuta nada; solo guardar
+     una cadencia pide al servidor, y no recarga ni ejecuta. */
   const VIA_FUENTE = {
     archivo: "la trajiste tú, a mano, desde un archivo",
     base_datos: "desde una tabla de tu base de datos",
@@ -7958,6 +8097,79 @@ const PanelDashboard = (() => {
     return filas + " · " + avisos.toLocaleString("es-ES") +
       (avisos === 1 ? " aviso" : " avisos") +
       " (valores que no encajan con el tipo detectado de su columna)";
+  }
+  function cadenciaFuenteHtml(fuente, indice, ahora) {
+    /* F4 G3 (D1 A): cadencia declarada editable en el detalle C.
+       La foto no admite cadencia (no se actualiza). La propuesta
+       del historial solo rellena el editor: guardar es el acto de
+       confirmación de la persona, nunca se aplica sola. */
+    if (fuente.origen === "foto") return "";
+    const dias = Number.isInteger(fuente.cadencia_dias)
+      ? fuente.cadencia_dias : null;
+    const llegada = fuente.llegada_en
+      ? Date.parse(fuente.llegada_en) : NaN;
+    let html = '<div class="cadencia-fuente" data-cadencia-fuente="' +
+      indice + '">';
+    if (dias) {
+      html += "<p><strong>Cadencia declarada:</strong> esperas datos " +
+        "nuevos " + escapar(cadenciaLlana(dias)) + ".";
+      if (!Number.isNaN(llegada) && llegada <= ahora) {
+        const esperada = llegada + dias * 86400000;
+        html += fuenteTarde(fuente, ahora)
+          ? " <strong>Llega tarde:</strong> se esperaba hacia el " +
+            escapar(momentoMadridLlano(esperada)) +
+            " y la última vez fue el " +
+            escapar(momentoMadridLlano(llegada)) + "."
+          : " La próxima se espera hacia el " +
+            escapar(momentoMadridLlano(esperada)) + ".";
+      } else if (Number.isNaN(llegada)) {
+        html += " Aún sin cargar: la cuenta empieza con la " +
+          "primera carga.";
+      }
+      html += "</p>";
+    } else {
+      html += "<p>Sin cadencia declarada: esta fuente no avisará " +
+        "de que llega tarde.</p>";
+      if (Number.isInteger(fuente.cadencia_propuesta_dias)) {
+        html += "<p>Por tu historial (" +
+          Number(fuente.cadencia_propuesta_cargas || 0)
+            .toLocaleString("es-ES") +
+          " cargas) sueles cargarla " +
+          escapar(cadenciaLlana(fuente.cadencia_propuesta_dias)) +
+          ". Si te encaja, confírmala: " +
+          '<button type="button" class="boton secundario" ' +
+          'data-cadencia-propuesta="' + indice + '" data-dias="' +
+          fuente.cadencia_propuesta_dias + '">Usar la propuesta (' +
+          escapar(cadenciaLlana(fuente.cadencia_propuesta_dias)) +
+          ")</button> y pulsa «Guardar cadencia».</p>";
+      }
+    }
+    const esN = dias !== null && dias !== 1 && dias !== 7 && dias !== 30;
+    const opcion = (valor, texto, marcada) =>
+      '<option value="' + valor + '"' +
+      (marcada ? " selected" : "") + ">" + texto + "</option>";
+    html += '<label>Espero datos nuevos cada… ' +
+      '<select data-cadencia-select="' + indice + '" ' +
+      'aria-label="Cadencia esperada de «' +
+      escapar(fuente.nombre || "Fuente") + '">' +
+      opcion("", "sin cadencia (no avisar)", dias === null) +
+      opcion("1", "cada día", dias === 1) +
+      opcion("7", "cada semana", dias === 7) +
+      opcion("30", "cada mes (30 días)", dias === 30) +
+      opcion("n", "cada N días…", esN) +
+      "</select></label> " +
+      '<label data-cadencia-dias-zona="' + indice + '"' +
+      (esN ? "" : " hidden") + '>N = ' +
+      '<input type="number" min="1" max="365" step="1" ' +
+      'data-cadencia-dias="' + indice + '" value="' +
+      (esN ? dias : "") + '" aria-label="Número de días de la ' +
+      'cadencia de «' + escapar(fuente.nombre || "Fuente") +
+      '"> días</label> ' +
+      '<button type="button" class="boton secundario" ' +
+      'data-cadencia-guardar="' + indice + '">Guardar cadencia</button>' +
+      '<p class="cadencia-error" data-cadencia-error="' + indice +
+      '" role="alert" hidden></p></div>';
+    return html;
   }
   function detalleFuentesHtml(contexto) {
     const reloj = (contexto && contexto.reloj) || {};
@@ -7978,7 +8190,7 @@ const PanelDashboard = (() => {
         "conectadas en el lienzo, así que no hay llegadas que " +
         "enseñar.</p>");
     }
-    for (const fuente of fuentes) {
+    for (const [indiceFuente, fuente] of fuentes.entries()) {
       const nombre = fuente.nombre || "Fuente";
       const via = VIA_FUENTE[fuente.origen] || "desde su origen";
       const llegada = fuente.llegada_en
@@ -8024,6 +8236,7 @@ const PanelDashboard = (() => {
             "volver a cargar; su historial no son recargas vivas.</p>";
         }
       }
+      html += cadenciaFuenteHtml(fuente, indiceFuente, ahora);
       const historial = fuente.historial || [];
       const total = Number(fuente.historial_total ?? historial.length);
       if (!total) {
@@ -8065,6 +8278,181 @@ const PanelDashboard = (() => {
         "no se purga.") + "</p>");
     return partes.join("");
   }
+  function actualizarCadenciaEnMemoria(nombre, respuesta) {
+    /* Todas las copias de la fuente en el payload cargado dicen lo
+       mismo sin refetch del dashboard: filtros, cruce y comparación
+       no se pierden por guardar una cadencia. */
+    const arranque = (estado.dashboard && estado.dashboard.arranque) || {};
+    const listas = [];
+    const recoger = (contexto, perfil) => {
+      if (contexto) {
+        if (contexto.fuentes) listas.push(contexto.fuentes);
+        if (contexto.reloj && contexto.reloj.fuentes) {
+          listas.push(contexto.reloj.fuentes);
+        }
+      }
+      if (perfil && perfil.fuentes_alimentadoras) {
+        listas.push(perfil.fuentes_alimentadoras);
+      }
+    };
+    recoger(arranque.contexto, arranque.perfil);
+    for (const propio of Object.values(arranque.por_salida || {})) {
+      if (propio) recoger(propio.contexto, propio.perfil);
+    }
+    for (const lista of listas) {
+      for (const fuente of lista) {
+        if (fuente.nombre !== nombre) continue;
+        fuente.cadencia_dias = respuesta.cadencia_dias;
+        fuente.cadencia_propuesta_dias =
+          respuesta.cadencia_propuesta_dias;
+        fuente.cadencia_propuesta_cargas =
+          respuesta.cadencia_propuesta_cargas;
+        fuente.tarde = fuenteTarde(fuente, Date.now());
+        fuente.esperada_en = fuente.cadencia_dias && fuente.llegada_en
+          ? new Date(Date.parse(fuente.llegada_en) +
+              fuente.cadencia_dias * 86400000).toISOString()
+          : null;
+      }
+    }
+  }
+  async function refrescarVerdadFuentes() {
+    /* Tras guardar una cadencia, la procedencia (contexto y
+       piezas) la reescribe el servidor: se refrescan solo
+       contextos/perfiles y textos de procedencia, sin tocar la
+       definición local (filtros, cruce y comparación intactos). */
+    const tablero = await api("/api/proyectos/" +
+      encodeURIComponent(estado.proyectoId) + "/dashboard");
+    const arranque = estado.dashboard && estado.dashboard.arranque;
+    const nuevo = tablero && tablero.arranque;
+    if (!arranque || !nuevo) return;
+    arranque.contexto = nuevo.contexto;
+    arranque.perfil = nuevo.perfil;
+    arranque.por_salida = nuevo.por_salida;
+    arranque.propuestas = nuevo.propuestas;
+    const procedenciaPorPieza = new Map();
+    const recoger = (piezasLista) => {
+      for (const pieza of piezasLista || []) {
+        if (pieza && pieza.id && pieza.opciones &&
+            pieza.opciones.procedencia) {
+          procedenciaPorPieza.set(pieza.id, pieza.opciones.procedencia);
+        }
+      }
+    };
+    for (const panel of tablero.paneles || []) {
+      recoger(panel.definicion && panel.definicion.piezas);
+    }
+    for (const propuesta of nuevo.propuestas || []) {
+      recoger([propuesta.pieza]);
+    }
+    for (const propio of Object.values(nuevo.por_salida || {})) {
+      for (const propuesta of (propio && propio.propuestas) || []) {
+        recoger([propuesta.pieza]);
+      }
+    }
+    for (const pieza of piezas()) {
+      const texto = procedenciaPorPieza.get(pieza.id);
+      if (texto && pieza.opciones) pieza.opciones.procedencia = texto;
+    }
+  }
+  function enlazarCadenciaFuentes(contexto) {
+    const cuerpo = $("procedencia-flotante-cuerpo");
+    if (!cuerpo) return;
+    const reloj = (contexto && contexto.reloj) || {};
+    const fuentes = reloj.fuentes || contexto.fuentes || [];
+    cuerpo.querySelectorAll("[data-cadencia-propuesta]")
+      .forEach((boton) => boton.addEventListener("click", () => {
+        const indice = boton.dataset.cadenciaPropuesta;
+        const dias = Number(boton.dataset.dias);
+        const select = cuerpo.querySelector(
+          '[data-cadencia-select="' + indice + '"]');
+        const entrada = cuerpo.querySelector(
+          '[data-cadencia-dias="' + indice + '"]');
+        const zonaDias = cuerpo.querySelector(
+          '[data-cadencia-dias-zona="' + indice + '"]');
+        if ([1, 7, 30].includes(dias)) {
+          select.value = String(dias);
+          zonaDias.hidden = true;
+        } else {
+          select.value = "n";
+          entrada.value = String(dias);
+          zonaDias.hidden = false;
+        }
+        const guardar = cuerpo.querySelector(
+          '[data-cadencia-guardar="' + indice + '"]');
+        if (guardar) guardar.focus({ preventScroll: true });
+        anunciar("Propuesta puesta en el editor: pulsa «Guardar " +
+          "cadencia» para confirmarla. Aún no se ha guardado nada.");
+      }));
+    cuerpo.querySelectorAll("[data-cadencia-select]")
+      .forEach((select) => select.addEventListener("change", () => {
+        const zonaDias = cuerpo.querySelector(
+          '[data-cadencia-dias-zona="' +
+          select.dataset.cadenciaSelect + '"]');
+        if (zonaDias) zonaDias.hidden = select.value !== "n";
+      }));
+    cuerpo.querySelectorAll("[data-cadencia-guardar]")
+      .forEach((boton) => boton.addEventListener("click", async () => {
+        const indice = Number(boton.dataset.cadenciaGuardar);
+        const fuente = fuentes[indice];
+        if (!fuente) return;
+        const error = cuerpo.querySelector(
+          '[data-cadencia-error="' + indice + '"]');
+        const mostrarError = (texto) => {
+          if (error) { error.textContent = texto; error.hidden = false; }
+          anunciar(texto);
+        };
+        const select = cuerpo.querySelector(
+          '[data-cadencia-select="' + indice + '"]');
+        let dias = null;
+        if (select.value === "n") {
+          const entrada = cuerpo.querySelector(
+            '[data-cadencia-dias="' + indice + '"]');
+          dias = Number(entrada.value);
+          if (!Number.isInteger(dias) || dias < 1 || dias > 365) {
+            mostrarError("La cadencia tiene que ser un número " +
+              "entero de días entre 1 y 365. No se ha guardado nada.");
+            entrada.focus({ preventScroll: true });
+            return;
+          }
+        } else if (select.value !== "") {
+          dias = Number(select.value);
+        }
+        boton.disabled = true;
+        boton.textContent = "Guardando…";
+        try {
+          const respuesta = await apiJson(
+            "/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
+            "/dashboard/cadencia-fuente", "PUT", {
+              salida_id: reloj.salida_id,
+              nombre_fuente: fuente.nombre,
+              cadencia_dias: dias,
+            });
+          actualizarCadenciaEnMemoria(fuente.nombre, respuesta);
+          try { await refrescarVerdadFuentes(); } catch (e) { /* la cadencia ya está guardada; la procedencia se pone al día al recargar */ }
+          pintarContexto();
+          repintarAvisosTarde();
+          tardeEnPantalla = claveTardeEnPantalla();
+          const actual = arranqueActual();
+          const contextoActual = (actual && actual.contexto) || contexto;
+          cuerpo.innerHTML = detalleFuentesHtml(contextoActual);
+          enlazarCadenciaFuentes(contextoActual);
+          const guardar = cuerpo.querySelector(
+            '[data-cadencia-guardar="' + indice + '"]');
+          if (guardar) guardar.focus({ preventScroll: true });
+          anunciar(dias
+            ? "Cadencia guardada: esperas datos nuevos " +
+              cadenciaLlana(dias) + " de «" + fuente.nombre + "»."
+            : "Cadencia quitada de «" + fuente.nombre +
+              "»: ya no avisará de que llega tarde.");
+        } catch (fallo) {
+          boton.disabled = false;
+          boton.textContent = "Guardar cadencia";
+          mostrarError((fallo && fallo.message) ||
+            "No se ha podido guardar la cadencia. " +
+            "No se ha guardado nada.");
+        }
+      }));
+  }
   function abrirDetalleFuentes(boton) {
     const arranque = arranqueActual();
     const contexto = arranque && arranque.contexto;
@@ -8073,8 +8461,10 @@ const PanelDashboard = (() => {
     cerrarMenus();
     focoAntesProcedencia = boton || document.activeElement;
     selectorFocoProcedencia = boton &&
-      boton.hasAttribute("data-reloj-llegada")
-      ? "[data-reloj-llegada]" : "[data-procedencia-contexto]";
+      boton.hasAttribute("data-chip-tarde")
+      ? "[data-chip-tarde]"
+      : boton && boton.hasAttribute("data-reloj-llegada")
+        ? "[data-reloj-llegada]" : "[data-procedencia-contexto]";
     const salida = (contexto.reloj && contexto.reloj.salida) ||
       contexto.que_se_mira || "";
     $("procedencia-flotante-titulo").textContent =
@@ -8082,6 +8472,7 @@ const PanelDashboard = (() => {
       (salida ? " de la salida «" + salida + "»" : "");
     $("procedencia-flotante-cuerpo").innerHTML =
       detalleFuentesHtml(contexto);
+    enlazarCadenciaFuentes(contexto);
     zonaFlotante.hidden = false;
     posicionarFlotante(zonaFlotante, boton);
     $("procedencia-flotante-cerrar").focus({ preventScroll: true });
@@ -8120,6 +8511,11 @@ const PanelDashboard = (() => {
       : (contexto.alerta || null);
     const salidas = arranque.salidas || [];
     const textoReloj = textoRelojLlegada(contexto);
+    /* F4 G3: chip ámbar de fuente tarde (visual A) tras el reloj,
+       con la última hora buena; abre el detalle C. Sin cadencia
+       declarada no hay chip, aunque el dato sea viejo. */
+    const tardes = fuentesTardeDeContexto(contexto);
+    const textoChip = tardes.length ? textoChipTarde(tardes) : "";
     zona.hidden = false;
     texto.innerHTML = "<strong>" + escapar(contexto.que_se_mira || "") + "</strong>" +
       "<span>" + escapar(contexto.periodo || "") + "</span>" +
@@ -8136,6 +8532,12 @@ const PanelDashboard = (() => {
       'aria-haspopup="dialog" aria-label="' + escapar(textoReloj) +
       '. Ver fuentes e historial de cargas">' +
       escapar(textoReloj) + "</button>" +
+      (textoChip
+        ? '<button type="button" class="chip-alerta nivel-ambar ' +
+          'chip-tarde" data-chip-tarde aria-haspopup="dialog" ' +
+          'aria-label="' + escapar(textoChip) +
+          '. Ver fuentes e historial de cargas">' +
+          escapar(textoChip) + "</button>" : "") +
       (alerta && alerta.mensaje
         ? '<span class="chip-alerta nivel-' + escapar(alerta.nivel) + '">' +
           escapar(alerta.mensaje) + "</span>" : "") +
@@ -8149,6 +8551,10 @@ const PanelDashboard = (() => {
     const botonContexto = texto.querySelector("[data-procedencia-contexto]");
     if (botonContexto) botonContexto.addEventListener("click", () =>
       abrirDetalleFuentes(botonContexto));
+    const botonChip = texto.querySelector("[data-chip-tarde]");
+    if (botonChip) botonChip.addEventListener("click", () =>
+      abrirDetalleFuentes(botonChip));
+    tardeEnPantalla = claveTardeEnPantalla();
     programarRelojLlegada();
   }
   function propuestasVisibles() {
