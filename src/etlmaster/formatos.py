@@ -7234,11 +7234,16 @@ def _xlsx_con_cr_preservado(datos: bytes) -> bytes:
     return destino.getvalue()
 
 
-def escribir_xlsx(tabla: "Tabla") -> bytes:
+def escribir_xlsx(
+    tabla: "Tabla", lineas_procedencia: list[str] | None = None
+) -> bytes:
     """Escribe una tabla como XLSX con la cabecera en negrita.
 
     Args:
         tabla: tabla a exportar.
+        lineas_procedencia: declaración opcional (F5 G5) que va en
+            una segunda hoja «Procedencia», una línea por fila;
+            sin ella el libro sale como siempre, solo «Datos».
 
     Returns:
         Bytes del libro XLSX con una hoja «Datos».
@@ -7252,7 +7257,7 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
             medias; el mensaje ofrece CSV, que no tiene ese límite.
     """
     from openpyxl import Workbook
-    from openpyxl.styles import Font
+    from openpyxl.styles import Alignment, Font
 
     _exigir_sin_controles(tabla, "XLSX", "xml")
 
@@ -7433,6 +7438,17 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
                 else:
                     celdas.append(valor)
             hoja_grande.append(celdas)
+        if lineas_procedencia:
+            hoja_proc = libro_grande.create_sheet("Procedencia")
+            for linea in lineas_procedencia:
+                texto = _texto_xml_valido(str(linea))
+                if texto.startswith("="):
+                    celda_proc = WriteOnlyCell(
+                        hoja_proc, value=texto)
+                    celda_proc.data_type = "s"
+                    hoja_proc.append([celda_proc])
+                else:
+                    hoja_proc.append([texto])
         destino_grande = io.BytesIO()
         libro_grande.save(destino_grande)
         datos_grande = destino_grande.getvalue()
@@ -7508,6 +7524,20 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
         hoja.column_dimensions[hoja.cell(row=1, column=indice).column_letter].width = min(
             max(len(columna) + 2, 12), 40
         )
+    if lineas_procedencia:
+        hoja_proc = libro.create_sheet("Procedencia")
+        for linea in lineas_procedencia:
+            hoja_proc.append([_texto_xml_valido(str(linea))])
+        for fila_proc in hoja_proc.iter_rows(min_row=1):
+            for celda_proc in fila_proc:
+                if isinstance(celda_proc.value, str) \
+                        and celda_proc.value.startswith("="):
+                    celda_proc.data_type = "s"
+        hoja_proc.column_dimensions["A"].width = 92
+        for fila_proc in hoja_proc.iter_rows(min_row=1):
+            for celda_proc in fila_proc:
+                celda_proc.alignment = Alignment(
+                    wrap_text=True, vertical="top")
     destino = io.BytesIO()
     libro.save(destino)
     datos = destino.getvalue()

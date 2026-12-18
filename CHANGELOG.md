@@ -5,6 +5,34 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.152] - 2026-12-18
+
+### Añadido
+
+- Dashboard F5 Grupo 5: datos CSV/Excel del detalle visible desde
+  la ventana «Exportar esta vista como documento» (visual A,
+  D3 A). La cuarta salida deja de estar declarada «aún no» y
+  dentro se elige CSV o Excel: salen todas las filas del recorte
+  puesto (periodo, filtros, cruce y comparación) hasta el límite
+  declarado de 100.000 filas, leídas por el mismo camino que
+  bajar al detalle en pantalla y contrastadas contra la foto de
+  exportación (total y suma cuadran con el indicador o no hay
+  archivo). Al superar el límite, o si de la salida solo se
+  guarda una muestra, la ventana y el propio archivo declaran
+  cuántas salen, cuántas hay y cuántas quedan fuera: nunca se
+  finge totalidad. La declaración de recorte, procedencia,
+  frescura, personales y total va dentro del archivo (líneas
+  que empiezan por # en el CSV español; hoja «Procedencia»
+  junto a la hoja «Datos» en Excel), con columnas tipadas
+  operables y texto que parece fórmula inerte. Personales
+  ocultos y listados por defecto, con inclusión solo marcando y
+  confirmando; datos viejos confirmando con aviso escrito;
+  generando dice que trabaja y se puede cancelar sin descargar
+  nada. Sin detalle único (panel manual/banco) se declara y no
+  se genera archivo de datos. Sin registro de exportación
+  todavía (G6) y sin tocar Programar. Pendiente de QA ciega del
+  grupo; no se declara cierre.
+
 ## [0.11.151] - 2026-12-18
 
 ### Añadido

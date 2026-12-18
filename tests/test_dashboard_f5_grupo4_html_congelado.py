@@ -94,19 +94,21 @@ def test_p1_p2_ventana_html_habilitada_y_declarada():
     assert 'value="html" disabled' not in HTML
     assert "HTML congelado" in HTML
     assert "sin ETLMaster y sin red, sin JavaScript" in HTML
-    # CSV/Excel sigue declarado aún no, sin fingir.
-    assert HTML.count("Aún no: llegará en su grupo") == 1
-    assert 'value="datos" disabled' in HTML
+    # Datos CSV/Excel construido desde G5: ya ninguna salida
+    # se declara aún no ni va deshabilitada.
+    assert HTML.count("Aún no: llegará en su grupo") == 0
+    assert 'value="datos">' in HTML
+    assert 'value="datos" disabled' not in HTML
     assert "Exportar HTML" in JS
     assert "Generando el HTML" in JS
     assert "exportar-html" in JS
     assert "Detalle como tabla de la muestra declarada" in JS
     assert "pie del archivo" in JS
     assert "AbortController" in JS
-    assert __version__ == "0.11.151"
-    assert 'version = "0.11.151"' in (
+    assert __version__ == "0.11.152"
+    assert 'version = "0.11.152"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.151" in HTML
+    assert "dashboard.js?v=0.11.152" in HTML
 
 
 def test_p5_p6_p14_html_cifras_foto_detalle_y_pie(entorno):

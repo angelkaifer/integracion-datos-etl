@@ -180,6 +180,20 @@ class ExportarDocumentoEntrada(FotoExportacionEntrada):
 ExportarPdfEntrada = ExportarDocumentoEntrada
 
 
+class ExportarDatosEntrada(FotoExportacionEntrada):
+    """Cuerpo de exportar los datos del detalle visible (F5 G5).
+
+    Título y formato de datos cerrado (CSV o Excel); sin imágenes
+    de gráficos, que no viajan en los datos. Las confirmaciones
+    D7/personales viajan como sí/no explícitos y el servidor las
+    exige igual que la foto G1.
+    """
+
+    titulo: str = Field(default="", max_length=200)
+    formato_datos: str = Field(
+        default="csv", pattern="^(csv|xlsx)$")
+
+
 class CadenciaFuenteEntrada(BaseModel):
     """Cuerpo de declarar la cadencia de una fuente (F4 G3, D1 A).
 
@@ -2597,9 +2611,9 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
                 error, "No se ha podido componer la foto de "
                 "exportación.")
 
-    # F5 G2/G3/G4 (ventana A + PDF D3/D4 + PNG D5 + HTML D6):
+    # F5 G2-G5 (ventana A + PDF + PNG + HTML + Datos CSV/Excel D3):
     # preparar declara qué incluye sin entregar documento;
-    # exportar-pdf, exportar-png y exportar-html componen la
+    # exportar-pdf/png/html/datos componen la
     # foto G1 con las confirmaciones y devuelven el archivo
     # local. Sin registro (G6) y sin enlaces: nadie se conecta.
     @app.post(
@@ -2704,6 +2718,32 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         except ValueError as error:
             return _error_llano(
                 error, "No se ha podido generar el HTML.")
+        return _respuesta_archivo(datos, nombre, mime)
+
+    @app.post(
+        "/api/proyectos/{proyecto_id}/dashboard/paneles/{panel_id}"
+        "/exportar-datos"
+    )
+    def exportar_datos_dashboard(
+        proyecto_id: str, panel_id: str,
+        entrada: ExportarDatosEntrada | None = None,
+    ) -> Any:
+        """Genera el CSV/Excel del detalle completo filtrado (G5)."""
+        entrada = entrada or ExportarDatosEntrada()
+        try:
+            datos, nombre, mime = servicio.exportar_panel_datos(
+                proyecto_id,
+                panel_id,
+                formato_datos=entrada.formato_datos,
+                definicion=entrada.definicion,
+                titulo=entrada.titulo,
+                confirmar_datos_viejos=entrada.confirmar_datos_viejos,
+                incluir_personales=entrada.incluir_personales,
+                foto_comparada_id=entrada.foto_comparada_id,
+            )
+        except ValueError as error:
+            return _error_llano(
+                error, "No se han podido generar los datos.")
         return _respuesta_archivo(datos, nombre, mime)
 
     @app.post("/api/proyectos/{proyecto_id}/guardar-cierre")

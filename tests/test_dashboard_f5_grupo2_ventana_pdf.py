@@ -103,9 +103,10 @@ def test_p1_p19_ventana_a_declarada_en_html_y_js():
     for formato in ("Imagen PNG", "HTML congelado",
                     "Datos CSV / Excel"):
         assert formato in HTML
-    # Las aún no construidas se declaran, no fingen (PNG desde
-    # G3 y HTML desde G4; queda CSV/Excel).
-    assert HTML.count("Aún no: llegará en su grupo") == 1
+    # Las cuatro salidas construidas (PNG G3, HTML G4, Datos
+    # G5): ya ninguna se declara aún no ni finge.
+    assert HTML.count("Aún no: llegará en su grupo") == 0
+    assert 'value="datos" disabled' not in HTML
     assert 'id="exportar-titulo"' in HTML
     assert ">Exportar PDF</button>" in HTML
     assert ">Cancelar</button>" in HTML
@@ -117,10 +118,10 @@ def test_p1_p19_ventana_a_declarada_en_html_y_js():
     assert "preparar-exportacion" in JS
     assert "exportar-pdf" in JS
     assert "#dialogo-exportar-panel" in JS  # en cerrarDialogos
-    assert __version__ == "0.11.151"
-    assert 'version = "0.11.151"' in (
+    assert __version__ == "0.11.152"
+    assert 'version = "0.11.152"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.151" in HTML
+    assert "dashboard.js?v=0.11.152" in HTML
 
 
 def test_p2_preparar_declara_sin_entregar_documento(entorno):

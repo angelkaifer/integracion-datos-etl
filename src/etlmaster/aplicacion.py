@@ -85,6 +85,11 @@ from etlmaster.dashboard_exportacion import (
     ocultar_valores_personales,
     sin_enlaces_ni_rutas,
 )
+from etlmaster.dashboard_exportacion_datos import (
+    LIMITE_FILAS_DATOS,
+    escribir_csv_panel,
+    escribir_xlsx_panel,
+)
 from etlmaster.dashboard_exportacion_html import escribir_html_panel
 from etlmaster.dashboard_exportacion_pdf import escribir_pdf_panel
 from etlmaster.dashboard_exportacion_png import escribir_png_panel
@@ -15190,6 +15195,7 @@ class Servicio:
                     "limite_muestra": 100,
                     "acotado": acotado,
                     "total_salida": total_salida,
+                    "filas_guardadas": filas_guardadas,
                     "filas_fuera_del_recorte": fuera,
                     "medida": detalle.get("medida"),
                     "medida_llana": detalle.get("medida_llana"),
@@ -15485,11 +15491,220 @@ class Servicio:
                 "mostradas": detalle.get("mostradas"),
                 "declaracion": detalle.get("declaracion"),
             },
+            "detalle_datos": self._detalle_datos_declarado(detalle),
             "comparacion_foto": (
                 {"declaracion": foto["comparacion_foto"].get(
                     "declaracion")}
                 if foto.get("comparacion_foto") else None),
         }
+
+
+    @staticmethod
+    def _detalle_datos_declarado(detalle: dict) -> dict:
+        """Qué saldría en Datos CSV/Excel, declarado para la ventana.
+
+        Desde la foto G1, sin leer filas: disponible solo si la
+        foto trae detalle de una salida; filas que saldrían con el
+        límite D3 de 100.000, total del recorte, total real de la
+        salida y si la salida es completa o solo muestra guardada.
+        """
+        total = detalle.get("total_filas")
+        if total is None or not detalle.get("pieza_id"):
+            return {
+                "disponible": False,
+                "motivo": (
+                    detalle.get("declaracion")
+                    or "Este panel no tiene un detalle único que "
+                    "exportar en datos."),
+                "limite": LIMITE_FILAS_DATOS,
+                "declaracion": (
+                    "Sin detalle único que exportar en CSV/Excel: "
+                    + (detalle.get("declaracion") or "")
+                    + " Exporta el PDF, la imagen PNG o el HTML, "
+                    "que sí llevan el panel tal como se ve."),
+            }
+        salen = min(int(total), LIMITE_FILAS_DATOS)
+        completo = detalle.get("completo")
+        if salen < total:
+            declaracion = (
+                f"Detalle completo filtrado acotado al límite "
+                f"declarado: saldrán {_miles(salen)} de "
+                f"{_miles(total)} filas del recorte; quedan fuera "
+                f"{_miles(total - salen)} por el límite de "
+                f"{_miles(LIMITE_FILAS_DATOS)} filas, declarado "
+                "también en el archivo. No se finge totalidad.")
+        elif completo is False:
+            declaracion = (
+                f"Detalle filtrado sobre lo guardado: saldrán "
+                f"las {_miles(salen)} filas filtradas guardadas "
+                f"de {_miles(total)} del recorte calculado sobre "
+                "la muestra guardada"
+                + (f" (la salida real tiene "
+                   f"{_miles(detalle['total_salida'])} filas)"
+                   if detalle.get("total_salida") is not None
+                   else "")
+                + "; el total real del recorte no se finge y el "
+                "archivo lo declara.")
+        else:
+            declaracion = (
+                f"Detalle completo filtrado: saldrán las "
+                f"{_miles(salen)} filas del recorte (todas, "
+                f"dentro del límite declarado de "
+                f"{_miles(LIMITE_FILAS_DATOS)} filas)"
+                + (f"; la salida entera tiene "
+                   f"{_miles(detalle['total_salida'])} filas"
+                   if detalle.get("total_salida") is not None
+                   else "")
+                + ".")
+        return {
+            "disponible": True,
+            "filas_que_saldran": salen,
+            "total_filas": int(total),
+            "total_salida": detalle.get("total_salida"),
+            "completo": completo,
+            "limite": LIMITE_FILAS_DATOS,
+            "acotado_por_limite": salen < total,
+            "declaracion": declaracion,
+        }
+
+    def exportar_panel_datos(
+        self,
+        proyecto_id: str,
+        panel_id: str,
+        formato_datos: str = "csv",
+        definicion: Any = None,
+        titulo: str = "",
+        confirmar_datos_viejos: bool = False,
+        incluir_personales: bool = False,
+        foto_comparada_id: str | None = None,
+    ) -> tuple[bytes, str, str]:
+        """Datos CSV/Excel del detalle visible (F5 G5, D3 A).
+
+        Todas las filas del recorte hasta el límite declarado de
+        100.000, leídas por el mismo camino que bajar al detalle
+        en pantalla y contrastadas contra la foto G1 (total y
+        suma) antes de generar: si no cuadran, no hay archivo.
+        Personales ocultos por defecto también en filas (columnas
+        fuera y valores tapados en las demás celdas); incluirlos
+        exige pedirlo expresamente. Sin registro todavía (G6/D8).
+        """
+        if formato_datos not in ("csv", "xlsx"):
+            raise ValueError(
+                "El formato de datos tiene que ser CSV o Excel: "
+                "no se ha generado nada.")
+        nombre_formato = (
+            "el CSV" if formato_datos == "csv" else "el Excel")
+        if not isinstance(titulo, str) or not titulo.strip():
+            raise ValueError(
+                "Pon un título al documento antes de exportar "
+                f"{nombre_formato}: no se ha generado nada.")
+        if len(titulo.strip()) > 160:
+            raise ValueError(
+                "El título del documento es demasiado largo "
+                "(máximo 160 caracteres): acórtalo y vuelve a "
+                "intentarlo. No se ha generado nada.")
+        foto = self.componer_foto_exportacion(
+            proyecto_id, panel_id, definicion=definicion,
+            confirmar_datos_viejos=confirmar_datos_viejos,
+            incluir_personales=incluir_personales,
+            foto_comparada_id=foto_comparada_id)
+        detalle_foto = foto.get("detalle") or {}
+        if detalle_foto.get("total_filas") is None \
+                or not detalle_foto.get("pieza_id"):
+            raise ValueError(
+                "Este panel no tiene un detalle único que "
+                f"exportar en datos: no se ha generado "
+                f"{nombre_formato}. "
+                + (detalle_foto.get("declaracion") or "")
+                + " Exporta el PDF, la imagen PNG o el HTML, que "
+                "sí llevan el panel tal como se ve.")
+        if definicion is None:
+            definicion_viva = deepcopy(
+                self._panel_o_error(proyecto_id, panel_id)[
+                    "definicion"])
+        else:
+            definicion_viva = deepcopy(definicion)
+        try:
+            completo_detalle = self.detalle_interaccion_dashboard(
+                proyecto_id, definicion_viva,
+                detalle_foto["pieza_id"], limite=LIMITE_FILAS_DATOS)
+        except ValueError as error:
+            raise ValueError(
+                f"No se ha generado {nombre_formato}: {error} "
+                "Exporta el PDF, la imagen PNG o el HTML, que sí "
+                "llevan el panel tal como se ve.") from error
+        # Contraste contra la foto: misma verdad o no hay archivo.
+        suma_foto = detalle_foto.get("suma_medida")
+        suma_detalle = completo_detalle.get("suma_medida")
+        suma_cuadra = (
+            suma_foto is None and suma_detalle is None) or (
+            isinstance(suma_foto, int | float)
+            and isinstance(suma_detalle, int | float)
+            and abs(float(suma_foto) - float(suma_detalle))
+            <= max(1e-9, abs(float(suma_foto)) * 1e-12))
+        if completo_detalle.get("total_filas") \
+                != detalle_foto.get("total_filas") or not suma_cuadra:
+            raise ValueError(
+                "Los datos han cambiado mientras se preparaba la "
+                f"exportación y el detalle ya no cuadra con la "
+                f"vista: no se ha generado {nombre_formato}. "
+                "Vuelve a intentarlo desde la ventana de exportar.")
+        ocultadas = list((foto.get("personales") or {}).get(
+            "ocultadas") or [])
+        filas = completo_detalle.get("filas") or []
+        medida = completo_detalle.get("medida")
+        suma_exportada = None
+        if medida:
+            valores_medida = [
+                fila.get(medida) for fila in filas
+                if isinstance(fila.get(medida), int | float)
+                and not isinstance(fila.get(medida), bool)]
+            if valores_medida:
+                suma_exportada = sum(valores_medida)
+        if ocultadas and not incluir_personales:
+            valores_personales = {
+                str(fila.get(columna)).strip()
+                for fila in filas for columna in ocultadas
+                if fila.get(columna) is not None
+                and str(fila.get(columna)).strip()}
+            filas = ocultar_valores_personales(
+                [dict(fila) for fila in filas],
+                ocultadas, valores_personales)
+            columnas = [
+                columna
+                for columna in completo_detalle.get("columnas") or []
+                if columna.get("nombre") not in ocultadas]
+        else:
+            columnas = completo_detalle.get("columnas") or []
+        detalle = {
+            "columnas": columnas,
+            "filas": filas,
+            "total_filas": completo_detalle.get("total_filas"),
+            "exportadas": len(filas),
+            "limite": LIMITE_FILAS_DATOS,
+            "completo": detalle_foto.get("completo"),
+            "total_salida": detalle_foto.get("total_salida"),
+            "filas_guardadas": detalle_foto.get("filas_guardadas"),
+            "filas_fuera_del_recorte": detalle_foto.get(
+                "filas_fuera_del_recorte"),
+            "medida": medida,
+            "medida_llana": completo_detalle.get("medida_llana"),
+            "suma_medida": suma_detalle,
+            "suma_exportada": suma_exportada,
+            "formato": completo_detalle.get("formato"),
+        }
+        if formato_datos == "csv":
+            contenido = escribir_csv_panel(
+                foto, titulo.strip(), detalle)
+            mime = "text/csv; charset=utf-8"
+        else:
+            contenido = escribir_xlsx_panel(
+                foto, titulo.strip(), detalle)
+            mime = ("application/vnd.openxmlformats-officedocument"
+                    ".spreadsheetml.sheet")
+        nombre = _nombre_copia_congelada(
+            titulo.strip(), formato_datos, self._ahora())
+        return contenido, nombre, mime
 
     def exportar_panel_pdf(
         self,
@@ -16381,6 +16596,7 @@ class Servicio:
         orden_columna: str | None = None,
         orden_direccion: str | None = None,
         contexto: Any = None,
+        limite: int = 100,
     ) -> dict:
         """Registros detrás de una cifra (F3: bajar al detalle).
 
@@ -16486,7 +16702,7 @@ class Servicio:
             perfil,
             seleccion_periodo,
             filtros_extra=filtros_extra,
-            limite=100,
+            limite=limite,
             buscar=buscar,
             orden_columna=orden_columna,
             orden_direccion=orden_direccion,

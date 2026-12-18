@@ -10881,12 +10881,14 @@ const PanelDashboard = (() => {
   /* ---------- F5 G2 · Exportar esta vista como documento ----------
      Ventana flotante A: PDF A4 apaisado + anexo (G2), imagen
      PNG documento en claro (G3, D5 A) y HTML congelado autónomo
-     sin JavaScript ni red (G4, D6 A) ya construidos; CSV/Excel
-     se declara aún no. La verdad la compone el servidor desde
-     la foto G1 con la definición viva tal como se ve; el cliente
+     sin JavaScript ni red (G4, D6 A) y Datos CSV/Excel con el
+     detalle completo filtrado y su límite declarado (G5, D3 A)
+     ya construidos. La verdad la compone el servidor desde la
+     foto G1 con la definición viva tal como se ve; el cliente
      solo entrega la imagen de cada gráfico ECharts (D4 A; para
-     PNG y HTML capturada en claro aunque la app esté en oscuro)
-     y las confirmaciones D7/personales. */
+     PNG y HTML capturada en claro aunque la app esté en oscuro;
+     en datos no viajan imágenes) y las confirmaciones
+     D7/personales. */
   function rutaExportarPanel(sufijo) {
     return rutaPaneles() + "/" + encodeURIComponent(PD.panel.id) +
       sufijo;
@@ -10907,12 +10909,27 @@ const PanelDashboard = (() => {
     const elegido = document.querySelector(
       'input[name="exportar-formato"]:checked');
     return elegido && (elegido.value === "png" ||
-      elegido.value === "html") ? elegido.value : "pdf";
+      elegido.value === "html" || elegido.value === "datos")
+      ? elegido.value : "pdf";
+  }
+  function formatoDatosExportar() {
+    const elegido = document.querySelector(
+      'input[name="exportar-datos-formato"]:checked');
+    if (elegido && (elegido.value === "csv" ||
+        elegido.value === "xlsx")) {
+      exportacionPanel.formatoDatos = elegido.value;
+    }
+    return exportacionPanel.formatoDatos === "xlsx"
+      ? "xlsx" : "csv";
   }
   function botonFormatoExportar() {
     const formato = formatoExportar();
     return formato === "png" ? "Exportar imagen PNG"
-      : formato === "html" ? "Exportar HTML" : "Exportar PDF";
+      : formato === "html" ? "Exportar HTML"
+      : formato === "datos"
+        ? (formatoDatosExportar() === "xlsx"
+          ? "Exportar Excel" : "Exportar CSV")
+        : "Exportar PDF";
   }
   function actualizarBotonExportar() {
     const boton = $("exportar-confirmar");
@@ -10925,6 +10942,9 @@ const PanelDashboard = (() => {
     const confirmarPersonales = $("exportar-confirmar-personales");
     boton.disabled = !preparacion || exportacionPanel.trabajando ||
       !titulo.trim() ||
+      Boolean(formatoExportar() === "datos" && preparacion &&
+        preparacion.detalle_datos &&
+        !preparacion.detalle_datos.disponible) ||
       Boolean(preparacion && (preparacion.avisos_datos || []).length &&
         !(viejos && viejos.checked)) ||
       Boolean(incluir && incluir.checked &&
@@ -10941,6 +10961,7 @@ const PanelDashboard = (() => {
         $("exportar-incluir-personales").checked),
       confirmar: Boolean($("exportar-confirmar-personales") &&
         $("exportar-confirmar-personales").checked),
+      formatoDatos: formatoDatosExportar(),
     } : null;
     const cuerpo = $("exportar-incluye-cuerpo");
     const lineas = [];
@@ -10970,7 +10991,10 @@ const PanelDashboard = (() => {
       lineas.push("<li>" + escapar(datos.alcance.declaracion || "") +
         "</li>");
     }
-    if (datos.detalle && datos.detalle.declaracion) {
+    if (formato === "datos" && datos.detalle_datos) {
+      lineas.push("<li>Datos del detalle completo filtrado: " +
+        escapar(datos.detalle_datos.declaracion || "") + "</li>");
+    } else if (datos.detalle && datos.detalle.declaracion) {
       lineas.push("<li>" + (formato === "png"
         ? "Detalle declarado en la imagen, sin filas: "
         : formato === "html"
@@ -10996,31 +11020,73 @@ const PanelDashboard = (() => {
           "tabla; los gráficos van capturados en claro aunque " +
           "la app esté en oscuro, con sus cifras exactas " +
           "escritas desde los datos en la leyenda.</li>"
-        : "<li>Los gráficos van como imagen tal como se ven, " +
-          "con sus cifras exactas escritas desde los datos en la " +
-          "leyenda y en el anexo.</li>");
+        : formato === "datos"
+          ? "<li>En CSV la declaración de recorte, procedencia " +
+            "y total va en líneas que empiezan por # antes de " +
+            "la cabecera (se pueden borrar si tu herramienta " +
+            "no entiende comentarios); en Excel va en la hoja " +
+            "«Procedencia», junto a la hoja «Datos» lista para " +
+            "trabajar. Columnas tipadas: números y fechas se " +
+            "pueden operar.</li>"
+          : "<li>Los gráficos van como imagen tal como se ven, " +
+            "con sus cifras exactas escritas desde los datos " +
+            "en la leyenda y en el anexo.</li>");
     const ocultadas = (datos.personales &&
       datos.personales.ocultadas) || [];
     if (ocultadas.length) {
       lineas.push("<li>Personales ocultos por defecto: " +
         escapar(ocultadas.join(", ")) +
-        ". Un gráfico que agrupe una de esas columnas irá sin " +
-        "imagen, con sus cifras exactas, para que la imagen no " +
-        "enseñe lo oculto.</li>");
+        (formato === "datos"
+          ? ". Esas columnas no salen en los datos y sus " +
+            "valores tampoco aparecen dentro de otras columnas."
+          : ". Un gráfico que agrupe una de esas columnas irá " +
+            "sin imagen, con sus cifras exactas, para que la " +
+            "imagen no enseñe lo oculto.") + "</li>");
     } else {
       lineas.push("<li>Sin columnas personales detectadas por " +
         "nombre conocido; un nombre raro podría no caer en la " +
         "detección: revísalo antes de entregar el documento.</li>");
     }
-    cuerpo.innerHTML = "<ul>" + lineas.join("") + "</ul>" +
+    const formatoDatos = antes && antes.formatoDatos
+      ? antes.formatoDatos : formatoDatosExportar();
+    exportacionPanel.formatoDatos = formatoDatos;
+    const selectorDatos = formato === "datos"
+      ? '<fieldset class="exportar-opciones">' +
+        "<legend>Formato de los datos</legend>" +
+        '<label class="exportar-opcion">' +
+        '<input type="radio" name="exportar-datos-formato" ' +
+        'value="csv"' + (formatoDatos === "csv" ? " checked" : "") +
+        "><span><b>CSV</b><span>Para abrir en Excel en español " +
+        "o cargar en otra herramienta; declaración en líneas " +
+        "#.</span></span></label>" +
+        '<label class="exportar-opcion">' +
+        '<input type="radio" name="exportar-datos-formato" ' +
+        'value="xlsx"' +
+        (formatoDatos === "xlsx" ? " checked" : "") +
+        "><span><b>Excel</b><span>Hoja «Datos» lista para " +
+        "trabajar y hoja «Procedencia» con la declaración." +
+        "</span></span></label></fieldset>"
+      : "";
+    cuerpo.innerHTML = selectorDatos +
+      "<ul>" + lineas.join("") + "</ul>" +
       (formato === "png"
         ? "<p>Procedencia, frescura y recorte van impresos en " +
           "el pie de la imagen.</p>"
         : formato === "html"
           ? "<p>Procedencia, frescura y recorte van escritos " +
             "en el pie del archivo.</p>"
-          : "<p>Procedencia, frescura y recorte van impresos " +
-            "en el pie de cada página.</p>");
+          : formato === "datos"
+            ? "<p>Procedencia, frescura, recorte y total van " +
+              "escritos en el propio archivo de datos.</p>"
+            : "<p>Procedencia, frescura y recorte van impresos " +
+              "en el pie de cada página.</p>");
+    for (const radioDatos of cuerpo.querySelectorAll(
+        'input[name="exportar-datos-formato"]')) {
+      radioDatos.addEventListener("change", () => {
+        exportacionPanel.formatoDatos = radioDatos.value;
+        pintarPreparacionExportar(datos, true);
+      });
+    }
     const avisos = datos.avisos_datos || [];
     $("exportar-avisos").innerHTML = avisos.length
       ? '<div class="exportar-aviso"><strong>Antes de exportar, ' +
@@ -11096,14 +11162,9 @@ const PanelDashboard = (() => {
     }
     /* Tras una exportación el diálogo se cierra generando y los
        inputs quedan deshabilitados: al reabrir se rehabilitan
-       (título y formatos construidos), o no se podría cambiar
+       (título y formatos), o no se podría cambiar
        ni el título ni el formato en la segunda exportación. */
     for (const nodo of dialogo.querySelectorAll("input")) {
-      if (nodo.name === "exportar-formato" &&
-          nodo.value !== "pdf" && nodo.value !== "png" &&
-          nodo.value !== "html") {
-        continue;
-      }
       nodo.disabled = false;
     }
     actualizarBotonExportar();
@@ -11356,8 +11417,12 @@ const PanelDashboard = (() => {
     if (exportacionPanel.trabajando ||
         !exportacionPanel.preparacion) return;
     const formato = formatoExportar();
+    const formatoDatos = formatoDatosExportar();
     const nombreFormato = formato === "png"
-      ? "la imagen PNG" : formato === "html" ? "el HTML" : "el PDF";
+      ? "la imagen PNG" : formato === "html" ? "el HTML"
+      : formato === "datos"
+        ? (formatoDatos === "xlsx" ? "el Excel" : "el CSV")
+        : "el PDF";
     const titulo = $("exportar-titulo").value.trim();
     if (!titulo) {
       errorExportar("Pon un título al documento antes de " +
@@ -11381,20 +11446,31 @@ const PanelDashboard = (() => {
       : formato === "html"
         ? "Generando el HTML… Puedes cancelar; no se " +
           "descargará nada hasta que termine."
-        : "Generando el PDF… Puedes cancelar; no se descargará " +
-          "nada hasta que termine.";
+        : formato === "datos"
+          ? (formatoDatos === "xlsx"
+            ? "Generando el Excel… Puedes cancelar; no se " +
+              "descargará nada hasta que termine."
+            : "Generando el CSV… Puedes cancelar; no se " +
+              "descargará nada hasta que termine.")
+          : "Generando el PDF… Puedes cancelar; no se " +
+            "descargará nada hasta que termine.";
     anunciar(formato === "png"
       ? "Generando la imagen PNG de esta vista…"
       : formato === "html"
         ? "Generando el HTML de esta vista…"
-        : "Generando el PDF de esta vista…");
+        : formato === "datos"
+          ? (formatoDatos === "xlsx"
+            ? "Generando el Excel del detalle visible…"
+            : "Generando el CSV del detalle visible…")
+          : "Generando el PDF de esta vista…");
     const viejos = $("exportar-confirmar-viejos");
     const incluir = $("exportar-incluir-personales");
     try {
       const respuesta = await fetch(
         rutaExportarPanel(formato === "png"
           ? "/exportar-png" : formato === "html"
-            ? "/exportar-html" : "/exportar-pdf"), {
+            ? "/exportar-html" : formato === "datos"
+              ? "/exportar-datos" : "/exportar-pdf"), {
           method: "POST",
           headers: Object.assign(
             { "Content-Type": "application/json" },
@@ -11403,7 +11479,9 @@ const PanelDashboard = (() => {
             titulo,
             confirmar_datos_viejos: Boolean(viejos && viejos.checked),
             incluir_personales: Boolean(incluir && incluir.checked),
-            imagenes: capturarImagenesGraficos(formato),
+            formato_datos: formatoDatos,
+            imagenes: formato === "datos" ? []
+              : capturarImagenesGraficos(formato),
           })),
           signal: control.signal,
         });
@@ -11422,7 +11500,11 @@ const PanelDashboard = (() => {
       const nombre = coincidencia
         ? decodeURIComponent(coincidencia[1])
         : (formato === "png" ? "panel.png"
-          : formato === "html" ? "panel.html" : "panel.pdf");
+          : formato === "html" ? "panel.html"
+          : formato === "datos"
+            ? (formatoDatos === "xlsx" ? "panel.xlsx"
+              : "panel.csv")
+            : "panel.pdf");
       const enlace = document.createElement("a");
       enlace.href = URL.createObjectURL(await respuesta.blob());
       enlace.download = nombre;
@@ -11435,15 +11517,26 @@ const PanelDashboard = (() => {
       mensaje("mensaje-informes",
         (formato === "png" ? "Imagen PNG exportada: «"
           : formato === "html" ? "HTML exportado: «"
-            : "PDF exportado: «") + nombre + "», con el recorte, " +
-        "la procedencia y la frescura impresos. Es un archivo " +
-        "local para enviar" +
-        (formato === "png" ? " o pegar en un correo."
-          : formato === "html"
-            ? " y abrir en cualquier navegador, sin red."
-            : " o imprimir."), "exito");
+          : formato === "datos"
+            ? (formatoDatos === "xlsx" ? "Excel exportado: «"
+              : "CSV exportado: «")
+            : "PDF exportado: «") + nombre +
+        (formato === "datos"
+          ? "», con el detalle completo filtrado y su " +
+            "declaración de recorte, procedencia, frescura y " +
+            "total en el propio archivo. Es un archivo local " +
+            "para trabajar los datos o enviar."
+          : "», con el recorte, la procedencia y la frescura " +
+            "impresos. Es un archivo local para enviar" +
+            (formato === "png" ? " o pegar en un correo."
+              : formato === "html"
+                ? " y abrir en cualquier navegador, sin red."
+                : " o imprimir.")), "exito");
       anunciar((formato === "png" ? "Imagen PNG exportada: "
         : formato === "html" ? "HTML exportado: "
+        : formato === "datos"
+          ? (formatoDatos === "xlsx" ? "Excel exportado: "
+            : "CSV exportado: ")
           : "PDF exportado: ") + nombre);
     } catch (error) {
       if (error && error.name === "AbortError") {
@@ -11463,11 +11556,6 @@ const PanelDashboard = (() => {
       exportacionPanel.control = null;
       dialogo.removeAttribute("aria-busy");
       for (const nodo of dialogo.querySelectorAll("input")) {
-        if (nodo.name === "exportar-formato" &&
-            nodo.value !== "pdf" && nodo.value !== "png" &&
-            nodo.value !== "html") {
-          continue;
-        }
         nodo.disabled = false;
       }
       $("exportar-cancelar").textContent = "Cancelar";
