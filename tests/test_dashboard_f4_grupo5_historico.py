@@ -364,9 +364,10 @@ def test_p13_filtro_declarado_y_recorte_distinto_no_resta(entorno):
     assert "no son del mismo recorte" in fila["declaracion"]
 
 
-def _foto_sembrada(panel_id, pid, tomada_en, disparador="manual"):
+def _foto_sembrada(panel_id, pid, tomada_en, disparador="manual",
+                   sufijo=""):
     return {
-        "id": f"foto-{tomada_en.isoformat()}-{disparador}",
+        "id": f"foto-{tomada_en.isoformat()}-{disparador}{sufijo}",
         "panel_id": panel_id, "proyecto_id": pid,
         "disparador": disparador, "clave_periodo": None,
         "granularidad": None, "periodo_etiqueta": "marzo de 2026",
@@ -394,6 +395,47 @@ def test_p14_retencion_13_meses_en_el_borde(entorno):
         historico["retencion"]["texto"]
     assert historico["retencion"]["mas_antigua_hasta"] == \
         _sumar_meses(conserva, 13).isoformat()
+
+
+def test_correccion_orden_y_mas_antigua_por_tomada_en(entorno):
+    """QA 0.11.143: inserción desordenada no manda sobre tomada_en.
+
+    Se siembra primero la más reciente, después la más antigua y
+    luego una intermedia (reloj/restauración/inserción fuera de
+    orden): la lista va por fecha de toma descendente y «la más
+    antigua se conserva hasta» se calcula desde la toma más antigua
+    real, no desde la primera insertada.
+    """
+    servicio, _reloj = entorno
+    pid, _f, _s = _proyecto(servicio)
+    panel = servicio.crear_panel_arranque(pid)
+    reciente = datetime(2026, 4, 9, 10, 0, tzinfo=UTC)
+    antigua = datetime(2025, 6, 1, 10, 0, tzinfo=UTC)
+    intermedia = datetime(2026, 1, 15, 10, 0, tzinfo=UTC)
+    for tomada_en, sufijo in (
+            (reciente, "-a"), (antigua, ""), (intermedia, ""),
+            (reciente, "-b")):
+        servicio.repo.guardar_foto_panel_dashboard(_foto_sembrada(
+            panel["id"], pid, tomada_en, sufijo=sufijo))
+    historico = servicio.listar_fotos_panel(pid, panel["id"])
+    # Por tomada_en descendente; a igual toma, la insertada después
+    # primero (desempate determinista por orden de inserción).
+    assert [f["id"] for f in historico["fotos"]] == [
+        f"foto-{reciente.isoformat()}-manual-b",
+        f"foto-{reciente.isoformat()}-manual-a",
+        f"foto-{intermedia.isoformat()}-manual",
+        f"foto-{antigua.isoformat()}-manual",
+    ]
+    assert [f["tomada_en"] for f in historico["fotos"]] == [
+        reciente.isoformat(), reciente.isoformat(),
+        intermedia.isoformat(), antigua.isoformat()]
+    # La más antigua real es la de 2025-06-01: se conserva hasta
+    # 13 meses después (2026-07-01), no hasta la fecha de la
+    # primera insertada (2026-04-09 + 13 meses).
+    assert historico["retencion"]["mas_antigua_hasta"] == \
+        _sumar_meses(antigua, 13).isoformat()
+    assert "01/07/2026" in historico["retencion"]["texto"]
+    assert "09/05/2027" not in historico["retencion"]["texto"]
 
 
 def test_p15_inmutable_sin_restaurar(entorno):
@@ -535,10 +577,10 @@ def test_api_fotos_listar_guardar_comparar(entorno):
     assert cliente.get(f"{base}/no-existe/comparar").status_code in (400, 404)
 
 
-def test_version_01143():
+def test_version_01144():
     from etlmaster import __version__
 
-    assert __version__ == "0.11.143"
-    assert 'version = "0.11.143"' in \
+    assert __version__ == "0.11.144"
+    assert 'version = "0.11.144"' in \
         (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.143" in HTML
+    assert "dashboard.js?v=0.11.144" in HTML

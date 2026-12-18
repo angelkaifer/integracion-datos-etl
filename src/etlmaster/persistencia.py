@@ -2861,12 +2861,22 @@ class RepositorioSql:
         return True
 
     def listar_fotos_panel_dashboard(self, panel_id: str) -> list[dict]:
-        """Fotos históricas del panel, la más reciente primero."""
+        """Fotos históricas del panel, la tomada más tarde primero.
+
+        Manda ``tomada_en`` (fecha real de toma), no el orden de
+        inserción: una foto insertada después con toma anterior
+        (reloj corregido, restauración) no se pone por delante de
+        una tomada después. ``orden`` solo desempata a igual toma,
+        la insertada después primero. El texto ISO en UTC ordena
+        igual que el instante, como ya supone la purga por límite.
+        """
         with self.motor.connect() as conexion:
             filas = conexion.execute(
                 select(tabla_dashboard_fotos_panel)
                 .where(tabla_dashboard_fotos_panel.c.panel_id == panel_id)
-                .order_by(tabla_dashboard_fotos_panel.c.orden.desc())
+                .order_by(
+                    tabla_dashboard_fotos_panel.c.tomada_en.desc(),
+                    tabla_dashboard_fotos_panel.c.orden.desc())
             ).all()
         return [_foto_panel_de_fila(fila) for fila in filas]
 

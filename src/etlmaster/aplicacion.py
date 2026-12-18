@@ -14520,8 +14520,12 @@ class Servicio:
         arranque = self._arranque_dashboard(proyecto_id)
         mas_antigua_hasta = None
         if fotos:
+            # Desde la toma más antigua real, no desde la posición
+            # en la lista: si el orden de inserción no coincide con
+            # el de toma, «se conserva hasta» mentiría (QA 0.11.143).
             mas_antigua_hasta = _sumar_meses(
-                fotos[-1]["tomada_en"], RETENCION_MESES_FOTO_PANEL)
+                min(foto["tomada_en"] for foto in fotos),
+                RETENCION_MESES_FOTO_PANEL)
         definicion = validar_definicion(panel["definicion"])
         return {
             "panel": {

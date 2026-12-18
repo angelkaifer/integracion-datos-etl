@@ -254,7 +254,7 @@ def test_p11_sin_ejecutar_contexto_sin_ejecutado(servicio):
 
 
 def test_version_01136():
-    assert __version__ == "0.11.142"
-    assert 'version = "0.11.142"' in \
+    assert __version__ == "0.11.144"
+    assert 'version = "0.11.144"' in \
         (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.142" in HTML
+    assert "dashboard.js?v=0.11.144" in HTML

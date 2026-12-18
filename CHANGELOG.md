@@ -5,6 +5,21 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.144] - 2026-12-18
+
+### Corregido
+
+- Dashboard F4, Grupo 5 Histórico, corrección tras QA de 0.11.143
+  (18 cumple + 2 parciales de raíz común): la lista de fotos del
+  panel ordenaba por orden de inserción y no por fecha real de
+  toma, y «la más antigua se conserva hasta» se calculaba desde la
+  primera insertada, con lo que podía mentir si una foto se
+  insertaba después con toma anterior (reloj corregido,
+  restauración). La lista ordena ahora por `tomada_en` descendente
+  (el orden de inserción solo desempata a igual toma) y la fecha
+  de conservación se calcula desde la toma más antigua real, que
+  es la que la purga de 13 meses ya usaba. Sin tocar Programar.
+
 ## [0.11.143] - 2026-12-18
 
 ### Añadido
