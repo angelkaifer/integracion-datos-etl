@@ -5,6 +5,27 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.141] - 2026-12-18
+
+### Corregido
+
+- Dashboard F4, corrección 3 Grupo 4 tras la QA final de 0.11.140
+  (19 cumple · 1 parcial · 0 defecto; parcial P1): sin ninguna
+  fuente traíble (solo archivo, solo foto o base de datos de
+  archivo en el servicio web), la ayuda y el `aria-label` de
+  «Actualizar ahora» prometían «Trae datos nuevos de las fuentes
+  conectadas de esta salida ()…», con la lista vacía. Ahora
+  `textoAyudaActualizar` declara honestamente que ninguna fuente
+  de esa salida se puede traer desde ahí y que no traería datos
+  nuevos, nombra por clase lo que hay (archivos a recargar en
+  «2 · Llegada de datos», foto fija que no se actualiza, base de
+  datos de archivo que en el servicio web no se conecta) y dice
+  lo que sí se puede al pulsar: ir a Llegada si hay archivos o
+  solo recalcular con lo ya cargado, sin mover la llegada. Con
+  traíbles la promesa se conserva y la foto o la base de datos de
+  archivo en servidor presentes también se declaran en la ayuda.
+  Sin tocar Programar ni el diálogo al pulsar.
+
 ## [0.11.140] - 2026-12-18
 
 ### Corregido

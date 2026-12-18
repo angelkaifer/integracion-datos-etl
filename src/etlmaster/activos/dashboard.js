@@ -8527,16 +8527,53 @@ const PanelDashboard = (() => {
         .includes(claseReconsulta(f)));
     const archivos = fuentes.filter((f) =>
       claseReconsulta(f) === "archivo");
-    let texto = "Trae datos nuevos de las fuentes conectadas de " +
-      "esta salida (" + traibles.map((f) => "«" + f.nombre + "»")
-        .join(", ") + ") y después recalcula las cifras. " +
-      "«▶ Ejecutar transformación» solo recalcula con lo ya cargado.";
+    const fotos = fuentes.filter((f) => claseReconsulta(f) === "foto");
+    const noEnServidor = fuentes.filter((f) =>
+      claseReconsulta(f) === "no_en_servidor");
+    const nombres = (lista) => lista.map((f) =>
+      "«" + f.nombre + "»").join(", ");
+    /* Lo no traíble se declara por clase y nombre, con las mismas
+       palabras del diálogo al pulsar (P6), haya o no traíbles. */
+    let declaraciones = "";
     if (archivos.length) {
-      texto += " Los archivos (" + archivos.map((f) =>
-        "«" + f.nombre + "»").join(", ") + ") se vuelven a cargar " +
-        "en «2 · Llegada de datos»: desde aquí no se traen.";
+      declaraciones += " Los archivos (" + nombres(archivos) +
+        ") se vuelven a cargar en «2 · Llegada de datos»: " +
+        "desde aquí no se traen.";
     }
-    return texto;
+    if (fotos.length) {
+      declaraciones += fotos.length === 1
+        ? " La foto fija (" + nombres(fotos) + ") no se actualiza."
+        : " Las fotos fijas (" + nombres(fotos) +
+          ") no se actualizan.";
+    }
+    if (noEnServidor.length) {
+      declaraciones += noEnServidor.length === 1
+        ? " La base de datos de archivo (" + nombres(noEnServidor) +
+          ") en el servicio web no se conecta a archivos del " +
+          "servidor."
+        : " Las bases de datos de archivo (" +
+          nombres(noEnServidor) + ") en el servicio web no se " +
+          "conectan a archivos del servidor.";
+    }
+    if (!traibles.length) {
+      /* Sin traíbles la ayuda no promete traer de una lista vacía
+         (parcial P1, QA final 0.11.140): declara que ninguna se
+         trae desde aquí y lo que sí se puede al pulsar. */
+      return "Ninguna fuente de esta salida se puede traer desde " +
+        "aquí, así que «Actualizar ahora» no traería datos " +
+        "nuevos." + declaraciones + (archivos.length
+          ? " Al pulsar puedes ir a «2 · Llegada de datos» o solo " +
+            "recalcular con lo ya cargado, sin que la llegada de " +
+            "ninguna fuente se mueva."
+          : " Al pulsar puedes solo recalcular con lo ya cargado, " +
+            "sin que la llegada de ninguna fuente se mueva.") +
+        " «▶ Ejecutar transformación» también solo recalcula con " +
+        "lo ya cargado.";
+    }
+    return "Trae datos nuevos de las fuentes conectadas de " +
+      "esta salida (" + nombres(traibles) + ") y después " +
+      "recalcula las cifras. «▶ Ejecutar transformación» " +
+      "solo recalcula con lo ya cargado." + declaraciones;
   }
   function botonActualizarHtml(contexto) {
     const fuentes = (contexto.reloj && contexto.reloj.fuentes) ||

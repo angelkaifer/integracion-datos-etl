@@ -849,8 +849,98 @@ def test_p4_confirmar_lee_contrasena_antes_de_cerrar_y_borra():
     assert segundo == {"lanzo": True, "resto": "", "cerrado": True}
 
 
-def test_version_01140():
-    assert __version__ == "0.11.140"
-    assert 'version = "0.11.140"' in \
+def test_p1_ayuda_sin_traibles_no_promete_traer_de_lista_vacia():
+    """P1 (parcial QA final 0.11.140): sin ninguna traíble, el
+    title/aria-label decía «Trae datos nuevos de las fuentes
+    conectadas de esta salida ()…», promesa de traer con la lista
+    vacía. Sonda Node con claseReconsulta + textoAyudaActualizar
+    reales extraídas de dashboard.js, fuentes sembradas por clase:
+    sin traíbles debe declarar que ninguna se puede traer desde
+    aquí, nombrar cada clase presente y ofrecer Llegada (si hay
+    archivos) o solo recalcular; con traíbles conserva la promesa
+    con su lista y declara foto/BD de archivo en servidor si están.
+    Con el texto viejo reproduce el «()» de la QA."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("sin node para la sonda JS")
+    funciones = "function claseReconsulta" + JS.split(
+        "function claseReconsulta", 1)[1].split(
+        "function botonActualizarHtml", 1)[0]
+    casos = {
+        "solo_archivo": [{"nombre": "solo.csv",
+                          "reconsulta": "archivo"}],
+        "solo_foto": [{"nombre": "foto-enero",
+                       "reconsulta": "foto"}],
+        "solo_no_en_servidor": [{"nombre": "ventas.db",
+                                 "reconsulta": "no_en_servidor"}],
+        "archivo_y_foto": [
+            {"nombre": "solo.csv", "reconsulta": "archivo"},
+            {"nombre": "foto-enero", "reconsulta": "foto"}],
+        "mixta": [
+            {"nombre": "ventas.csv", "reconsulta": "directa"},
+            {"nombre": "solo.csv", "reconsulta": "archivo"},
+            {"nombre": "foto-enero", "reconsulta": "foto"},
+            {"nombre": "ventas.db", "reconsulta": "no_en_servidor"}],
+        "traible_sola": [{"nombre": "ventas.csv",
+                          "reconsulta": "directa"}],
+    }
+    guion = (
+        funciones
+        + "const casos = " + json.dumps(casos) + ";\n"
+        + "const salida = {};\n"
+        + "for (const [nombre, fuentes] of Object.entries(casos)) {\n"
+        + "  salida[nombre] = textoAyudaActualizar(fuentes);\n}\n"
+        + "console.log(JSON.stringify(salida));\n")
+    salida = subprocess.run(
+        [node, "-e", guion], capture_output=True, text=True,
+        timeout=30, check=False)
+    assert salida.returncode == 0, salida.stderr
+    textos = json.loads(salida.stdout)
+    for nombre in ("solo_archivo", "solo_foto",
+                   "solo_no_en_servidor", "archivo_y_foto"):
+        texto = textos[nombre]
+        assert "()" not in texto, (nombre, texto)
+        assert not texto.startswith("Trae datos nuevos"), (nombre, texto)
+        assert "Ninguna fuente de esta salida se puede traer " \
+            "desde aquí" in texto, (nombre, texto)
+        assert "no traería datos nuevos" in texto, (nombre, texto)
+        assert "solo recalcular con lo ya cargado" in texto, \
+            (nombre, texto)
+        assert "sin que la llegada de ninguna fuente se mueva" \
+            in texto, (nombre, texto)
+        assert "«▶ Ejecutar transformación» también solo recalcula" \
+            in texto, (nombre, texto)
+    assert "Los archivos («solo.csv») se vuelven a cargar en " \
+        "«2 · Llegada de datos»: desde aquí no se traen" \
+        in textos["solo_archivo"]
+    assert "Al pulsar puedes ir a «2 · Llegada de datos» o solo " \
+        "recalcular" in textos["solo_archivo"]
+    assert "La foto fija («foto-enero») no se actualiza" \
+        in textos["solo_foto"]
+    assert "ir a «2 · Llegada de datos»" not in textos["solo_foto"]
+    assert "La base de datos de archivo («ventas.db») en el " \
+        "servicio web no se conecta a archivos del servidor" \
+        in textos["solo_no_en_servidor"]
+    assert "ir a «2 · Llegada de datos»" \
+        not in textos["solo_no_en_servidor"]
+    assert "«solo.csv»" in textos["archivo_y_foto"]
+    assert "«foto-enero»" in textos["archivo_y_foto"]
+    mixta = textos["mixta"]
+    assert mixta.startswith(
+        "Trae datos nuevos de las fuentes conectadas de esta "
+        "salida («ventas.csv») y después recalcula las cifras.")
+    assert "Los archivos («solo.csv»)" in mixta
+    assert "La foto fija («foto-enero») no se actualiza" in mixta
+    assert "La base de datos de archivo («ventas.db»)" in mixta
+    assert textos["traible_sola"] == (
+        "Trae datos nuevos de las fuentes conectadas de esta "
+        "salida («ventas.csv») y después recalcula las cifras. "
+        "«▶ Ejecutar transformación» solo recalcula con lo ya "
+        "cargado.")
+
+
+def test_version_01141():
+    assert __version__ == "0.11.141"
+    assert 'version = "0.11.141"' in \
         (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.140" in HTML
+    assert "dashboard.js?v=0.11.141" in HTML
