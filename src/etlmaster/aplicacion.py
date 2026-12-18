@@ -86,6 +86,7 @@ from etlmaster.dashboard_exportacion import (
     sin_enlaces_ni_rutas,
 )
 from etlmaster.dashboard_exportacion_pdf import escribir_pdf_panel
+from etlmaster.dashboard_exportacion_png import escribir_png_panel
 from etlmaster.dashboard_paneles import (
     MAX_PANELES_PROYECTO,
     MAX_VERSIONES_PANEL,
@@ -15500,7 +15501,53 @@ class Servicio:
         foto_comparada_id: str | None = None,
         imagenes: Any = None,
     ) -> tuple[bytes, str, str]:
-        """PDF A4 apaisado + anexo desde la foto G1 (F5 G2).
+        """PDF A4 apaisado + anexo desde la foto G1 (F5 G2)."""
+        return self._exportar_panel_documento(
+            proyecto_id, panel_id, "pdf", definicion=definicion,
+            titulo=titulo,
+            confirmar_datos_viejos=confirmar_datos_viejos,
+            incluir_personales=incluir_personales,
+            foto_comparada_id=foto_comparada_id, imagenes=imagenes)
+
+    def exportar_panel_png(
+        self,
+        proyecto_id: str,
+        panel_id: str,
+        definicion: Any = None,
+        titulo: str = "",
+        confirmar_datos_viejos: bool = False,
+        incluir_personales: bool = False,
+        foto_comparada_id: str | None = None,
+        imagenes: Any = None,
+    ) -> tuple[bytes, str, str]:
+        """Imagen PNG documento en claro desde la foto G1 (F5 G3).
+
+        Panel entero recomponido en claro con pie de procedencia
+        (D5 A), no captura de la ventana: las imágenes de gráfico
+        llegan capturadas en claro por el cliente aunque la app
+        esté en oscuro. Mismas confirmaciones y misma red de
+        personales que el PDF. Sin registro todavía (G6/D8).
+        """
+        return self._exportar_panel_documento(
+            proyecto_id, panel_id, "png", definicion=definicion,
+            titulo=titulo,
+            confirmar_datos_viejos=confirmar_datos_viejos,
+            incluir_personales=incluir_personales,
+            foto_comparada_id=foto_comparada_id, imagenes=imagenes)
+
+    def _exportar_panel_documento(
+        self,
+        proyecto_id: str,
+        panel_id: str,
+        formato: str,
+        definicion: Any = None,
+        titulo: str = "",
+        confirmar_datos_viejos: bool = False,
+        incluir_personales: bool = False,
+        foto_comparada_id: str | None = None,
+        imagenes: Any = None,
+    ) -> tuple[bytes, str, str]:
+        """Documento (PDF G2 o PNG G3) desde la foto G1.
 
         Textos, cifras y pie salen de la foto compuesta en
         servidor; las imágenes son las de los gráficos ECharts
@@ -15510,10 +15557,12 @@ class Servicio:
         declara en su hueco: los píxeles no tapan personales que
         la foto sí tapa en texto. Sin registro todavía (G6/D8).
         """
+        nombre_formato = "el PDF" if formato == "pdf" \
+            else "la imagen PNG"
         if not isinstance(titulo, str) or not titulo.strip():
             raise ValueError(
-                "Pon un título al documento antes de exportar el "
-                "PDF: no se ha generado nada.")
+                "Pon un título al documento antes de exportar "
+                f"{nombre_formato}: no se ha generado nada.")
         if len(titulo.strip()) > 160:
             raise ValueError(
                 "El título del documento es demasiado largo "
@@ -15535,9 +15584,9 @@ class Servicio:
             if not isinstance(entrada, dict):
                 raise ValueError(
                     "Las imágenes de los gráficos no han llegado "
-                    "como se esperaba: no se ha generado el PDF. "
-                    "Vuelve a intentarlo desde la ventana de "
-                    "exportar.")
+                    f"como se esperaba: no se ha generado "
+                    f"{nombre_formato}. Vuelve a intentarlo desde "
+                    "la ventana de exportar.")
             pieza_id = entrada.get("pieza_id")
             pieza = piezas_por_id.get(pieza_id)
             if pieza is None or pieza.get("tipo") != "grafico":
@@ -15567,11 +15616,17 @@ class Servicio:
                 descartadas.add(pieza_id)
                 continue
             imagenes_png[pieza_id] = png
-        contenido = escribir_pdf_panel(
-            foto, titulo.strip(), imagenes_png, descartadas)
+        if formato == "pdf":
+            contenido = escribir_pdf_panel(
+                foto, titulo.strip(), imagenes_png, descartadas)
+            mime = "application/pdf"
+        else:
+            contenido = escribir_png_panel(
+                foto, titulo.strip(), imagenes_png, descartadas)
+            mime = "image/png"
         nombre = _nombre_copia_congelada(
-            titulo.strip(), "pdf", self._ahora())
-        return contenido, nombre, "application/pdf"
+            titulo.strip(), formato, self._ahora())
+        return contenido, nombre, mime
 
     def _detalles_informes_dashboard(self, proyecto_id: str) -> list[dict]:
         """Detalle calculado de cada informe enviado al dashboard."""

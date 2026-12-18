@@ -5,6 +5,29 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.150] - 2026-12-18
+
+### Añadido
+
+- Dashboard F5 Grupo 3: imagen PNG de la vista desde la ventana
+  «Exportar esta vista como documento» (visual A, D5 A). No es una
+  captura de la ventana: el panel entero se recompone en servidor
+  como documento en claro de 1.600 px (fondo papel, todas las
+  piezas aunque en pantalla haya scroll, también con la app en
+  tema oscuro: los gráficos se capturan en claro), desde la foto
+  G1 sin recalcular cifras, con cabecera de recorte, leyenda con
+  valores junto a cada gráfico y pie de procedencia, frescura y
+  recorte entero para pegar en un correo o una presentación.
+  Personales ocultos y listados por defecto, inclusión solo
+  marcando y confirmando, datos viejos confirmando con aviso
+  impreso, generando dice que trabaja y se puede cancelar sin
+  descargar nada; un carácter que la fuente del documento no
+  puede escribir rechaza en llano y un panel demasiado largo para
+  una imagen legible sugiere el PDF en vez de cortarse. Sin
+  metadatos de texto en la imagen, sin registro de exportación
+  todavía (G6) y sin tocar Programar. Pendiente de QA ciega del
+  grupo; no se declara cierre.
+
 ## [0.11.149] - 2026-12-18
 
 ### Añadido

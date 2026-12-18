@@ -10879,11 +10879,13 @@ const PanelDashboard = (() => {
       "guarda el panel para que quede así.");
   }
   /* ---------- F5 G2 · Exportar esta vista como documento ----------
-     Ventana flotante A: PDF A4 apaisado + anexo ya construido;
-     PNG/HTML/CSV se declaran aún no. La verdad la compone el
-     servidor desde la foto G1 con la definición viva tal como se
-     ve; el cliente solo entrega la imagen de cada gráfico
-     ECharts (D4 A) y las confirmaciones D7/personales. */
+     Ventana flotante A: PDF A4 apaisado + anexo (G2) e imagen
+     PNG documento en claro (G3, D5 A) ya construidos; HTML/CSV
+     se declaran aún no. La verdad la compone el servidor desde
+     la foto G1 con la definición viva tal como se ve; el cliente
+     solo entrega la imagen de cada gráfico ECharts (D4 A; para
+     PNG capturada en claro aunque la app esté en oscuro) y las
+     confirmaciones D7/personales. */
   function rutaExportarPanel(sufijo) {
     return rutaPaneles() + "/" + encodeURIComponent(PD.panel.id) +
       sufijo;
@@ -10900,9 +10902,16 @@ const PanelDashboard = (() => {
     caja.textContent = texto || "";
     caja.hidden = !texto;
   }
+  function formatoExportar() {
+    const elegido = document.querySelector(
+      'input[name="exportar-formato"]:checked');
+    return elegido && elegido.value === "png" ? "png" : "pdf";
+  }
   function actualizarBotonExportar() {
     const boton = $("exportar-confirmar");
     if (!boton) return;
+    boton.textContent = formatoExportar() === "png"
+      ? "Exportar imagen PNG" : "Exportar PDF";
     const preparacion = exportacionPanel.preparacion;
     const titulo = ($("exportar-titulo") || {}).value || "";
     const viejos = $("exportar-confirmar-viejos");
@@ -10915,8 +10924,18 @@ const PanelDashboard = (() => {
       Boolean(incluir && incluir.checked &&
         !(confirmarPersonales && confirmarPersonales.checked));
   }
-  function pintarPreparacionExportar(datos) {
+  function pintarPreparacionExportar(datos, conservar) {
     exportacionPanel.preparacion = datos;
+    const formato = formatoExportar();
+    const antes = conservar ? {
+      titulo: $("exportar-titulo").value,
+      viejos: Boolean($("exportar-confirmar-viejos") &&
+        $("exportar-confirmar-viejos").checked),
+      incluir: Boolean($("exportar-incluir-personales") &&
+        $("exportar-incluir-personales").checked),
+      confirmar: Boolean($("exportar-confirmar-personales") &&
+        $("exportar-confirmar-personales").checked),
+    } : null;
     const cuerpo = $("exportar-incluye-cuerpo");
     const lineas = [];
     for (const linea of datos.recorte_declarado || []) {
@@ -10946,16 +10965,24 @@ const PanelDashboard = (() => {
         "</li>");
     }
     if (datos.detalle && datos.detalle.declaracion) {
-      lineas.push("<li>Detalle en el anexo: " +
+      lineas.push("<li>" + (formato === "png"
+        ? "Detalle declarado en la imagen, sin filas: "
+        : "Detalle en el anexo: ") +
         escapar(datos.detalle.declaracion) + "</li>");
     }
     if (datos.comparacion_foto) {
       lineas.push("<li>" +
         escapar(datos.comparacion_foto.declaracion || "") + "</li>");
     }
-    lineas.push("<li>Los gráficos van como imagen tal como se ven, " +
-      "con sus cifras exactas escritas desde los datos en la " +
-      "leyenda y en el anexo.</li>");
+    lineas.push(formato === "png"
+      ? "<li>La imagen es el panel entero como documento en " +
+        "claro, con todas las piezas aunque en pantalla haya " +
+        "scroll; los gráficos van capturados en claro aunque la " +
+        "app esté en oscuro, con sus cifras exactas escritas " +
+        "desde los datos en la leyenda.</li>"
+      : "<li>Los gráficos van como imagen tal como se ven, " +
+        "con sus cifras exactas escritas desde los datos en la " +
+        "leyenda y en el anexo.</li>");
     const ocultadas = (datos.personales &&
       datos.personales.ocultadas) || [];
     if (ocultadas.length) {
@@ -10970,8 +10997,11 @@ const PanelDashboard = (() => {
         "detección: revísalo antes de entregar el documento.</li>");
     }
     cuerpo.innerHTML = "<ul>" + lineas.join("") + "</ul>" +
-      "<p>Procedencia, frescura y recorte van impresos en el pie " +
-      "de cada página.</p>";
+      (formato === "png"
+        ? "<p>Procedencia, frescura y recorte van impresos en " +
+          "el pie de la imagen.</p>"
+        : "<p>Procedencia, frescura y recorte van impresos en " +
+          "el pie de cada página.</p>");
     const avisos = datos.avisos_datos || [];
     $("exportar-avisos").innerHTML = avisos.length
       ? '<div class="exportar-aviso"><strong>Antes de exportar, ' +
@@ -10987,7 +11017,8 @@ const PanelDashboard = (() => {
       ? '<label class="exportar-confirmar">' +
         '<input type="checkbox" id="exportar-incluir-personales">' +
         "<span>Incluir también las columnas personales (" +
-        escapar(ocultadas.join(", ")) + ") en el PDF.</span></label>" +
+        escapar(ocultadas.join(", ")) +
+        ") en el documento.</span></label>" +
         '<div class="exportar-aviso" id="exportar-confirmar-' +
         'personales-caja" hidden>' +
         '<label class="exportar-confirmar">' +
@@ -11012,7 +11043,19 @@ const PanelDashboard = (() => {
     if (confirmarPersonales) confirmarPersonales.addEventListener(
       "change", actualizarBotonExportar);
     const titulo = $("exportar-titulo");
-    if (titulo && datos.titulo_sugerido) {
+    if (antes) {
+      titulo.value = antes.titulo;
+      const viejosCaja = $("exportar-confirmar-viejos");
+      if (viejosCaja) viejosCaja.checked = antes.viejos;
+      const incluirCaja = $("exportar-incluir-personales");
+      if (incluirCaja) {
+        incluirCaja.checked = antes.incluir;
+        const caja = $("exportar-confirmar-personales-caja");
+        if (caja) caja.hidden = !antes.incluir;
+        const confirmarCaja = $("exportar-confirmar-personales");
+        if (confirmarCaja) confirmarCaja.checked = antes.confirmar;
+      }
+    } else if (titulo && datos.titulo_sugerido) {
       titulo.value = datos.titulo_sugerido;
     }
     $("exportar-estado").textContent = "";
@@ -11028,6 +11071,22 @@ const PanelDashboard = (() => {
     $("exportar-avisos").innerHTML = "";
     $("exportar-personales").innerHTML = "";
     $("exportar-titulo").value = (PD.panel && PD.panel.nombre) || "";
+    for (const radio of dialogo.querySelectorAll(
+        'input[name="exportar-formato"]')) {
+      radio.checked = radio.value === "pdf";
+    }
+    /* Tras una exportación el diálogo se cierra generando y los
+       inputs quedan deshabilitados: al reabrir se rehabilitan
+       (título y formatos construidos), o no se podría cambiar
+       ni el título ni el formato en la segunda exportación. */
+    for (const nodo of dialogo.querySelectorAll("input")) {
+      if (nodo.name === "exportar-formato" &&
+          nodo.value !== "pdf" && nodo.value !== "png") {
+        continue;
+      }
+      nodo.disabled = false;
+    }
+    actualizarBotonExportar();
     $("exportar-confirmar").disabled = true;
     $("exportar-cancelar").textContent = "Cancelar";
     abrirDialogoDashboard(dialogo);
@@ -11061,7 +11120,8 @@ const PanelDashboard = (() => {
       }
       pintarPreparacionExportar(datos);
       anunciar("Exportar esta vista como documento: revisa qué " +
-        "incluye y pulsa «Exportar PDF».");
+        "incluye y pulsa «" + (formatoExportar() === "png"
+          ? "Exportar imagen PNG" : "Exportar PDF") + "».");
     } catch (error) {
       if (secuencia !== exportacionPanel.secuencia || !dialogo.open) {
         return;
@@ -11075,7 +11135,159 @@ const PanelDashboard = (() => {
         error.message);
     }
   }
-  function capturarImagenesGraficos() {
+  function capturarGraficoEnClaro(grafico) {
+    /* D5: el documento PNG va en claro aunque la app esté en
+       oscuro; la captura oscura sobre papel sería ilegible. Se
+       repinta la opción en una instancia temporal sin tema
+       oscuro, fondo blanco, paleta clara y textos oscuros. Si
+       algo falla, la pieza va sin imagen declarada con su
+       leyenda exacta: nunca imagen oscura en el documento. */
+    if (!window.echarts) return null;
+    const opcion = JSON.parse(JSON.stringify(
+      grafico.getOption() || {}));
+    opcion.animation = false;
+    opcion.backgroundColor = "#ffffff";
+    const paletaClara = ["#155e75", "#c2410c", "#166534",
+      "#6d28d9", "#9d174d", "#92400e"];
+    opcion.color = paletaClara;
+    /* Tamaños de documento: la instancia temporal es más grande
+       que la tarjeta de pantalla y la imagen se lee en un correo
+       a mitad de ancho; con los tamaños de pantalla las
+       etiquetas salían diminutas (mirado en el PNG de G3). */
+    opcion.textStyle = Object.assign({}, opcion.textStyle,
+      { color: "#1c2b33", fontSize: 22 });
+    if (opcion.grid && typeof opcion.grid === "object" &&
+        !Array.isArray(opcion.grid)) {
+      opcion.grid = Object.assign({}, opcion.grid,
+        { left: 116, right: 44, top: 44, bottom: 76,
+          containLabel: true });
+    }
+    const ejes = [].concat(opcion.xAxis || [], opcion.yAxis || []);
+    for (const eje of ejes) {
+      if (!eje || typeof eje !== "object") continue;
+      eje.axisLabel = Object.assign({}, eje.axisLabel,
+        { color: "#334155", fontSize: 20, hideOverlap: true });
+      if (eje.type === "category") {
+        eje.axisLabel.rotate = 25;
+        delete eje.axisLabel.interval;
+      }
+      eje.nameTextStyle = Object.assign({}, eje.nameTextStyle,
+        { color: "#334155", fontSize: 20 });
+      eje.axisLine = Object.assign({}, eje.axisLine, {
+        lineStyle: Object.assign(
+          {}, eje.axisLine && eje.axisLine.lineStyle,
+          { color: "#94a3b8" }) });
+      eje.splitLine = Object.assign({}, eje.splitLine, {
+        lineStyle: Object.assign(
+          {}, eje.splitLine && eje.splitLine.lineStyle,
+          { color: "#e2e8f0" }) });
+    }
+    for (const grupo of [opcion.legend, opcion.title,
+                         opcion.visualMap]) {
+      for (const parte of [].concat(grupo || [])) {
+        if (parte && typeof parte === "object") {
+          parte.textStyle = Object.assign({}, parte.textStyle,
+            { color: "#1c2b33", fontSize: 20 });
+        }
+      }
+    }
+    const series = [].concat(opcion.series || []);
+    if (series.some((s) => s && s.type === "map")) {
+      /* El visualMap heredado trae la escala del tema oscuro y
+         no se deja pisar de forma fiable en el repintado: se
+         quita y cada territorio lleva su color de la escala
+         clara calculado desde su valor. La leyenda escrita con
+         valores manda; la escala Más/Menos no se enseñaba en
+         la tarjeta. */
+      delete opcion.visualMap;
+      const mezclar = (desde, hasta, fraccion) => {
+        const canal = (a, b) => Math.round(
+          a + (b - a) * fraccion).toString(16).padStart(2, "0");
+        return "#" + canal(desde[0], hasta[0]) +
+          canal(desde[1], hasta[1]) + canal(desde[2], hasta[2]);
+      };
+      for (const serie of series) {
+        if (!serie || serie.type !== "map") continue;
+        const valores = [].concat(serie.data || [])
+          .map((d) => d && Number(d.value))
+          .filter((v) => Number.isFinite(v));
+        const minimo = Math.min(0, ...valores);
+        const maximo = Math.max(1, ...valores);
+        for (const dato of [].concat(serie.data || [])) {
+          if (!dato || typeof dato !== "object" ||
+              !Number.isFinite(Number(dato.value))) continue;
+          const fraccion = maximo > minimo
+            ? (Number(dato.value) - minimo) / (maximo - minimo)
+            : 1;
+          dato.itemStyle = Object.assign({}, dato.itemStyle, {
+            areaColor: mezclar([226, 232, 240], [21, 94, 117],
+                               Math.min(Math.max(fraccion, 0), 1)),
+            borderColor: "#94a3b8",
+          });
+        }
+      }
+    }
+    series.forEach((serie, indice) => {
+      if (!serie || typeof serie !== "object") return;
+      const color = paletaClara[indice % paletaClara.length];
+      if (serie.label) {
+        serie.label = Object.assign({}, serie.label,
+          { color: "#1c2b33", fontSize: 20 });
+      }
+      if (serie.type === "line" || serie.type === "bar" ||
+          serie.type === "scatter") {
+        serie.itemStyle = Object.assign({}, serie.itemStyle,
+          { color });
+        serie.lineStyle = Object.assign({}, serie.lineStyle,
+          { color, width: 4, opacity: 1 });
+        if (serie.type === "line") serie.symbolSize = 11;
+      }
+      if (serie.type === "map") {
+        serie.itemStyle = Object.assign({}, serie.itemStyle,
+          { areaColor: "#f1f5f9", borderColor: "#94a3b8" });
+        if (serie.label) serie.label.fontSize = 16;
+      }
+      /* Atenuados de pantalla (cruce/periodo no elegido) a
+         opacidad legible en papel: el elegido sigue marcado en
+         ámbar y la leyenda escrita manda en las cifras. */
+      for (const dato of [].concat(serie.data || [])) {
+        if (dato && typeof dato === "object" && dato.itemStyle &&
+            typeof dato.itemStyle.opacity === "number" &&
+            dato.itemStyle.opacity < 0.85) {
+          dato.itemStyle.opacity = 0.85;
+        }
+        if (dato && typeof dato === "object" &&
+            typeof dato.symbolSize === "number") {
+          dato.symbolSize = Math.max(dato.symbolSize * 2, 11);
+        }
+      }
+    });
+    /* Tamaño temporal según el aspecto de la tarjeta: un lienzo
+       fijo 1000x600 dejaba el mapa diminuto en su caja y las
+       etiquetas de la tendencia a mitad de tamaño relativo. */
+    const anchoTemp = Math.round(Math.min(Math.max(
+      (grafico.getWidth() || 500) * 2.2, 700), 1200));
+    const altoTemp = Math.round(Math.min(Math.max(
+      (grafico.getHeight() || 300) * 2.2, 420), 700));
+    const nodo = document.createElement("div");
+    nodo.style.cssText = "position:fixed;left:-10000px;top:0;" +
+      "width:" + anchoTemp + "px;height:" + altoTemp +
+      "px;background:#ffffff";
+    document.body.appendChild(nodo);
+    let temporal = null;
+    try {
+      temporal = window.echarts.init(nodo, null,
+        { renderer: "canvas", width: anchoTemp, height: altoTemp });
+      temporal.setOption(opcion);
+      return temporal.getDataURL({
+        type: "png", pixelRatio: 1.5, backgroundColor: "#ffffff",
+      });
+    } finally {
+      if (temporal) temporal.dispose();
+      nodo.remove();
+    }
+  }
+  function capturarImagenesGraficos(formato) {
     const preparacion = exportacionPanel.preparacion || {};
     const ocultadas = new Set((preparacion.personales &&
       preparacion.personales.ocultadas) || []);
@@ -11095,10 +11307,24 @@ const PanelDashboard = (() => {
         continue;
       }
       try {
-        const url = grafico.getDataURL({
-          type: "png", pixelRatio: 2,
-          backgroundColor: oscuro ? "#242a32" : "#ffffff",
-        });
+        let url = null;
+        if (formato === "png") {
+          try {
+            url = capturarGraficoEnClaro(grafico);
+          } catch (e) {
+            /* En claro, la captura de pantalla sigue valiendo;
+               en oscuro no: iría ilegible sobre papel y la
+               pieza va sin imagen declarada. */
+            if (oscuro) throw e;
+          }
+        }
+        if (!url) {
+          url = grafico.getDataURL({
+            type: "png", pixelRatio: 2,
+            backgroundColor: formato === "png" || !oscuro
+              ? "#ffffff" : "#242a32",
+          });
+        }
         if (url && url.length <= 3400000) {
           imagenes.push({ pieza_id: pieza.id, png_base64: url });
         }
@@ -11106,14 +11332,17 @@ const PanelDashboard = (() => {
     }
     return imagenes;
   }
-  async function exportarPdfPanel() {
+  async function exportarDocumentoPanel() {
     const dialogo = $("dialogo-exportar-panel");
     if (exportacionPanel.trabajando ||
         !exportacionPanel.preparacion) return;
+    const formato = formatoExportar();
+    const nombreFormato = formato === "png"
+      ? "la imagen PNG" : "el PDF";
     const titulo = $("exportar-titulo").value.trim();
     if (!titulo) {
       errorExportar("Pon un título al documento antes de " +
-        "exportar el PDF: no se ha generado nada.");
+        "exportar " + nombreFormato + ": no se ha generado nada.");
       $("exportar-titulo").focus({ preventScroll: true });
       return;
     }
@@ -11127,15 +11356,20 @@ const PanelDashboard = (() => {
       nodo.disabled = true;
     }
     $("exportar-cancelar").textContent = "Cancelar la exportación";
-    $("exportar-estado").textContent =
-      "Generando el PDF… Puedes cancelar; no se descargará nada " +
-      "hasta que termine.";
-    anunciar("Generando el PDF de esta vista…");
+    $("exportar-estado").textContent = formato === "png"
+      ? "Generando la imagen PNG… Puedes cancelar; no se " +
+        "descargará nada hasta que termine."
+      : "Generando el PDF… Puedes cancelar; no se descargará " +
+        "nada hasta que termine.";
+    anunciar(formato === "png"
+      ? "Generando la imagen PNG de esta vista…"
+      : "Generando el PDF de esta vista…");
     const viejos = $("exportar-confirmar-viejos");
     const incluir = $("exportar-incluir-personales");
     try {
       const respuesta = await fetch(
-        rutaExportarPanel("/exportar-pdf"), {
+        rutaExportarPanel(formato === "png"
+          ? "/exportar-png" : "/exportar-pdf"), {
           method: "POST",
           headers: Object.assign(
             { "Content-Type": "application/json" },
@@ -11144,7 +11378,7 @@ const PanelDashboard = (() => {
             titulo,
             confirmar_datos_viejos: Boolean(viejos && viejos.checked),
             incluir_personales: Boolean(incluir && incluir.checked),
-            imagenes: capturarImagenesGraficos(),
+            imagenes: capturarImagenesGraficos(formato),
           })),
           signal: control.signal,
         });
@@ -11152,8 +11386,8 @@ const PanelDashboard = (() => {
         const datos = await respuesta.json().catch(() => null);
         const texto = datos && (datos.detalle || datos.detail);
         throw new Error(texto && typeof texto === "string" ? texto
-          : "Algo ha fallado y no se ha generado el PDF. " +
-            "Inténtalo de nuevo.");
+          : "Algo ha fallado y no se ha generado " +
+            nombreFormato + ". Inténtalo de nuevo.");
       }
       const cabecera = respuesta.headers.get(
         "Content-Disposition") || "";
@@ -11161,7 +11395,8 @@ const PanelDashboard = (() => {
         /filename\*=UTF-8''([^;]+)/) ||
         cabecera.match(/filename="([^"]+)"/);
       const nombre = coincidencia
-        ? decodeURIComponent(coincidencia[1]) : "panel.pdf";
+        ? decodeURIComponent(coincidencia[1])
+        : (formato === "png" ? "panel.png" : "panel.pdf");
       const enlace = document.createElement("a");
       enlace.href = URL.createObjectURL(await respuesta.blob());
       enlace.download = nombre;
@@ -11172,10 +11407,14 @@ const PanelDashboard = (() => {
       exportacionPanel.cierreAnunciado = true;
       if (dialogo.open) dialogo.close();
       mensaje("mensaje-informes",
-        "PDF exportado: «" + nombre + "», con el recorte, la " +
-        "procedencia y la frescura impresos. Es un archivo local " +
-        "para enviar o imprimir.", "exito");
-      anunciar("PDF exportado: " + nombre);
+        (formato === "png" ? "Imagen PNG exportada: «"
+          : "PDF exportado: «") + nombre + "», con el recorte, " +
+        "la procedencia y la frescura impresos. Es un archivo " +
+        "local para enviar" +
+        (formato === "png" ? " o pegar en un correo."
+          : " o imprimir."), "exito");
+      anunciar((formato === "png" ? "Imagen PNG exportada: "
+        : "PDF exportado: ") + nombre);
     } catch (error) {
       if (error && error.name === "AbortError") {
         $("exportar-estado").textContent =
@@ -11186,21 +11425,22 @@ const PanelDashboard = (() => {
         $("exportar-estado").textContent = "";
         errorExportar(error.message + " Tu vista queda como " +
           "estaba; corrige lo que dice y vuelve a intentarlo.");
-        anunciar("No se ha podido generar el PDF: " + error.message);
+        anunciar("No se ha podido generar " + nombreFormato +
+          ": " + error.message);
       }
     } finally {
       exportacionPanel.trabajando = false;
       exportacionPanel.control = null;
       dialogo.removeAttribute("aria-busy");
-      if (dialogo.open) {
-        for (const nodo of dialogo.querySelectorAll("input")) {
-          if (nodo.name === "exportar-formato" &&
-              nodo.value !== "pdf") continue;
-          nodo.disabled = false;
+      for (const nodo of dialogo.querySelectorAll("input")) {
+        if (nodo.name === "exportar-formato" &&
+            nodo.value !== "pdf" && nodo.value !== "png") {
+          continue;
         }
-        $("exportar-cancelar").textContent = "Cancelar";
-        actualizarBotonExportar();
+        nodo.disabled = false;
       }
+      $("exportar-cancelar").textContent = "Cancelar";
+      if (dialogo.open) actualizarBotonExportar();
     }
   }
   function enlazarExportarPanel() {
@@ -11210,7 +11450,18 @@ const PanelDashboard = (() => {
     boton.dataset.enlazadoExportar = "1";
     boton.addEventListener("click", abrirExportarPanel);
     $("exportar-confirmar").addEventListener("click",
-      exportarPdfPanel);
+      exportarDocumentoPanel);
+    for (const radio of dialogo.querySelectorAll(
+        'input[name="exportar-formato"]')) {
+      radio.addEventListener("change", () => {
+        if (exportacionPanel.preparacion) {
+          pintarPreparacionExportar(
+            exportacionPanel.preparacion, true);
+        } else {
+          actualizarBotonExportar();
+        }
+      });
+    }
     $("exportar-cancelar").addEventListener("click", () => {
       if (exportacionPanel.trabajando &&
           exportacionPanel.control) {

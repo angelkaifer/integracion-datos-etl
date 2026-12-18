@@ -163,8 +163,8 @@ class ImagenGraficoEntrada(BaseModel):
     png_base64: str = Field(max_length=3_400_000)
 
 
-class ExportarPdfEntrada(FotoExportacionEntrada):
-    """Cuerpo de exportar el panel a PDF (F5 G2).
+class ExportarDocumentoEntrada(FotoExportacionEntrada):
+    """Cuerpo de exportar el panel a documento (F5 G2 PDF, G3 PNG).
 
     Título del documento e imágenes de los gráficos del cliente;
     las confirmaciones D7/personales viajan como sí/no explícitos
@@ -174,6 +174,10 @@ class ExportarPdfEntrada(FotoExportacionEntrada):
     titulo: str = Field(default="", max_length=200)
     imagenes: list[ImagenGraficoEntrada] = Field(
         default_factory=list, max_length=24)
+
+
+# Nombre de G2, conservado como alias del documento genérico.
+ExportarPdfEntrada = ExportarDocumentoEntrada
 
 
 class CadenciaFuenteEntrada(BaseModel):
@@ -2593,10 +2597,11 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
                 error, "No se ha podido componer la foto de "
                 "exportación.")
 
-    # F5 G2 (ventana A + PDF D3/D4): preparar declara qué incluye
-    # sin entregar documento; exportar-pdf compone la foto G1 con
-    # las confirmaciones y devuelve el archivo local. Sin
-    # registro (G6) y sin enlaces: nadie se conecta.
+    # F5 G2/G3 (ventana A + PDF D3/D4 + PNG D5): preparar declara
+    # qué incluye sin entregar documento; exportar-pdf y
+    # exportar-png componen la foto G1 con las confirmaciones y
+    # devuelven el archivo local. Sin registro (G6) y sin
+    # enlaces: nadie se conecta.
     @app.post(
         "/api/proyectos/{proyecto_id}/dashboard/paneles/{panel_id}"
         "/preparar-exportacion"
@@ -2645,6 +2650,33 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         except ValueError as error:
             return _error_llano(
                 error, "No se ha podido generar el PDF.")
+        return _respuesta_archivo(datos, nombre, mime)
+
+    @app.post(
+        "/api/proyectos/{proyecto_id}/dashboard/paneles/{panel_id}"
+        "/exportar-png"
+    )
+    def exportar_png_dashboard(
+        proyecto_id: str, panel_id: str,
+        entrada: ExportarDocumentoEntrada | None = None,
+    ) -> Any:
+        """Genera la imagen PNG documento en claro desde la foto G1."""
+        entrada = entrada or ExportarDocumentoEntrada()
+        try:
+            datos, nombre, mime = servicio.exportar_panel_png(
+                proyecto_id,
+                panel_id,
+                definicion=entrada.definicion,
+                titulo=entrada.titulo,
+                confirmar_datos_viejos=entrada.confirmar_datos_viejos,
+                incluir_personales=entrada.incluir_personales,
+                foto_comparada_id=entrada.foto_comparada_id,
+                imagenes=[imagen.model_dump()
+                          for imagen in entrada.imagenes],
+            )
+        except ValueError as error:
+            return _error_llano(
+                error, "No se ha podido generar la imagen PNG.")
         return _respuesta_archivo(datos, nombre, mime)
 
     @app.post("/api/proyectos/{proyecto_id}/guardar-cierre")

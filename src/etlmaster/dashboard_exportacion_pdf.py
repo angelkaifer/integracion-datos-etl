@@ -20,6 +20,8 @@ import struct
 import zlib
 from typing import Any
 
+import numpy as np
+
 ANCHO_PAGINA = 841.89   # A4 apaisado
 ALTO_PAGINA = 595.28
 MARGEN = 36.0
@@ -64,7 +66,7 @@ _SIMBOLOS_LLANOS = {
 }
 
 
-def _llano(texto: Any, donde: str) -> str:
+def _llano(texto: Any, donde: str, formato: str = "PDF") -> str:
     """Texto listo para WinAnsi o rechazo en llano nombrando dónde.
 
     Traduce los símbolos conocidos; si queda un carácter que la
@@ -78,8 +80,8 @@ def _llano(texto: Any, donde: str) -> str:
     for caracter in salida:
         if ord(caracter) < 0x20 and caracter not in "\n\t":
             raise ValueError(
-                f"En {donde} hay un carácter de control que el PDF "
-                "no puede guardar: no se genera un documento "
+                f"En {donde} hay un carácter de control que el "
+                f"{formato} no puede guardar: no se genera un documento "
                 "cambiado. Quítalo de ese texto y vuelve a "
                 "intentarlo.")
         try:
@@ -87,7 +89,7 @@ def _llano(texto: Any, donde: str) -> str:
         except UnicodeEncodeError:
             raise ValueError(
                 f"En {donde} hay un carácter («{caracter}») que la "
-                "fuente del PDF no puede escribir y saldría como "
+                f"fuente del {formato} no puede escribir y saldría como "
                 "«?»: no se genera un documento cambiado. Cambia "
                 "ese carácter en la pieza y vuelve a intentarlo."
             ) from None
@@ -160,7 +162,7 @@ def _valor_celda(valor: Any, tipo: str = "") -> str:
 # ---------------------------------------------------------------- PNG
 
 def decodificar_png(datos: bytes) -> tuple[int, int, bytes] | None:
-    """PNG -> (ancho, alto, RGB crudo) con la stdlib, o None.
+    """PNG -> (ancho, alto, RGB crudo) sin librería de imagen, o None.
 
     Solo lo que ECharts entrega por ``getDataURL``: 8 bits (o 16,
     se toma el byte alto), gris/RGB/paleta/alfa, sin entrelazar.
@@ -204,68 +206,82 @@ def decodificar_png(datos: bytes) -> tuple[int, int, bytes] | None:
         esperado = alto * (1 + ancho * paso)
         if len(crudo) < esperado:
             return None
-        # Desfiltrado PNG (None/Sub/Up/Average/Paeth) por fila.
-        filas: list[bytearray] = []
-        anterior = bytearray(ancho * paso)
-        cursor = 0
-        for _ in range(alto):
-            filtro = crudo[cursor]
-            cursor += 1
-            fila = bytearray(crudo[cursor:cursor + ancho * paso])
-            cursor += ancho * paso
-            for i in range(len(fila)):
-                izquierda = fila[i - paso] if i >= paso else 0
-                arriba = anterior[i]
-                arriba_izq = anterior[i - paso] if i >= paso else 0
-                if filtro == 1:
-                    fila[i] = (fila[i] + izquierda) & 0xFF
-                elif filtro == 2:
-                    fila[i] = (fila[i] + arriba) & 0xFF
-                elif filtro == 3:
-                    fila[i] = (fila[i] + (izquierda + arriba) // 2) & 0xFF
-                elif filtro == 4:
-                    p = izquierda + arriba - arriba_izq
-                    pa, pb, pc = (abs(p - izquierda), abs(p - arriba),
-                                  abs(p - arriba_izq))
-                    predictor = (izquierda if pa <= pb and pa <= pc
-                                 else arriba if pb <= pc else arriba_izq)
-                    fila[i] = (fila[i] + predictor) & 0xFF
-                elif filtro != 0:
-                    return None
-            filas.append(fila)
+        # Desfiltrado PNG por fila. None/Sub/Up van vectorizados
+        # con numpy (ya dependencia base): el PNG de canvas de
+        # Chrome usa Up en todas las filas y el bucle por byte
+        # tardaba segundos por gráfico a tamaño de documento
+        # (G3). Average/Paeth, con dependencia del píxel anterior,
+        # siguen por byte como en G2.
+        matriz = np.frombuffer(
+            crudo[:esperado], dtype=np.uint8).reshape(
+                alto, 1 + ancho * paso)
+        filtros = matriz[:, 0]
+        if int(filtros.max()) > 4:
+            return None
+        datos_filas = matriz[:, 1:]
+        filas = np.empty((alto, ancho * paso), dtype=np.uint8)
+        anterior = np.zeros(ancho * paso, dtype=np.uint8)
+        for indice in range(alto):
+            filtro = int(filtros[indice])
+            fila_cruda = datos_filas[indice]
+            if filtro == 0:
+                fila = fila_cruda.copy()
+            elif filtro == 1:
+                fila = np.cumsum(
+                    fila_cruda.reshape(ancho, paso),
+                    axis=0, dtype=np.uint8).reshape(-1)
+            elif filtro == 2:
+                fila = fila_cruda + anterior
+            else:
+                fila_b = bytearray(fila_cruda.tobytes())
+                anterior_b = anterior.tobytes()
+                for i in range(len(fila_b)):
+                    izquierda = fila_b[i - paso] if i >= paso else 0
+                    arriba = anterior_b[i]
+                    arriba_izq = anterior_b[i - paso] \
+                        if i >= paso else 0
+                    if filtro == 3:
+                        fila_b[i] = (fila_b[i]
+                                     + (izquierda + arriba) // 2) & 0xFF
+                    else:
+                        p = izquierda + arriba - arriba_izq
+                        pa = abs(p - izquierda)
+                        pb = abs(p - arriba)
+                        pc = abs(p - arriba_izq)
+                        predictor = (izquierda
+                                     if pa <= pb and pa <= pc
+                                     else arriba if pb <= pc
+                                     else arriba_izq)
+                        fila_b[i] = (fila_b[i] + predictor) & 0xFF
+                fila = np.frombuffer(
+                    bytes(fila_b), dtype=np.uint8).copy()
+            filas[indice] = fila
             anterior = fila
         # A RGB componiendo el alfa sobre blanco (papel).
-        rgb = bytearray(ancho * alto * 3)
-        destino = 0
-        for fila in filas:
-            for x in range(ancho):
-                base = x * paso
-                muestras = [fila[base + c * bytes_muestra]
-                            for c in range(canales)]
-                if tipo_color == 0:
-                    r = g = b = muestras[0]
-                    alfa = 255
-                elif tipo_color == 2:
-                    r, g, b = muestras
-                    alfa = 255
-                elif tipo_color == 3:
-                    indice = muestras[0]
-                    if indice >= len(paleta):
-                        return None
-                    r, g, b = paleta[indice]
-                    alfa = 255
-                elif tipo_color == 4:
-                    r = g = b = muestras[0]
-                    alfa = muestras[1]
-                else:
-                    r, g, b, alfa = muestras
-                if alfa < 255:
-                    r = (r * alfa + 255 * (255 - alfa)) // 255
-                    g = (g * alfa + 255 * (255 - alfa)) // 255
-                    b = (b * alfa + 255 * (255 - alfa)) // 255
-                rgb[destino:destino + 3] = bytes((r, g, b))
-                destino += 3
-        return ancho, alto, bytes(rgb)
+        pixeles = filas.reshape(alto, ancho, paso)
+        muestras = pixeles[:, :, [c * bytes_muestra
+                                  for c in range(canales)]]
+        if tipo_color == 0:
+            rgb = np.repeat(muestras, 3, axis=2)
+        elif tipo_color == 2:
+            rgb = muestras
+        elif tipo_color == 3:
+            if not paleta or int(muestras.max()) >= len(paleta):
+                return None
+            rgb = np.array(paleta, dtype=np.uint8)[
+                muestras[:, :, 0]]
+        elif tipo_color == 4:
+            gris = muestras[:, :, 0].astype(np.uint16)
+            alfa = muestras[:, :, 1].astype(np.uint16)
+            compuesto = ((gris * alfa + 255 * (255 - alfa)) // 255
+                         ).astype(np.uint8)
+            rgb = np.repeat(compuesto[:, :, None], 3, axis=2)
+        else:
+            base = muestras[:, :, :3].astype(np.uint16)
+            alfa = muestras[:, :, 3:].astype(np.uint16)
+            rgb = ((base * alfa + 255 * (255 - alfa)) // 255
+                   ).astype(np.uint8)
+        return ancho, alto, np.ascontiguousarray(rgb).tobytes()
     except (zlib.error, struct.error, IndexError, OverflowError):
         return None
 
@@ -495,14 +511,14 @@ class _Documento:
 
 # ------------------------------------------------------------- piezas
 
-def _titulo_pieza(pieza: dict) -> str:
+def _titulo_pieza(pieza: dict, formato: str = "PDF") -> str:
     datos = pieza.get("datos") or {}
     extras = datos.get("extras") or {}
     return _llano(extras.get("titulo_visible") or pieza.get("titulo")
-                  or "Pieza", "el título de una pieza")
+                  or "Pieza", "el título de una pieza", formato)
 
 
-def _leyenda_grafico(pieza: dict) -> list[str]:
+def _leyenda_grafico(pieza: dict, formato: str = "PDF") -> list[str]:
     """Leyenda textual con valores exactos de la foto, no del píxel."""
     datos = pieza.get("datos") or {}
     tabla = datos.get("tabla_exacta") or {}
@@ -515,7 +531,8 @@ def _leyenda_grafico(pieza: dict) -> list[str]:
             for nombre in columnas:
                 valor = fila.get(nombre)
                 partes.append(_llano(
-                    _valor_celda(valor), "la leyenda de un gráfico"))
+                    _valor_celda(valor), "la leyenda de un gráfico",
+                    formato))
             lineas.append(": ".join(p for p in partes if p != ""))
         return lineas
     for punto in datos.get("puntos") or []:
@@ -526,7 +543,7 @@ def _leyenda_grafico(pieza: dict) -> list[str]:
             texto = f"{etiqueta}: {_valor_celda(valor)}"
             if serie:
                 texto += f" ({serie})"
-            lineas.append(_llano(texto, "la leyenda de un gráfico"))
+            lineas.append(_llano(texto, "la leyenda de un gráfico", formato))
     return lineas
 
 

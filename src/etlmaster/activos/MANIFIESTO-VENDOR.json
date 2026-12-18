@@ -34,6 +34,17 @@
       "licencia_archivos": [
         "LICENCIA-GRIDSTACK.txt"
       ]
+    },
+    {
+      "nombre": "dejavu-atlas-png",
+      "version": "2.37",
+      "origen": "DejaVu Sans y DejaVu Sans Bold rasterizados a atlas de glifos cp1252 48px (fuente-documento-png.bin), para el texto del documento PNG en servidor",
+      "licencia": "Bitstream Vera (cambios DejaVu en dominio público)",
+      "archivo": "fuente-documento-png.bin",
+      "sha256": "027110aa8a7733744b0317605188d6574a6647fcf9f68e48b89cea8323ca171a",
+      "licencia_archivos": [
+        "LICENCIA-DEJAVU.txt"
+      ]
     }
   ]
 }

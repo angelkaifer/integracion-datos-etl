@@ -167,11 +167,12 @@ def test_manifiesto_vendor_huellas():
     manifiesto = json.loads(
         (RAIZ / "src/etlmaster/activos/MANIFIESTO-VENDOR.json").read_text(encoding="utf-8")
     )
-    assert {a["nombre"] for a in manifiesto["activos"]} == {"echarts", "gridstack"}
+    assert {a["nombre"] for a in manifiesto["activos"]} == {
+        "echarts", "gridstack", "dejavu-atlas-png"}
     for activo in manifiesto["activos"]:
         ruta = RAIZ / "src/etlmaster/activos" / activo["archivo"]
         assert hashlib.sha256(ruta.read_bytes()).hexdigest() == activo["sha256"]
-        assert activo["version"] in {"5.6.0", "12.3.3"}
+        assert activo["version"] in {"5.6.0", "12.3.3", "2.37"}
 
 
 def test_interfaz_panel_guiado_y_calidad_en_proyectos():
