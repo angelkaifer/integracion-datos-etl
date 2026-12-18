@@ -234,7 +234,12 @@ def _fuentes_de(salida: dict | None, perfil: dict) -> list[dict]:
     fuentes = perfil.get("fuentes_alimentadoras")
     if not isinstance(fuentes, list):
         fuentes = (salida or {}).get("fuentes_alimentadoras")
-    return [f for f in fuentes or [] if isinstance(f, dict)]
+    # Lista blanca (matriz G2 P9): el id técnico de la fuente no
+    # viaja en el payload aunque un productor lo añada.
+    return [
+        {clave: valor for clave, valor in f.items() if clave != "id"}
+        for f in fuentes or [] if isinstance(f, dict)
+    ]
 
 
 def _resumen_llegada(
@@ -1219,7 +1224,8 @@ def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
         "completo": bool(salida.get("completo", True)),
         "estado_datos": salida.get("estado_datos") or {},
         "fuentes_alimentadoras": [
-            dict(f) for f in salida.get("fuentes_alimentadoras") or []
+            {clave: valor for clave, valor in f.items() if clave != "id"}
+            for f in salida.get("fuentes_alimentadoras") or []
             if isinstance(f, dict)
         ],
         # F4 G2: retención de cargas vigente, para declararla en el

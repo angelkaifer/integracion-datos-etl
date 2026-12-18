@@ -173,9 +173,25 @@ def test_p9_payload_sin_secretos_de_detalle(servicio):
                       "contrasena": "clave-secreta",
                       "api_key": "token-secreto"}
     servicio.repo.guardar_fuente(fuente)
-    payload = json.dumps(servicio.dashboard(proyecto), ensure_ascii=False)
+    tablero = servicio.dashboard(proyecto)
+    payload = json.dumps(tablero, ensure_ascii=False)
     assert "clave-secreta" not in payload
     assert "token-secreto" not in payload
+    # Corrección QA 0.11.136 P9: ni el id técnico de la fuente ni
+    # clave "id" en ninguna alimentadora del payload (contexto,
+    # reloj, perfil y por_salida comparten la misma lista).
+    assert fuente_id not in payload
+    arranque = tablero["arranque"]
+    listas = [arranque["contexto"]["fuentes"],
+              arranque["contexto"]["reloj"]["fuentes"],
+              arranque["perfil"]["fuentes_alimentadoras"]]
+    listas += [s["contexto"]["fuentes"]
+               for s in arranque["por_salida"].values()
+               if s.get("contexto")]
+    for lista in listas:
+        assert lista
+        for alimentadora in lista:
+            assert "id" not in alimentadora
 
 
 def test_p1_p13_p15_js_reloj_boton_panel_lectura():
@@ -192,6 +208,15 @@ def test_p1_p13_p15_js_reloj_boton_panel_lectura():
     assert "Aún sin cargar" in JS
     assert "Solo consta esta carga" in JS
     assert "aún no está en las cifras" in JS
+    # Corrección QA 0.11.136 P11: sin ejecutar se declara por
+    # fuente y el historial no marca vigente sin ejecución.
+    assert "const sinEjecutar = Number.isNaN(ejecutado);" in JS
+    assert "La salida aún no se ha ejecutado, así que " in JS
+    assert "esta carga aún no está en ninguna cifra" in JS
+    assert "aún no hay cifras de esta fuente" in JS
+    detalle = JS.split("function detalleFuentesHtml")[1]
+    assert detalle.index("sinEjecutar") < detalle.index(
+        "Última carga (la vigente)")
     # Foco: entra en Cerrar y vuelve al reloj o al botón que abrió.
     assert '"[data-reloj-llegada]"' in JS
     assert "selectorFocoProcedencia" in JS.split(
@@ -204,8 +229,30 @@ def test_p1_p13_p15_js_reloj_boton_panel_lectura():
     assert "button.reloj-llegada" in HTML
 
 
-def test_version_01135():
-    assert __version__ == "0.11.135"
-    assert 'version = "0.11.135"' in \
+def test_p11_sin_ejecutar_contexto_sin_ejecutado(servicio):
+    # Salida conectada y cargada pero nunca ejecutada: el reloj
+    # no trae ejecutado_en (el panel declara por fuente en JS).
+    proyecto = servicio.crear_proyecto("Sin ejecutar")
+    servicio.subir_fuente(proyecto["id"], "sinejecutar.csv", CSV)
+    flujo = servicio.obtener_flujo(proyecto["id"])
+    fuente = next(n for n in flujo["nodos"] if n["tipo"] == "fuente")
+    nodos = list(flujo["nodos"]) + [{
+        "id": "salida-1", "tipo": "salida", "accion": None,
+        "fuente_id": None, "nombre": "salida sin ejecutar",
+        "parametros": {}, "x": 600, "y": 40}]
+    servicio.guardar_flujo(proyecto["id"], nodos, [{
+        "id": "c-1", "origen_id": fuente["id"], "destino_id": "salida-1",
+        "salida": "correcta", "puerto": 0}])
+    contexto = _contexto(servicio, proyecto["id"])
+    assert contexto["reloj"]["ejecutado_en"] is None
+    assert contexto["reloj"]["estado_codigo"] == "sin_ejecutar"
+    assert [f["nombre"] for f in contexto["fuentes"]] == [
+        "sinejecutar.csv"]
+    assert contexto["fuentes"][0]["historial_total"] == 1
+
+
+def test_version_01136():
+    assert __version__ == "0.11.136"
+    assert 'version = "0.11.136"' in \
         (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.135" in HTML
+    assert "dashboard.js?v=0.11.136" in HTML

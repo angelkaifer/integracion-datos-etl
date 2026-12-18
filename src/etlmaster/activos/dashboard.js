@@ -7965,6 +7965,10 @@ const PanelDashboard = (() => {
     const ahora = Date.now();
     const ejecutado = reloj.ejecutado_en
       ? Date.parse(reloj.ejecutado_en) : NaN;
+    /* Sin ejecutar se declara también por fuente (matriz G2 P11):
+       su carga aún no está en ninguna cifra, y el historial no la
+       marca vigente. */
+    const sinEjecutar = Number.isNaN(ejecutado);
     const partes = [];
     if (contexto.procedencia) {
       partes.push("<p>" + escapar(contexto.procedencia) + "</p>");
@@ -7987,6 +7991,10 @@ const PanelDashboard = (() => {
         html += "<p><strong>Aún sin cargar:</strong> todavía no ha " +
           "llegado ningún dato de esta fuente, así que no hay fecha, " +
           "filas ni historial que enseñar.</p>";
+        if (sinEjecutar) {
+          html += "<p>La salida aún no se ha ejecutado, así que " +
+            "aún no hay cifras de esta fuente.</p>";
+        }
       } else {
         html += "<p><strong>Última carga:</strong> llegó el " +
           escapar(momentoMadridLlano(llegada)) +
@@ -7998,10 +8006,14 @@ const PanelDashboard = (() => {
         if (llegada > ahora) {
           html += "<p>Esa llegada tiene fecha futura: revisa el " +
             "reloj del equipo.</p>";
-        } else if (!Number.isNaN(ejecutado) && llegada > ejecutado &&
+        } else if (!sinEjecutar && llegada > ejecutado &&
             !fuente.recarga_identica) {
           html += "<p>Llegó después de la última ejecución, así que " +
             "este dato nuevo aún no está en las cifras que se ven.</p>";
+        }
+        if (sinEjecutar) {
+          html += "<p>La salida aún no se ha ejecutado, así que " +
+            "esta carga aún no está en ninguna cifra.</p>";
         }
         if (fuente.recarga_identica) {
           html += "<p>La última recarga era idéntica a la anterior, " +
@@ -8030,7 +8042,9 @@ const PanelDashboard = (() => {
           '<ul class="historial-cargas">' + historial.map((carga) => {
             const fecha = Date.parse(carga.fecha);
             return "<li>" + (carga.es_ultima
-              ? "<strong>Última carga (la vigente):</strong> "
+              ? (sinEjecutar
+                ? "<strong>Última carga:</strong> "
+                : "<strong>Última carga (la vigente):</strong> ")
               : "Carga anterior: ") +
               escapar(Number.isNaN(fecha)
                 ? String(carga.fecha || "")

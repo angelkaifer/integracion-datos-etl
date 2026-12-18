@@ -5,6 +5,20 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.136] - 2026-12-18
+
+### Corregido
+
+- Dashboard F4, corrección Grupo 2 tras QA ciega de 0.11.135
+  (16 = 14 cumple + 2 parcial): el id técnico interno de cada
+  fuente alimentadora ya no viaja en el payload del Dashboard
+  (ni en el contexto ni en el reloj ni en el perfil), y en una
+  salida sin ejecutar el panel de fuentes declara también por
+  fuente que la salida aún no se ha ejecutado y que su carga aún
+  no está en ninguna cifra, sin marcarla «la vigente» en el
+  historial. Con ejecución, los textos no cambian. Sin tocar
+  Programar.
+
 ## [0.11.135] - 2026-12-18
 
 ### Añadido

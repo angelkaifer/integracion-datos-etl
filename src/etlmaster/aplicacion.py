@@ -13990,6 +13990,7 @@ class Servicio:
 
         def _alimentadoras(nodo_salida_id: str) -> list[dict]:
             vistos: set[str] = set()
+            fuentes_vistas: set[str] = set()
             pila = [nodo_salida_id]
             encontradas: list[dict] = []
             while pila:
@@ -14000,14 +14001,15 @@ class Servicio:
                 nodo = nodo_por_id.get(actual)
                 if nodo is not None and nodo.tipo == "fuente" and nodo.fuente_id:
                     fuente = fuentes_por_id.get(nodo.fuente_id)
-                    if fuente is not None and all(
-                        e["id"] != fuente.id for e in encontradas
-                    ):
+                    if fuente is not None and fuente.id not in fuentes_vistas:
+                        fuentes_vistas.add(fuente.id)
                         carga = ultima_por_fuente.get(fuente.id)
                         llegada = carga.fecha.isoformat() if carga else None
                         historial, historial_total = _historial(fuente.id)
+                        # Sin "id": el id técnico de la fuente no
+                        # viaja en el payload (matriz G2 P9); el
+                        # panel no lo usa ni lo enseña.
                         encontradas.append({
-                            "id": fuente.id,
                             "nombre": fuente.nombre,
                             "origen": fuente.origen,
                             # F4 G2: origen concreto en llano (lista
