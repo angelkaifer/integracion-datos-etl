@@ -81,6 +81,7 @@ from etlmaster.dashboard_arranque import (
     refrescar_filtro_periodo,
 )
 from etlmaster.dashboard_exportacion import (
+    TEXTO_PERSONAL_OCULTO,
     columnas_personales,
     ocultar_valores_personales,
     sin_enlaces_ni_rutas,
@@ -966,6 +967,15 @@ def _aviso_errores_previos(errores_previos: int) -> str | None:
         "pon «Cambiar el tipo» a Texto justo después del paso donde se "
         "apartaron y volverán con las buenas."
     )
+
+
+class ExportacionCanceladaError(ValueError):
+    """Exportación cancelada por quien la pidió (F5 G6, P13).
+
+    Se levanta en la puerta previa al registro D8 cuando el
+    cliente ya se desconectó: no se registra la línea ni se
+    devuelve archivo, porque nadie lo recibiría.
+    """
 
 
 class InformeRotoError(ValueError):
@@ -15735,6 +15745,91 @@ class Servicio:
             "incluidas": incluidas,
         }
 
+    @staticmethod
+    def _puerta_cancelacion_exportar(
+        cancelado: Callable[[], bool] | None,
+    ) -> None:
+        """Si quien exportaba canceló, ni registro ni archivo.
+
+        Corrección QA 0.11.155 P13: cancelar durante la
+        generación abortaba el cliente pero el servidor terminaba
+        y apuntaba su línea D8 sin que nadie recibiera el
+        archivo. La puerta se mira antes de escribir el
+        contenido y, la que manda, justo antes de registrar.
+        """
+        if cancelado is not None and cancelado():
+            raise ExportacionCanceladaError(
+                "Exportación cancelada: no se ha descargado "
+                "nada y no queda registrada en la actividad "
+                "del proyecto.")
+
+    def nombre_previsto_exportacion_panel(
+        self,
+        proyecto_id: str,
+        panel_id: str,
+        definicion: Any = None,
+        titulo: str = "",
+        formato: str = "pdf",
+        incluir_personales: bool = False,
+        foto_comparada_id: str | None = None,
+    ) -> dict:
+        """Nombre previsto fiel, compuesto en servidor (F5 G6).
+
+        Corrección QA 0.11.155 P2/P3: el previsto lo replicaba
+        el cliente con el título crudo y divergía del real con
+        proyecto y título personales sin incluir. Ahora lo
+        compone el mismo camino que el nombre real —foto,
+        título tapado, proyecto seguro y
+        ``_nombre_archivo_compartido``— así que previsto y real
+        coinciden, con el prefijo de proyecto siempre que haya
+        marcador personal. No registra ni entrega archivo ni
+        valores personales: solo el nombre ya tapado. La fecha
+        es la de este momento en Europe/Madrid, la misma regla
+        que la foto de la exportación.
+        """
+        if formato not in ("pdf", "png", "html", "csv", "xlsx"):
+            raise ValueError(
+                "El formato tiene que ser PDF, imagen PNG, "
+                "HTML, CSV o Excel: no se ha generado nada.")
+        if not isinstance(titulo, str) or not titulo.strip():
+            return {
+                "nombre_previsto": "",
+                "motivo": (
+                    "Pon un título que se entienda en una "
+                    "carpeta de descargas ajena: el nombre del "
+                    "archivo llevará el proyecto, ese título y "
+                    "la fecha de exportación."),
+            }
+        if len(titulo.strip()) > 160:
+            return {
+                "nombre_previsto": "",
+                "motivo": (
+                    "El título del documento es demasiado "
+                    "largo (máximo 160 caracteres): acórtalo "
+                    "para ver el nombre del archivo."),
+            }
+        foto = self.componer_foto_exportacion(
+            proyecto_id, panel_id, definicion=definicion,
+            confirmar_datos_viejos=True,
+            incluir_personales=incluir_personales,
+            foto_comparada_id=foto_comparada_id)
+        definicion_viva = deepcopy(
+            definicion if definicion is not None else
+            self._panel_o_error(proyecto_id, panel_id)["definicion"])
+        ocultadas = list((foto.get("personales") or {}).get(
+            "ocultadas") or [])
+        titulo_documento = self._titulo_documento_tapado(
+            proyecto_id, definicion_viva, titulo, ocultadas,
+            incluir_personales)
+        textos = self._textos_seguros_compartir(
+            proyecto_id, definicion_viva, foto, titulo_documento)
+        return {
+            "nombre_previsto": self._nombre_archivo_compartido(
+                foto, titulo_documento, formato,
+                textos["proyecto"]),
+            "motivo": "",
+        }
+
     def _nombre_archivo_compartido(
         self,
         foto: dict,
@@ -15749,11 +15844,21 @@ class Servicio:
         título entero + fecha de exportación de la foto
         Europe/Madrid + extensión, saneado de rutas. La fecha
         es la del momento de la foto, la misma que dice el
-        documento y la del registro: un solo reloj.
+        documento y la del registro: un solo reloj. Con
+        marcador de personal oculto en proyecto o título el
+        prefijo va siempre (corrección QA 0.11.155 P2/P3): el
+        marcador del título tapado no es «el proyecto ya va en
+        el título», y sin prefijo el archivo perdía el
+        proyecto en descargas ajenas.
         """
         proyecto = (proyecto_seguro or "").strip()
         base = titulo_documento.strip()
-        if proyecto and proyecto.casefold() not in base.casefold():
+        con_marcador = (
+            TEXTO_PERSONAL_OCULTO in proyecto
+            or TEXTO_PERSONAL_OCULTO in base)
+        if proyecto and (con_marcador
+                         or proyecto.casefold()
+                         not in base.casefold()):
             base = f"{proyecto[:40].rstrip()} · {base}"
         try:
             momento = datetime.fromisoformat(
@@ -15845,6 +15950,7 @@ class Servicio:
         confirmar_datos_viejos: bool = False,
         incluir_personales: bool = False,
         foto_comparada_id: str | None = None,
+        cancelado: Callable[[], bool] | None = None,
     ) -> tuple[bytes, str, str]:
         """Datos CSV/Excel del detalle visible (F5 G5, D3 A).
 
@@ -15967,6 +16073,7 @@ class Servicio:
             "suma_exportada": suma_exportada,
             "formato": completo_detalle.get("formato"),
         }
+        self._puerta_cancelacion_exportar(cancelado)
         if formato_datos == "csv":
             contenido = escribir_csv_panel(
                 foto, titulo_documento, detalle)
@@ -15982,6 +16089,8 @@ class Servicio:
         nombre = self._nombre_archivo_compartido(
             foto, titulo_documento, formato_datos,
             textos["proyecto"])
+        # Puerta P13: cancelado generando = sin línea D8.
+        self._puerta_cancelacion_exportar(cancelado)
         self._registrar_exportacion_compartida(
             proyecto_id, foto, formato_datos, textos)
         return contenido, nombre, mime
@@ -15996,6 +16105,7 @@ class Servicio:
         incluir_personales: bool = False,
         foto_comparada_id: str | None = None,
         imagenes: Any = None,
+        cancelado: Callable[[], bool] | None = None,
     ) -> tuple[bytes, str, str]:
         """PDF A4 apaisado + anexo desde la foto G1 (F5 G2)."""
         return self._exportar_panel_documento(
@@ -16003,7 +16113,8 @@ class Servicio:
             titulo=titulo,
             confirmar_datos_viejos=confirmar_datos_viejos,
             incluir_personales=incluir_personales,
-            foto_comparada_id=foto_comparada_id, imagenes=imagenes)
+            foto_comparada_id=foto_comparada_id, imagenes=imagenes,
+            cancelado=cancelado)
 
     def exportar_panel_png(
         self,
@@ -16015,6 +16126,7 @@ class Servicio:
         incluir_personales: bool = False,
         foto_comparada_id: str | None = None,
         imagenes: Any = None,
+        cancelado: Callable[[], bool] | None = None,
     ) -> tuple[bytes, str, str]:
         """Imagen PNG documento en claro desde la foto G1 (F5 G3).
 
@@ -16030,7 +16142,8 @@ class Servicio:
             titulo=titulo,
             confirmar_datos_viejos=confirmar_datos_viejos,
             incluir_personales=incluir_personales,
-            foto_comparada_id=foto_comparada_id, imagenes=imagenes)
+            foto_comparada_id=foto_comparada_id, imagenes=imagenes,
+            cancelado=cancelado)
 
     def exportar_panel_html(
         self,
@@ -16042,6 +16155,7 @@ class Servicio:
         incluir_personales: bool = False,
         foto_comparada_id: str | None = None,
         imagenes: Any = None,
+        cancelado: Callable[[], bool] | None = None,
     ) -> tuple[bytes, str, str]:
         """HTML congelado autónomo desde la foto G1 (F5 G4).
 
@@ -16057,7 +16171,8 @@ class Servicio:
             titulo=titulo,
             confirmar_datos_viejos=confirmar_datos_viejos,
             incluir_personales=incluir_personales,
-            foto_comparada_id=foto_comparada_id, imagenes=imagenes)
+            foto_comparada_id=foto_comparada_id, imagenes=imagenes,
+            cancelado=cancelado)
 
     def _exportar_panel_documento(
         self,
@@ -16070,6 +16185,7 @@ class Servicio:
         incluir_personales: bool = False,
         foto_comparada_id: str | None = None,
         imagenes: Any = None,
+        cancelado: Callable[[], bool] | None = None,
     ) -> tuple[bytes, str, str]:
         """Documento (PDF G2, PNG G3 o HTML G4) desde la foto G1.
 
@@ -16155,6 +16271,7 @@ class Servicio:
         titulo_documento = self._titulo_documento_tapado(
             proyecto_id, definicion_viva, titulo,
             sorted(ocultadas), incluir_personales)
+        self._puerta_cancelacion_exportar(cancelado)
         if formato == "pdf":
             contenido = escribir_pdf_panel(
                 foto, titulo_documento, imagenes_png, descartadas)
@@ -16171,6 +16288,8 @@ class Servicio:
             proyecto_id, definicion_viva, foto, titulo_documento)
         nombre = self._nombre_archivo_compartido(
             foto, titulo_documento, formato, textos["proyecto"])
+        # Puerta P13: cancelado generando = sin línea D8.
+        self._puerta_cancelacion_exportar(cancelado)
         self._registrar_exportacion_compartida(
             proyecto_id, foto, formato, textos)
         return contenido, nombre, mime

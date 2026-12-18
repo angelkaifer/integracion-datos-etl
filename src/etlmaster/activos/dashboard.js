@@ -76,6 +76,8 @@ const PanelDashboard = (() => {
   const exportacionPanel = {
     preparacion: null, trabajando: false, control: null,
     secuencia: 0, cierreAnunciado: false,
+    nombrePrevisto: "", nombrePrevistoClave: "",
+    nombrePrevistoSecuencia: 0, nombrePrevistoTemporizador: null,
   };
   const MODOS = {
     panel: "Panel guiado",
@@ -10936,38 +10938,15 @@ const PanelDashboard = (() => {
           ? "Exportar Excel" : "Exportar CSV")
         : "Exportar PDF";
   }
-  function nombrePrevistoExportar() {
-    /* Mismo nombre que compone el servidor (G6): proyecto sin
-       duplicar y acotado a 40 + título entero + fecha de hoy
-       Europe/Madrid + extensión, saneado de rutas. La única
-       diferencia declarada: un dato personal oculto tecleado
-       en el título saldrá tapado en el nombre real. */
-    const preparacion = exportacionPanel.preparacion;
-    const titulo = (($("exportar-titulo") || {}).value || "")
-      .trim();
-    if (!preparacion || !titulo) return "";
-    const proyecto = String((preparacion.proyecto &&
-      preparacion.proyecto.nombre) || "").trim();
-    let base = titulo;
-    if (proyecto && !base.toLowerCase().includes(
-        proyecto.toLowerCase())) {
-      base = proyecto.slice(0, 40).trimEnd() + " · " + base;
-    }
-    const fecha = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Europe/Madrid", year: "numeric",
-      month: "2-digit", day: "2-digit",
-    }).format(new Date());
-    const formato = formatoExportar();
-    const extension = formato === "datos"
-      ? formatoDatosExportar() : formato;
-    let limpio = (base + " " + fecha)
-      .replace(/[\\/:*?"<>|]+/g, "-")
-      .replace(/^[ .-]+|[ .-]+$/g, "");
-    if (!/[\p{L}\p{N}]/u.test(limpio)) limpio = "descarga";
-    return limpio.toLowerCase().endsWith("." + extension)
-      ? limpio : limpio + "." + extension;
-  }
   function pintarNombrePrevistoExportar() {
+    /* Nombre previsto fiel (corrección QA 0.11.155 P2/P3): lo
+       compone el servidor con el mismo camino que el nombre
+       real —proyecto y título tapados, prefijo de proyecto
+       siempre con marcador personal—, sin replicar la regla en
+       el cliente. Se pide con pausa al teclear y al cambiar
+       formato o incluir personales; la secuencia descarta
+       respuestas viejas y mientras tanto se dice que se está
+       comprobando, sin inventar un nombre. */
     const nodo = $("exportar-nombre-previsto");
     if (!nodo) return;
     const preparacion = exportacionPanel.preparacion;
@@ -10975,26 +10954,73 @@ const PanelDashboard = (() => {
       nodo.textContent = "";
       return;
     }
-    const nombre = nombrePrevistoExportar();
-    if (!nombre) {
+    const titulo = (($("exportar-titulo") || {}).value || "")
+      .trim();
+    if (!titulo) {
+      exportacionPanel.nombrePrevistoClave = "";
       nodo.textContent = "Pon un título que se entienda en " +
         "una carpeta de descargas ajena: el nombre del " +
         "archivo llevará el proyecto, ese título y la fecha " +
         "de exportación.";
       return;
     }
-    const ocultadas = (preparacion.personales &&
-      preparacion.personales.ocultadas) || [];
+    const formato = formatoExportar();
+    const extension = formato === "datos"
+      ? formatoDatosExportar() : formato;
     const incluir = $("exportar-incluir-personales");
-    const avisoTapado = ocultadas.length &&
-      !(incluir && incluir.checked)
-      ? " Si el título lleva un dato personal oculto, " +
-        "saldrá tapado en el nombre real."
-      : "";
-    nodo.innerHTML = "Nombre del archivo que recibirá: " +
-      "<code>" + escapar(nombre) + "</code>. Pon un título " +
-      "que se entienda en una carpeta de descargas ajena." +
-      avisoTapado;
+    const incluyendo = Boolean(incluir && incluir.checked);
+    const clave = [extension, incluyendo ? "si" : "no", titulo]
+      .join("|");
+    if (clave === exportacionPanel.nombrePrevistoClave &&
+        exportacionPanel.nombrePrevisto) {
+      nodo.innerHTML = "Nombre del archivo que recibirá: " +
+        "<code>" + escapar(exportacionPanel.nombrePrevisto) +
+        "</code>. Pon un título que se entienda en una " +
+        "carpeta de descargas ajena.";
+      return;
+    }
+    nodo.textContent = "Comprobando el nombre del archivo " +
+      "que recibirá…";
+    const secuencia = ++exportacionPanel.nombrePrevistoSecuencia;
+    if (exportacionPanel.nombrePrevistoTemporizador) {
+      clearTimeout(exportacionPanel.nombrePrevistoTemporizador);
+    }
+    exportacionPanel.nombrePrevistoTemporizador = setTimeout(
+      async () => {
+        try {
+          const datos = await apiJson(
+            rutaExportarPanel("/nombre-previsto-exportacion"),
+            "POST", cuerpoExportarPanel({
+              titulo, formato: extension,
+              incluir_personales: incluyendo,
+            }));
+          if (secuencia !==
+              exportacionPanel.nombrePrevistoSecuencia) return;
+          if (datos.nombre_previsto) {
+            exportacionPanel.nombrePrevisto =
+              datos.nombre_previsto;
+            exportacionPanel.nombrePrevistoClave = clave;
+            nodo.innerHTML = "Nombre del archivo que " +
+              "recibirá: <code>" +
+              escapar(datos.nombre_previsto) +
+              "</code>. Pon un título que se entienda en " +
+              "una carpeta de descargas ajena.";
+          } else {
+            exportacionPanel.nombrePrevisto = "";
+            exportacionPanel.nombrePrevistoClave = "";
+            nodo.textContent = datos.motivo ||
+              "Pon un título que se entienda en una carpeta " +
+              "de descargas ajena.";
+          }
+        } catch (error) {
+          if (secuencia !==
+              exportacionPanel.nombrePrevistoSecuencia) return;
+          exportacionPanel.nombrePrevisto = "";
+          exportacionPanel.nombrePrevistoClave = "";
+          nodo.textContent = "No se ha podido comprobar el " +
+            "nombre del archivo: " + error.message;
+        }
+      }, 350);
   }
   function actualizarBotonExportar() {
     const boton = $("exportar-confirmar");
@@ -11227,6 +11253,9 @@ const PanelDashboard = (() => {
     const dialogo = $("dialogo-exportar-panel");
     if (!dialogo) return;
     exportacionPanel.preparacion = null;
+    exportacionPanel.nombrePrevisto = "";
+    exportacionPanel.nombrePrevistoClave = "";
+    exportacionPanel.nombrePrevistoSecuencia += 1;
     exportacionPanel.trabajando = false;
     exportacionPanel.cierreAnunciado = false;
     errorExportar("");
@@ -11627,8 +11656,11 @@ const PanelDashboard = (() => {
       if (error && error.name === "AbortError") {
         $("exportar-estado").textContent =
           "Exportación cancelada: no se ha descargado nada y tu " +
-          "vista queda como estaba.";
-        anunciar("Exportación cancelada: no se ha descargado nada.");
+          "vista queda como estaba. Si cancelaste justo cuando " +
+          "terminaba de generarse, revisa la actividad del " +
+          "proyecto por si quedó registrada.";
+        anunciar("Exportación cancelada: no se ha descargado " +
+          "nada.");
       } else {
         $("exportar-estado").textContent = "";
         errorExportar(error.message + " Tu vista queda como " +
@@ -11687,6 +11719,7 @@ const PanelDashboard = (() => {
     });
     dialogo.addEventListener("close", () => {
       exportacionPanel.secuencia += 1;
+      exportacionPanel.nombrePrevistoSecuencia += 1;
       if (exportacionPanel.control) {
         exportacionPanel.control.abort();
       }

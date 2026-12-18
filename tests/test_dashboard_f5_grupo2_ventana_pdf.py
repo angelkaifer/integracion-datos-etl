@@ -118,10 +118,10 @@ def test_p1_p19_ventana_a_declarada_en_html_y_js():
     assert "preparar-exportacion" in JS
     assert "exportar-pdf" in JS
     assert "#dialogo-exportar-panel" in JS  # en cerrarDialogos
-    assert __version__ == "0.11.155"
-    assert 'version = "0.11.155"' in (
+    assert __version__ == "0.11.156"
+    assert 'version = "0.11.156"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.155" in HTML
+    assert "dashboard.js?v=0.11.156" in HTML
 
 
 def test_p2_preparar_declara_sin_entregar_documento(entorno):

@@ -105,10 +105,10 @@ def test_p1_p2_ventana_datos_habilitada_y_declarada(entorno):
     assert "Detalle completo filtrado" in JS or \
         "detalle completo filtrado" in JS
     assert "AbortController" in JS
-    assert __version__ == "0.11.155"
-    assert 'version = "0.11.155"' in (
+    assert __version__ == "0.11.156"
+    assert 'version = "0.11.156"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.155" in HTML
+    assert "dashboard.js?v=0.11.156" in HTML
     # Preparación declara filas/total/límite antes de exportar.
     servicio, _reloj = entorno
     pid, _f, _s = _proyecto(servicio)

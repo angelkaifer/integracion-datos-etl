@@ -5,6 +5,27 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.156] - 2026-12-18
+
+### Corregido
+
+- Dashboard F5 Grupo 6, corrección tras QA ciega 0.11.155
+  (15 cumple + 3 parcial, sin declarar cierre): con proyecto y
+  título personales sin incluir, el nombre previsto no coincidía
+  con el real y el real perdía el prefijo de proyecto (el
+  marcador de personal oculto se confundía con «el proyecto ya
+  va en el título»). Ahora el prefijo va siempre que haya
+  marcador y el nombre previsto lo compone el servidor con el
+  mismo camino que el real, fiel en los cinco formatos también
+  con inclusión confirmada. Cancelar durante la generación ya
+  no apunta la línea de vista compartida: puerta de
+  desconexión antes de registrar (el vigilante escucha
+  `http.disconnect`; `is_disconnected` no se enteraba tras el
+  middleware de la guardia) y la ventana declara el residual
+  honesto si se cancela justo al terminar. Sin tocar Programar.
+  Pendiente de re-QA de parciales y vecinos y de QA final
+  entera del grupo; no se declara 0/0/0.
+
 ## [0.11.154] - 2026-12-18
 
 ### Corregido

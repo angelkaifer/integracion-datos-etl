@@ -19,8 +19,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from etlmaster import __version__
+from etlmaster import aplicacion as aplicacion_mod
 from etlmaster.api import crear_app
-from etlmaster.aplicacion import Servicio
+from etlmaster.aplicacion import ExportacionCanceladaError, Servicio
 from etlmaster.persistencia import (
     MENSAJE_SIN_ESPACIO,
     ErrorEspacioDisco,
@@ -90,17 +91,21 @@ def test_p1_p2_ventana_compartir_y_nombre_previsto(entorno):
     assert "nadie se conecta a tu" in HTML
     assert "no hay enlace, ni servidor, ni cuenta" in HTML
     assert 'id="exportar-nombre-previsto"' in HTML
-    assert "nombrePrevistoExportar" in JS
-    assert "Nombre del archivo que recibirá" in JS
+    assert "pintarNombrePrevistoExportar" in JS
+    assert "nombre-previsto-exportacion" in JS
+    assert "Nombre del archivo que" in JS
     assert "carpeta de descargas ajena" in JS
-    assert "saldrá tapado en el nombre real" in JS
+    # Corrección P2/P3: sin réplica en cliente ni salvedad de
+    # tapado; el previsto del servidor ya sale tapado y fiel.
+    assert "saldrá tapado en el nombre real" not in JS
+    assert "Comprobando el nombre del archivo" in JS
     assert "quien reciba el archivo verá el aviso" in JS
     assert "Quien reciba el archivo los verá" in JS
     assert "Queda registrado en la actividad del proyecto" in JS
-    assert __version__ == "0.11.155"
-    assert 'version = "0.11.155"' in (
+    assert __version__ == "0.11.156"
+    assert 'version = "0.11.156"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.155" in HTML
+    assert "dashboard.js?v=0.11.156" in HTML
     # Preparación declara compartir desde servidor, sin registrar.
     servicio, _reloj = entorno
     pid, _f, _s = _proyecto(servicio)
@@ -482,4 +487,195 @@ def test_api_compartir_registra_y_nombre(entorno):
     respuesta = cliente.post(base + "/exportar-datos", json={
         **cuerpo, "titulo": "", "formato_datos": "csv"})
     assert respuesta.status_code == 422
+    assert len(_compartidas(servicio, pid)) == 1
+
+
+# -- Corrección QA 0.11.155 P2/P3/P13 (0.11.156) -------------------
+
+def test_correccion_p2_p3_previsto_fiel_con_personales(entorno):
+    # Proyecto personal + título personal sin incluir: el
+    # previsto del servidor coincide con el real en los 5
+    # formatos, con prefijo de proyecto (tapado) siempre.
+    servicio, _reloj = entorno
+    pid, _f, _s = _proyecto(servicio, nombre="Persona Secreta2")
+    panel = servicio.crear_panel_arranque(pid)
+    definicion = _definicion_marzo(panel)
+    titulo = "Para PERSONA SECRETA2 y Persona Secreta2"
+    for formato in ("pdf", "png", "html", "csv", "xlsx"):
+        previsto = servicio.nombre_previsto_exportacion_panel(
+            pid, panel["id"], definicion=definicion,
+            titulo=titulo, formato=formato)
+        assert previsto["motivo"] == ""
+        _datos, nombre, _m = _exportar(
+            servicio, pid, panel, formato, titulo=titulo)
+        assert previsto["nombre_previsto"] == nombre, formato
+        assert nombre.startswith(
+            "••• (dato personal oculto) · Para "
+            "••• (dato personal oculto)"), nombre
+        assert "Persona Secreta" not in nombre
+        linea = _compartidas(servicio, pid)[0]["texto"]
+        assert f"«{nombre}»" in linea
+        assert "Persona Secreta" not in linea
+    # Pedir el previsto no registra: 5 exportaciones, 5 líneas.
+    assert len(_compartidas(servicio, pid)) == 5
+    # Con inclusión confirmada: previsto fiel, título entero en
+    # el nombre y prefijo de proyecto tapado siempre; el
+    # registro sigue sin valores.
+    previsto = servicio.nombre_previsto_exportacion_panel(
+        pid, panel["id"], definicion=definicion, titulo=titulo,
+        formato="csv", incluir_personales=True)
+    _datos, nombre, _m = _exportar(
+        servicio, pid, panel, "csv", titulo=titulo,
+        incluir_personales=True)
+    assert previsto["nombre_previsto"] == nombre
+    assert nombre.startswith("••• (dato personal oculto) · Para ")
+    assert "PERSONA SECRETA2" in nombre
+    linea = _compartidas(servicio, pid)[0]["texto"]
+    assert "Persona Secreta" not in linea
+    assert "PERSONA SECRETA2" not in linea
+    # Título vacío/largo: motivo en llano, sin nombre inventado.
+    for malo in ("  ", "x" * 161):
+        previsto = servicio.nombre_previsto_exportacion_panel(
+            pid, panel["id"], definicion=definicion,
+            titulo=malo, formato="csv")
+        assert previsto["nombre_previsto"] == ""
+        assert previsto["motivo"]
+
+
+def test_correccion_p2_p3_previsto_sin_personales_vecino(entorno):
+    # Sin marcador, el vecino juzgado cumple no cambia: sin
+    # duplicar el proyecto si el título ya lo lleva (otra caja)
+    # y previsto = real.
+    servicio, _reloj = entorno
+    pid, _f, _s = _proyecto(servicio)
+    panel = servicio.crear_panel_arranque(pid)
+    definicion = _definicion_marzo(panel)
+    for titulo in (TITULO, "tienda resumen de marzo"):
+        previsto = servicio.nombre_previsto_exportacion_panel(
+            pid, panel["id"], definicion=definicion,
+            titulo=titulo, formato="csv")
+        _datos, nombre, _m = _exportar(
+            servicio, pid, panel, "csv", titulo=titulo)
+        assert previsto["nombre_previsto"] == nombre
+    assert nombre == "tienda resumen de marzo 2026-12-18.csv"
+
+
+def test_correccion_p13_cancelado_no_registra_ni_entrega(
+        entorno, monkeypatch):
+    servicio, _reloj = entorno
+    pid, _f, _s = _proyecto(servicio)
+    panel = servicio.crear_panel_arranque(pid)
+    # Ya cancelado al generar: datos y documento, sin línea.
+    for formato in ("csv", "xlsx", "pdf", "png", "html"):
+        with pytest.raises(ExportacionCanceladaError,
+                           match="cancelada"):
+            _exportar(servicio, pid, panel, formato,
+                      cancelado=lambda: True)
+    assert _compartidas(servicio, pid) == []
+    # Cancelación durante la escritura (la generación grande de
+    # la sonda QA): la puerta previa al registro la frena.
+    import threading
+    evento = threading.Event()
+    escribir_xlsx = aplicacion_mod.escribir_xlsx_panel
+
+    def xlsx_que_cancela(*args, **kwargs):
+        contenido = escribir_xlsx(*args, **kwargs)
+        evento.set()  # el cliente cancela mientras se genera
+        return contenido
+
+    monkeypatch.setattr(
+        aplicacion_mod, "escribir_xlsx_panel", xlsx_que_cancela)
+    with pytest.raises(ExportacionCanceladaError):
+        _exportar(servicio, pid, panel, "xlsx",
+                  cancelado=evento.is_set)
+    monkeypatch.undo()
+    evento.clear()
+    escribir_html = aplicacion_mod.escribir_html_panel
+
+    def html_que_cancela(*args, **kwargs):
+        contenido = escribir_html(*args, **kwargs)
+        evento.set()
+        return contenido
+
+    monkeypatch.setattr(
+        aplicacion_mod, "escribir_html_panel", html_que_cancela)
+    with pytest.raises(ExportacionCanceladaError):
+        _exportar(servicio, pid, panel, "html",
+                  cancelado=evento.is_set)
+    monkeypatch.undo()
+    assert _compartidas(servicio, pid) == []
+    # Sin cancelar, exporta y registra una vez (vecino P15/P16).
+    _exportar(servicio, pid, panel, "csv",
+              cancelado=lambda: False)
+    assert len(_compartidas(servicio, pid)) == 1
+    # La ventana declara el residual honesto al cancelar.
+    assert "revisa la actividad del" in JS
+    assert "por si quedó registrada" in JS
+
+
+def test_correccion_p13_api_vigila_desconexion(entorno):
+    # El vigilante de la API marca la cancelación al detectar
+    # la desconexión y la puerta impide registrar/entregar.
+    import asyncio
+    import time
+
+    from etlmaster.api import _exportar_con_puerta_cancelacion
+
+    class PeticionDesconectada:
+        async def receive(self):
+            return {"type": "http.disconnect"}
+
+    def generar(cancelado):
+        limite = time.monotonic() + 5
+        while not cancelado() and time.monotonic() < limite:
+            time.sleep(0.01)
+        if cancelado():
+            raise ExportacionCanceladaError("cancelada")
+        return b"x", "x.csv", "text/csv"
+
+    with pytest.raises(ExportacionCanceladaError):
+        asyncio.run(_exportar_con_puerta_cancelacion(
+            PeticionDesconectada(), generar))
+
+    class PeticionConectada:
+        async def receive(self):
+            await asyncio.sleep(60)
+            return {"type": "http.request"}
+
+    datos, nombre, _mime = asyncio.run(
+        _exportar_con_puerta_cancelacion(
+            PeticionConectada(),
+            lambda cancelado: (b"x", "x.csv", "text/csv")))
+    assert (datos, nombre) == (b"x", "x.csv")
+    api = (RAIZ / "src/etlmaster/api.py").read_text(
+        encoding="utf-8")
+    assert "http.disconnect" in api
+    assert "_exportar_con_puerta_cancelacion" in api
+
+
+def test_correccion_p2_p3_api_nombre_previsto(entorno):
+    servicio, _reloj = entorno
+    pid, _f, _s = _proyecto(servicio, nombre="Persona Secreta2")
+    panel = servicio.crear_panel_arranque(pid)
+    cliente = TestClient(crear_app(servicio))
+    base = f"/api/proyectos/{pid}/dashboard/paneles/{panel['id']}"
+    cuerpo = {"definicion": _definicion_marzo(panel)}
+    titulo = "Para Persona Secreta2"
+    respuesta = cliente.post(
+        base + "/nombre-previsto-exportacion",
+        json={**cuerpo, "titulo": titulo, "formato": "csv"})
+    assert respuesta.status_code == 200
+    previsto = respuesta.json()["nombre_previsto"]
+    assert previsto.startswith(
+        "••• (dato personal oculto) · Para "
+        "••• (dato personal oculto)")
+    assert "Persona Secreta" not in previsto
+    assert _compartidas(servicio, pid) == []
+    respuesta = cliente.post(base + "/exportar-datos", json={
+        **cuerpo, "titulo": titulo, "formato_datos": "csv"})
+    assert respuesta.status_code == 200
+    from urllib.parse import unquote
+    cabecera = respuesta.headers["content-disposition"]
+    real = unquote(cabecera.split("filename*=UTF-8''")[1])
+    assert real == previsto
     assert len(_compartidas(servicio, pid)) == 1

@@ -6,12 +6,14 @@ HTTP. Las respuestas del servicio pueden venir como dicts ya listos o como
 objetos del dominio; aquí se serializan a JSON de forma uniforme.
 """
 
+import asyncio
 import contextlib
 import contextvars
 import html
 import logging
 import os
 import secrets
+import threading
 import unicodedata
 from dataclasses import asdict, is_dataclass
 from datetime import date, datetime
@@ -29,6 +31,7 @@ from fastapi.responses import (
     Response,
 )
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from etlmaster import __version__
@@ -192,6 +195,19 @@ class ExportarDatosEntrada(FotoExportacionEntrada):
     titulo: str = Field(default="", max_length=200)
     formato_datos: str = Field(
         default="csv", pattern="^(csv|xlsx)$")
+
+
+class NombrePrevistoExportacionEntrada(FotoExportacionEntrada):
+    """Cuerpo del nombre previsto fiel de compartir (F5 G6).
+
+    Título tecleado, formato cerrado e incluir personales sí/no:
+    el servidor compone el mismo nombre que llevará el archivo
+    real (corrección QA 0.11.155 P2/P3), sin registrar nada.
+    """
+
+    titulo: str = Field(default="", max_length=200)
+    formato: str = Field(
+        default="pdf", pattern="^(pdf|png|html|csv|xlsx)$")
 
 
 class CadenciaFuenteEntrada(BaseModel):
@@ -555,6 +571,58 @@ def _respuesta_archivo(datos: bytes, nombre: str, mime: str) -> Response:
         ascii_seguro = "descarga"
     cabecera = f"attachment; filename=\"{ascii_seguro}\"; filename*=UTF-8''{quote(nombre, safe='')}"
     return Response(content=datos, media_type=mime, headers={"Content-Disposition": cabecera})
+
+
+async def _exportar_con_puerta_cancelacion(
+    peticion: Request, generar: Any,
+) -> tuple[bytes, str, str]:
+    """Genera el archivo vigilando la desconexión (F5 G6, P13).
+
+    El servicio corre en threadpool con un evento de
+    cancelación; un vigilante escucha el canal de recepción y
+    lo marca si llega ``http.disconnect`` (quien exportaba
+    cancela durante la generación). No vale
+    ``is_disconnected``: tras el middleware HTTP de la guardia
+    nunca se entera del corte (sonda real 0.11.156), mientras
+    que el mensaje de desconexión sí llega por ``receive`` con
+    el cuerpo ya leído. La puerta del servicio, justo antes de
+    registrar la línea D8, impide entonces el registro y la
+    entrega: cancelar generando no apunta una vista
+    compartida que nadie recibió.
+    """
+    from etlmaster.aplicacion import ExportacionCanceladaError
+
+    cancelado = threading.Event()
+
+    async def vigilar() -> None:
+        try:
+            while True:
+                mensaje = await peticion.receive()
+                if mensaje.get("type") == "http.disconnect":
+                    cancelado.set()
+                    return
+        except Exception:
+            # Canal cerrado sin mensaje: no inventar una
+            # cancelación que no consta.
+            return
+
+    vigilante = asyncio.ensure_future(vigilar())
+    try:
+        return await run_in_threadpool(
+            generar, cancelado.is_set)
+    except ExportacionCanceladaError:
+        raise
+    finally:
+        cancelado.set()
+        vigilante.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await vigilante
+
+
+def _error_cancelada(error: ValueError) -> JSONResponse:
+    """499 en llano: quien canceló no lo lee; si lo lee, es verdad."""
+    return JSONResponse(
+        status_code=499, content={"detail": str(error)})
 
 
 def _pagina_google(texto: str, bien: bool) -> str:
@@ -2642,28 +2710,75 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
             return _error_llano(
                 error, "No se ha podido preparar la exportación.")
 
+    # Corrección QA 0.11.155 P2/P3: el nombre previsto lo compone
+    # el servidor con el mismo camino que el real (proyecto y
+    # título tapados, prefijo siempre con marcador), para que la
+    # ventana enseñe el nombre fiel antes de exportar. No
+    # registra ni entrega archivo.
+    @app.post(
+        "/api/proyectos/{proyecto_id}/dashboard/paneles/{panel_id}"
+        "/nombre-previsto-exportacion"
+    )
+    def nombre_previsto_exportacion_dashboard(
+        proyecto_id: str, panel_id: str,
+        entrada: NombrePrevistoExportacionEntrada | None = None,
+    ) -> Any:
+        """Nombre que llevará el archivo compartido, fiel al real."""
+        entrada = entrada or NombrePrevistoExportacionEntrada()
+        try:
+            return _a_jsonable(
+                servicio.nombre_previsto_exportacion_panel(
+                    proyecto_id,
+                    panel_id,
+                    definicion=entrada.definicion,
+                    titulo=entrada.titulo,
+                    formato=entrada.formato,
+                    incluir_personales=entrada.incluir_personales,
+                    foto_comparada_id=entrada.foto_comparada_id,
+                )
+            )
+        except ValueError as error:
+            return _error_llano(
+                error, "No se ha podido componer el nombre "
+                "previsto del archivo.")
+
     @app.post(
         "/api/proyectos/{proyecto_id}/dashboard/paneles/{panel_id}"
         "/exportar-pdf"
     )
-    def exportar_pdf_dashboard(
-        proyecto_id: str, panel_id: str,
+    async def exportar_pdf_dashboard(
+        proyecto_id: str, panel_id: str, peticion: Request,
         entrada: ExportarPdfEntrada | None = None,
     ) -> Any:
-        """Genera el PDF resumen + anexo desde la foto G1."""
+        """Genera el PDF resumen + anexo desde la foto G1.
+
+        Cancelar durante la generación no registra la línea D8
+        ni entrega archivo (puerta de desconexión, P13).
+        """
+        from etlmaster.aplicacion import ExportacionCanceladaError
+
         entrada = entrada or ExportarPdfEntrada()
         try:
-            datos, nombre, mime = servicio.exportar_panel_pdf(
-                proyecto_id,
-                panel_id,
-                definicion=entrada.definicion,
-                titulo=entrada.titulo,
-                confirmar_datos_viejos=entrada.confirmar_datos_viejos,
-                incluir_personales=entrada.incluir_personales,
-                foto_comparada_id=entrada.foto_comparada_id,
-                imagenes=[imagen.model_dump()
-                          for imagen in entrada.imagenes],
-            )
+            datos, nombre, mime = \
+                await _exportar_con_puerta_cancelacion(
+                    peticion,
+                    lambda cancelado: servicio.exportar_panel_pdf(
+                        proyecto_id,
+                        panel_id,
+                        definicion=entrada.definicion,
+                        titulo=entrada.titulo,
+                        confirmar_datos_viejos=(
+                            entrada.confirmar_datos_viejos),
+                        incluir_personales=(
+                            entrada.incluir_personales),
+                        foto_comparada_id=(
+                            entrada.foto_comparada_id),
+                        imagenes=[imagen.model_dump()
+                                  for imagen in entrada.imagenes],
+                        cancelado=cancelado,
+                    ))
+        except ExportacionCanceladaError as error:
+            return _error_cancelada(error)
         except ValueError as error:
             return _error_llano(
                 error, "No se ha podido generar el PDF.")
@@ -2673,24 +2788,39 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         "/api/proyectos/{proyecto_id}/dashboard/paneles/{panel_id}"
         "/exportar-png"
     )
-    def exportar_png_dashboard(
-        proyecto_id: str, panel_id: str,
+    async def exportar_png_dashboard(
+        proyecto_id: str, panel_id: str, peticion: Request,
         entrada: ExportarDocumentoEntrada | None = None,
     ) -> Any:
-        """Genera la imagen PNG documento en claro desde la foto G1."""
+        """Genera la imagen PNG documento en claro desde la foto G1.
+
+        Cancelar durante la generación no registra la línea D8
+        ni entrega archivo (puerta de desconexión, P13).
+        """
+        from etlmaster.aplicacion import ExportacionCanceladaError
+
         entrada = entrada or ExportarDocumentoEntrada()
         try:
-            datos, nombre, mime = servicio.exportar_panel_png(
-                proyecto_id,
-                panel_id,
-                definicion=entrada.definicion,
-                titulo=entrada.titulo,
-                confirmar_datos_viejos=entrada.confirmar_datos_viejos,
-                incluir_personales=entrada.incluir_personales,
-                foto_comparada_id=entrada.foto_comparada_id,
-                imagenes=[imagen.model_dump()
-                          for imagen in entrada.imagenes],
-            )
+            datos, nombre, mime = \
+                await _exportar_con_puerta_cancelacion(
+                    peticion,
+                    lambda cancelado: servicio.exportar_panel_png(
+                        proyecto_id,
+                        panel_id,
+                        definicion=entrada.definicion,
+                        titulo=entrada.titulo,
+                        confirmar_datos_viejos=(
+                            entrada.confirmar_datos_viejos),
+                        incluir_personales=(
+                            entrada.incluir_personales),
+                        foto_comparada_id=(
+                            entrada.foto_comparada_id),
+                        imagenes=[imagen.model_dump()
+                                  for imagen in entrada.imagenes],
+                        cancelado=cancelado,
+                    ))
+        except ExportacionCanceladaError as error:
+            return _error_cancelada(error)
         except ValueError as error:
             return _error_llano(
                 error, "No se ha podido generar la imagen PNG.")
@@ -2700,24 +2830,39 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         "/api/proyectos/{proyecto_id}/dashboard/paneles/{panel_id}"
         "/exportar-html"
     )
-    def exportar_html_dashboard(
-        proyecto_id: str, panel_id: str,
+    async def exportar_html_dashboard(
+        proyecto_id: str, panel_id: str, peticion: Request,
         entrada: ExportarDocumentoEntrada | None = None,
     ) -> Any:
-        """Genera el HTML congelado autónomo desde la foto G1."""
+        """Genera el HTML congelado autónomo desde la foto G1.
+
+        Cancelar durante la generación no registra la línea D8
+        ni entrega archivo (puerta de desconexión, P13).
+        """
+        from etlmaster.aplicacion import ExportacionCanceladaError
+
         entrada = entrada or ExportarDocumentoEntrada()
         try:
-            datos, nombre, mime = servicio.exportar_panel_html(
-                proyecto_id,
-                panel_id,
-                definicion=entrada.definicion,
-                titulo=entrada.titulo,
-                confirmar_datos_viejos=entrada.confirmar_datos_viejos,
-                incluir_personales=entrada.incluir_personales,
-                foto_comparada_id=entrada.foto_comparada_id,
-                imagenes=[imagen.model_dump()
-                          for imagen in entrada.imagenes],
-            )
+            datos, nombre, mime = \
+                await _exportar_con_puerta_cancelacion(
+                    peticion,
+                    lambda cancelado: servicio.exportar_panel_html(
+                        proyecto_id,
+                        panel_id,
+                        definicion=entrada.definicion,
+                        titulo=entrada.titulo,
+                        confirmar_datos_viejos=(
+                            entrada.confirmar_datos_viejos),
+                        incluir_personales=(
+                            entrada.incluir_personales),
+                        foto_comparada_id=(
+                            entrada.foto_comparada_id),
+                        imagenes=[imagen.model_dump()
+                                  for imagen in entrada.imagenes],
+                        cancelado=cancelado,
+                    ))
+        except ExportacionCanceladaError as error:
+            return _error_cancelada(error)
         except ValueError as error:
             return _error_llano(
                 error, "No se ha podido generar el HTML.")
@@ -2727,23 +2872,38 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         "/api/proyectos/{proyecto_id}/dashboard/paneles/{panel_id}"
         "/exportar-datos"
     )
-    def exportar_datos_dashboard(
-        proyecto_id: str, panel_id: str,
+    async def exportar_datos_dashboard(
+        proyecto_id: str, panel_id: str, peticion: Request,
         entrada: ExportarDatosEntrada | None = None,
     ) -> Any:
-        """Genera el CSV/Excel del detalle completo filtrado (G5)."""
+        """Genera el CSV/Excel del detalle completo filtrado (G5).
+
+        Cancelar durante la generación no registra la línea D8
+        ni entrega archivo (puerta de desconexión, P13).
+        """
+        from etlmaster.aplicacion import ExportacionCanceladaError
+
         entrada = entrada or ExportarDatosEntrada()
         try:
-            datos, nombre, mime = servicio.exportar_panel_datos(
-                proyecto_id,
-                panel_id,
-                formato_datos=entrada.formato_datos,
-                definicion=entrada.definicion,
-                titulo=entrada.titulo,
-                confirmar_datos_viejos=entrada.confirmar_datos_viejos,
-                incluir_personales=entrada.incluir_personales,
-                foto_comparada_id=entrada.foto_comparada_id,
-            )
+            datos, nombre, mime = \
+                await _exportar_con_puerta_cancelacion(
+                    peticion,
+                    lambda cancelado: servicio.exportar_panel_datos(
+                        proyecto_id,
+                        panel_id,
+                        formato_datos=entrada.formato_datos,
+                        definicion=entrada.definicion,
+                        titulo=entrada.titulo,
+                        confirmar_datos_viejos=(
+                            entrada.confirmar_datos_viejos),
+                        incluir_personales=(
+                            entrada.incluir_personales),
+                        foto_comparada_id=(
+                            entrada.foto_comparada_id),
+                        cancelado=cancelado,
+                    ))
+        except ExportacionCanceladaError as error:
+            return _error_cancelada(error)
         except ValueError as error:
             return _error_llano(
                 error, "No se han podido generar los datos.")

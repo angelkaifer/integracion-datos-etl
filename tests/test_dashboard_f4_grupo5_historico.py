@@ -580,7 +580,7 @@ def test_api_fotos_listar_guardar_comparar(entorno):
 def test_version_01144():
     from etlmaster import __version__
 
-    assert __version__ == "0.11.155"
-    assert 'version = "0.11.155"' in \
+    assert __version__ == "0.11.156"
+    assert 'version = "0.11.156"' in \
         (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.155" in HTML
+    assert "dashboard.js?v=0.11.156" in HTML
