@@ -21,7 +21,10 @@ from fastapi.testclient import TestClient
 from etlmaster import __version__
 from etlmaster.api import crear_app
 from etlmaster.aplicacion import Servicio
-from etlmaster.dashboard_exportacion import es_columna_personal
+from etlmaster.dashboard_exportacion import (
+    es_columna_personal,
+    ocultar_valores_personales,
+)
 from etlmaster.persistencia import crear_repositorio
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -635,11 +638,131 @@ def test_correccion_p10_60000_total_real_y_limite_honesto(entorno):
     assert "acotado a 100" in foto["limites"]["declaracion"]
 
 
+def test_correccion2_p8_cabeceras_naturales_nombre_persona():
+    # QA final 0.11.146 P8: «Nombre y Apellidos» y «nombre
+    # completo» no se detectaban y sus valores viajaban, pese a
+    # que D2 declara nombre/apellidos y equivalentes en llano.
+    for nombre in ("Nombre y Apellidos", "nombre completo",
+                   "Apellidos y Nombre", "NOMBRE Y APELLIDO",
+                   "nombre_y_apellidos", "nombre_completo",
+                   "nombres y apellidos", "primer apellido",
+                   "segundo apellido",
+                   "apellidos completos", "nombre de pila",
+                   "Nombre completo del cliente"):
+        assert es_columna_personal(nombre), nombre
+    # Sin falsos positivos de negocio: el producto/empresa no es
+    # una persona aunque lleve «nombre» (ni «completo»).
+    for nombre in ("nombre_producto", "producto_nombre",
+                   "nombre_comercial", "nombre_empresa",
+                   "nombre_tienda", "nombre_completo_producto",
+                   "nombre de la empresa"):
+        assert not es_columna_personal(nombre), nombre
+
+
+def test_correccion2_p8_telefono_dni_con_separadores_ocultos():
+    # QA final 0.11.146 P8: sembrado 612345678, las variantes con
+    # separadores en texto libre quedaban visibles.
+    foto = {
+        "titulo": "Llamar al 612 345 678",
+        "texto": ("612-345-678, 612.345.678, +34 612 345 678, "
+                  "0034 612345678 y 612345678; DNI 12.345.678-Z, "
+                  "12345678 Z y 12 345 678 z."),
+        "otro_numero": "612 345 679 y 1612345678 no son el suyo",
+        "nombre_producto": "Taza azul 612",
+    }
+    oculta = ocultar_valores_personales(
+        foto, ["telefono_movil", "dni"], {"612345678", "12345678Z"})
+    texto = json.dumps(oculta, ensure_ascii=False)
+    # El compacto se prueba por la cuenta de marcas de abajo: como
+    # subtexto también vive dentro del número largo de control.
+    for variante in ("612 345 678", "612-345-678", "612.345.678",
+                     "12.345.678-Z", "12345678 Z",
+                     "12 345 678 z", "12345678Z"):
+        assert variante not in texto, variante
+    assert oculta["titulo"].count("dato personal oculto") == 1
+    assert oculta["texto"].count("dato personal oculto") == 8
+    # Un número distinto y el mismo dentro de una cifra más larga
+    # no se tapan; el negocio no se toca.
+    assert oculta["otro_numero"] == foto["otro_numero"]
+    assert oculta["nombre_producto"] == "Taza azul 612"
+    # Al revés también: sembrado con separadores, escrito compacto
+    # o con otros separadores en el texto.
+    oculta2 = ocultar_valores_personales(
+        {"texto": "612345678 / 612-345-678"},
+        ["telefono_movil"], {"612 345 678"})
+    assert "612345678" not in oculta2["texto"]
+    assert "612-345-678" not in oculta2["texto"]
+    assert oculta2["texto"].count("dato personal oculto") == 2
+
+
+def test_correccion2_p8_cabecera_natural_y_telefono_en_la_foto(entorno):
+    # El caso entero de la QA final: cabecera natural personal en
+    # la salida y teléfono con separadores en una pieza de texto.
+    servicio, _reloj = entorno
+    csv = (
+        "fecha,canal,provincia,Nombre y Apellidos,nombre completo,"
+        "telefono_movil,dni,nombre_producto,importe\n"
+        "2026-02-10,web,Sevilla,Otra Persona,Otra Persona López,"
+        "600111222,87654321X,Plato verde,5\n"
+        "2026-03-05,web,Sevilla,María García,María García López,"
+        "612345678,12345678Z,Taza azul,10\n"
+        "2026-03-12,tienda,Sevilla,Otra Persona,Otra Persona López,"
+        "600111222,87654321X,Plato verde,20\n"
+        "2026-03-20,web,Malaga,Otra Persona,Otra Persona López,"
+        "600111222,87654321X,Plato verde,30\n"
+        "2026-04-15,web,Sevilla,Otra Persona,Otra Persona López,"
+        "600111222,87654321X,Plato verde,7\n"
+        "2026-05-15,web,Sevilla,Otra Persona,Otra Persona López,"
+        "600111222,87654321X,Plato verde,7\n"
+        "2026-06-15,web,Sevilla,Otra Persona,Otra Persona López,"
+        "600111222,87654321X,Plato verde,7\n"
+    ).encode()
+    pid, _f, _s = _proyecto(servicio, csv)
+    panel = servicio.crear_panel_arranque(pid)
+    definicion = _definicion_marzo(panel)
+    definicion["piezas"].append({
+        "id": "nota", "tipo": "texto",
+        "titulo": "Contacto 612 345 678",
+        "posicion": {"x": 0, "y": 9, "ancho": 4, "alto": 2},
+        "datos": {"texto": "612-345-678, 612.345.678 y "
+                           "DNI 12.345.678-Z."},
+        "opciones": {},
+    })
+    foto = servicio.componer_foto_exportacion(
+        pid, panel["id"], definicion=definicion)
+    texto = json.dumps(foto, ensure_ascii=False)
+    for secreto in ("María García", "612 345 678", "612-345-678",
+                    "612.345.678", "612345678", "12.345.678-Z",
+                    "12345678Z"):
+        assert secreto not in texto, secreto
+    assert set(foto["personales"]["ocultadas"]) == {
+        "Nombre y Apellidos", "nombre completo", "telefono_movil",
+        "dni"}
+    columnas_detalle = [c["nombre"] for c in foto["detalle"]["columnas"]]
+    assert "Nombre y Apellidos" not in columnas_detalle
+    assert "nombre completo" not in columnas_detalle
+    # nombre_producto es negocio: sigue en el detalle con su valor.
+    assert "nombre_producto" in columnas_detalle
+    assert "Taza azul" in texto
+    nota = next(p for p in foto["piezas"] if p["id"] == "nota")
+    assert nota["datos"]["texto"].count("dato personal oculto") == 3
+    # Incluir expresamente sigue enseñándolo todo y declarado (P9).
+    incluida = servicio.componer_foto_exportacion(
+        pid, panel["id"], definicion=definicion,
+        incluir_personales=True)
+    texto_incluida = json.dumps(incluida, ensure_ascii=False)
+    assert "María García" in texto_incluida
+    assert "612 345 678" in texto_incluida
+    assert set(incluida["personales"]["incluidas"]) == {
+        "Nombre y Apellidos", "nombre completo", "telefono_movil",
+        "dni"}
+
+
 def test_version_y_sin_formato_ni_ventana_todavia():
-    assert __version__ == "0.11.146"
-    assert 'version = "0.11.146"' in \
+    assert __version__ == "0.11.147"
+    assert 'version = "0.11.147"' in \
         (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.146" in HTML
+    assert "dashboard.js?v=0.11.147" in HTML
     assert "/foto-exportacion" in API
     # G1 no adelanta ventana ni formatos: eso es G2-G5.
     assert "foto-exportacion-descargar" not in API

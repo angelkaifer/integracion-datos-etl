@@ -5,6 +5,22 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.147] - 2026-12-18
+
+### Corregido
+
+- Dashboard F5 Grupo 1, corrección 2 tras QA ciega final
+  0.11.146 (17 cumple, 1 defecto P8): la cabecera natural
+  «Nombre y Apellidos» y «nombre completo» (y equivalentes en
+  llano) ya se detectan como personales, entran en la lista de
+  ocultadas y sus valores no viajan en la foto por defecto,
+  sin falsos positivos de negocio («nombre_producto» sigue
+  viajando). El teléfono/DNI escrito con separadores en título
+  o texto («612 345 678», «612-345-678», «612.345.678»,
+  «12.345.678-Z», con prefijo +34/0034) se tapa igual que el
+  valor compacto sembrado, y al revés. Sin tocar Programar.
+  Pendiente de re-QA de P8 y vecinos; no se declara cierre.
+
 ## [0.11.146] - 2026-12-18
 
 ### Corregido

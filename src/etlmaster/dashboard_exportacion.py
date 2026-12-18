@@ -31,14 +31,25 @@ NOMBRES_PERSONALES_CONOCIDOS = (
 
 # Partes que por sí solas no hacen personal a una columna cuando van
 # acompañadas de otra cosa de negocio: «nombre_producto» es el
-# producto, no una persona. Solo «nombre»/«apellidos» a secas o con
-# dueño persona (cliente_nombre, nombre_cliente…) cuentan.
+# producto, no una persona. «nombre»/«apellidos» cuentan a secas,
+# con dueño persona (cliente_nombre, nombre_cliente…) o con solo
+# conectores y calificadores de persona: la cabecera natural
+# «Nombre y Apellidos» o «nombre completo» es exactamente el caso
+# D2 y no debe escaparse (QA final 0.11.146 P8), mientras que
+# «nombre_completo_producto» o «nombre de la empresa» no caen
+# porque alguna parte es de negocio.
 _DUENOS_PERSONA = (
     "cliente", "persona", "empleado", "trabajador", "usuario",
     "contacto", "titular", "paciente", "alumno", "socio",
     "proveedor_contacto", "responsable",
 )
-_NOMBRES_DE_PERSONA = ("nombre", "apellidos", "apellido")
+_NOMBRES_DE_PERSONA = ("nombre", "nombres", "apellidos", "apellido")
+_ACOMPANANTES_NOMBRE_PERSONA = frozenset({
+    "y", "e", "de", "del", "la", "el", "los", "las",
+    "completo", "completa", "completos", "completas",
+    "entero", "entera", "primer", "primero", "primera",
+    "segundo", "segunda", "propio", "propia", "pila",
+})
 
 TEXTO_PERSONAL_OCULTO = "••• (dato personal oculto)"
 
@@ -60,7 +71,9 @@ def es_columna_personal(nombre: Any) -> bool:
 
     Casa por partes: ``cliente_email``, ``email_cliente`` y
     ``telefono_movil`` caen; ``nombre_producto`` no (es negocio) y
-    ``cliente_nombre`` sí. ``importe`` o ``canal`` nunca.
+    ``cliente_nombre`` sí. La cabecera natural «Nombre y
+    Apellidos» y «nombre completo» también caen.
+    ``importe`` o ``canal`` nunca.
     """
     normalizado = _normalizar(nombre)
     if not normalizado:
@@ -76,6 +89,10 @@ def es_columna_personal(nombre: Any) -> bool:
             return True
     if any(parte in _NOMBRES_DE_PERSONA for parte in partes):
         if len(partes) == 1:
+            return True
+        if all(parte in _NOMBRES_DE_PERSONA
+               or parte in _ACOMPANANTES_NOMBRE_PERSONA
+               for parte in partes):
             return True
         if any(dueno in normalizado for dueno in _DUENOS_PERSONA):
             return True
@@ -133,15 +150,25 @@ def _normalizar_con_mapa(texto: str) -> tuple[str, list[int]]:
     return "".join(caracteres), mapa
 
 
-def _tapar_variantes(texto: str, agujas_norm: list[str]) -> str:
+def _tapar_variantes(
+    texto: str, agujas_norm: list[str],
+    patrones: tuple[re.Pattern, ...] = (),
+) -> str:
     """Sustituye por la marca todo tramo que case sin caja/acentos.
 
     Una sola pasada sobre el original: los tramos de todas las
     agujas se recogen, se quedan los más largos sin solapar y se
-    sustituyen; la marca puesta nunca se vuelve a buscar.
+    sustituyen; la marca puesta nunca se vuelve a buscar. Los
+    patrones de identificador (teléfono/DNI con separadores)
+    aportan sus tramos a la misma pasada.
     """
     normalizado, mapa = _normalizar_con_mapa(texto)
     tramos: list[tuple[int, int]] = []
+    if patrones and len(texto) >= 8 \
+            and any(caracter.isdigit() for caracter in texto):
+        for patron in patrones:
+            for coincidencia in patron.finditer(texto):
+                tramos.append(coincidencia.span())
     for aguja in agujas_norm:
         inicio = normalizado.find(aguja)
         while inicio != -1:
@@ -172,6 +199,58 @@ def _tapar_variantes(texto: str, agujas_norm: list[str]) -> str:
     return "".join(partes)
 
 
+# Separadores con los que un identificador se escribe en texto
+# libre: «612 345 678», «612-345-678», «612.345.678»,
+# «12.345.678-Z». Es el mismo valor personal que el compacto
+# sembrado y no debe escaparse (QA final 0.11.146 P8).
+_SEPARADORES_IDENTIFICADOR = r"[\s.\-/()]*"
+_TELEFONO_ES = re.compile(r"[6789]\d{8}")
+
+
+def _patrones_identificador(
+    valores: set[str],
+) -> tuple[tuple[re.Pattern, ...], set[str]]:
+    """Patrones con separadores para valores tipo identificador.
+
+    Solo valores con forma de identificador (teléfono, DNI/NIE,
+    IBAN, tarjeta, pasaporte: compacto alfanumérico de 8 o más
+    con dígitos de sobra) se buscan con separadores opcionales
+    entre caracteres, y también al revés si el sembrado ya los
+    trae. El teléfono español de 9 cifras admite prefijo
+    +34/0034/34 delante. Los bordes exigen que no sea parte de
+    una cifra o código más largo: un número distinto o el mismo
+    dentro de otro más largo no se tapa. Devuelve los patrones
+    y qué valores quedan cubiertos por ellos (esos no se buscan
+    además como subtexto exacto, que taparía media cifra ajena).
+    Nombres y correos no entran aquí: se buscan como siempre.
+    """
+    patrones: list[re.Pattern] = []
+    cubiertos: set[str] = set()
+    nucleos: set[str] = set()
+    for valor in valores:
+        nucleo = re.sub(
+            r"[\s.\-/()+]", "", _normalizar_con_mapa(valor)[0])
+        if len(nucleo) < 8 or not nucleo.isalnum() \
+                or sum(c.isdigit() for c in nucleo) < 6:
+            continue
+        cubiertos.add(valor)
+        # Sembrado con prefijo de país: el nacional también tapa.
+        nacional = nucleo
+        if re.fullmatch(r"(?:0034|34)[6789]\d{8}", nucleo):
+            nacional = nucleo[-9:]
+        nucleos.add(nacional)
+    for nucleo in sorted(nucleos, key=len, reverse=True):
+        cuerpo = _SEPARADORES_IDENTIFICADOR.join(
+            re.escape(caracter) for caracter in nucleo)
+        if _TELEFONO_ES.fullmatch(nucleo):
+            cuerpo = (r"(?:(?:\+|00)?34"
+                      + _SEPARADORES_IDENTIFICADOR + r")?" + cuerpo)
+        patrones.append(re.compile(
+            r"(?<![0-9A-Za-z])" + cuerpo + r"(?![0-9A-Za-z])",
+            re.IGNORECASE))
+    return tuple(patrones), cubiertos
+
+
 def ocultar_valores_personales(
     valor: Any, columnas: list[str], valores: set[str]
 ) -> Any:
@@ -184,15 +263,19 @@ def ocultar_valores_personales(
       gráfico, recorte declarado, título) lo sustituye por la marca
       de oculto: la cifra agregada queda, la persona no. La
       búsqueda es insensible a caja y acentos: la variante de un
-      título tecleado a mano no se escapa (QA 0.11.145 P8).
+      título tecleado a mano no se escapa (QA 0.11.145 P8). Un
+      identificador (teléfono, DNI…) escrito con separadores
+      («612 345 678», «12.345.678-Z») es el mismo valor y se tapa
+      igual (QA final 0.11.146 P8).
     Valores de menos de 3 caracteres no se buscan como subtexto
     (taparían media foto); su columna igualmente desaparece.
     """
     if not columnas:
         return valor
     columnas_norm = {_normalizar(columna) for columna in columnas}
+    patrones, cubiertos = _patrones_identificador(valores)
     agujas_norm = sorted(
-        {_normalizar_con_mapa(v)[0] for v in valores
+        {_normalizar_con_mapa(v)[0] for v in valores - cubiertos
          if len(v) >= 3 and len(_normalizar_con_mapa(v)[0]) >= 3},
         key=len, reverse=True)
 
@@ -214,14 +297,15 @@ def ocultar_valores_personales(
                                 in columnas_norm)
                     ]
                 clave_salida = (
-                    _tapar_variantes(clave, agujas_norm)
-                    if isinstance(clave, str) and agujas_norm else clave)
+                    _tapar_variantes(clave, agujas_norm, patrones)
+                    if isinstance(clave, str)
+                    and (agujas_norm or patrones) else clave)
                 salida[clave_salida] = _ocultar(dato)
             return salida
         if isinstance(item, list | tuple):
             return [_ocultar(dato) for dato in item]
-        if isinstance(item, str) and agujas_norm:
-            return _tapar_variantes(item, agujas_norm)
+        if isinstance(item, str) and (agujas_norm or patrones):
+            return _tapar_variantes(item, agujas_norm, patrones)
         return item
 
     return _ocultar(valor)
