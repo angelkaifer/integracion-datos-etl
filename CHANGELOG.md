@@ -5,6 +5,37 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.129] - 2026-12-18
+
+### Corregido
+
+- Dashboard F3, corrección del Grupo 5 (Componer) tras su primera
+  QA ciega de 0.11.128 (17 = 11 cumple + 5 parcial + 1 defecto),
+  solo G5. Defecto 16, foco en BODY tras componer: añadir una
+  propuesta enfoca la tarjeta nueva (y el recálculo ya no lo
+  pierde), quitar deja el foco en la pieza que ocupa su sitio y
+  Guardar y salir en el botón «Editar» visible. Parcial 3,
+  mover: las flechas del asa mueven en la rejilla viva —la pieza
+  aterriza donde manda la flecha y las que estorban se corren
+  declarándolo, sin salto de fila ni hueco—; arrastrar ya no
+  auto-desplaza la página (la copia soltada a +180 px aterriza
+  junto a donde se soltó, no a 3.552 px), el asa de una pieza
+  repintada por el recálculo vuelve a agarrar (la de canal no
+  movía) y soltar sobre otra pieza aterriza ahí corriendo a las
+  que estorban, en vez de revertir en silencio. Parciales 6 y
+  17, modificar: aplicar repinta y recalcula solo la pieza
+  modificada, sin repintar el lienzo entero; si la pieza origen
+  del cruce deja de desglosar por su columna (provincia a canal
+  con provincia = Sevilla), el cruce le aplica como a las demás
+  (520/260, suma 780) y el anuncio declara el descasado, igual
+  al volver a casar. Parcial 13: editando, ningún gesto de
+  gráfico pone ni quita cruce; el clic en el mapa anuncia que
+  editando no se filtra y «Filtrar» del mapa no aparece en
+  edición («Ver» sigue bajando de nivel sin filtrar). Parcial
+  15: guardar y copiar sin respuesta de la aplicación lo dicen
+  en llano, sin «Failed to fetch», con la composición intacta y
+  cómo reintentar; al guardar por fin, el aviso de error se va.
+
 ## [0.11.128] - 2026-12-17
 
 ### Corregido

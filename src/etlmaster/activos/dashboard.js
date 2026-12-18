@@ -46,6 +46,7 @@ const PanelDashboard = (() => {
     actualizando: new Map(), // pieza -> secuencia que la marcó (F3 G1 p.6)
     compararModoPendiente: null, // modo elegido sin aplicar (no se guarda)
     compararAbierta: false, // ventana flotante de comparar (opción C)
+    moviendoTeclado: false, // asa con flechas: la sincronización del gesto no duplica foto
     objetivoSinAplicar: undefined,
     columnaSinAplicar: undefined, // columna de otra categoría sin aplicar
     categoriaSinAplicar: undefined, // valor frente a, sin aplicar
@@ -91,7 +92,18 @@ const PanelDashboard = (() => {
     if (document.activeElement && document.activeElement !== document.body &&
         zona.contains(document.activeElement)) return;
     let destino = null;
-    if (capturado.id) destino = zona.querySelector("#" + CSS.escape(capturado.id));
+    /* La tarjeta misma tenía el foco y la zona es su sustituta
+       (repintarPieza al recalcular la recién añadida): los
+       candidatos son descendientes y nunca la encuentran, así
+       que el foco caía a BODY (defecto 16 QA Grupo 5 F3). */
+    if (capturado.datos.pieza && zona.dataset &&
+        zona.dataset.pieza === capturado.datos.pieza &&
+        zona.tabIndex >= 0) {
+      destino = zona;
+    }
+    if (!destino && capturado.id) {
+      destino = zona.querySelector("#" + CSS.escape(capturado.id));
+    }
     if (!destino) {
       const claves = Object.keys(capturado.datos);
       const candidatos = zona.querySelectorAll(
@@ -452,6 +464,18 @@ const PanelDashboard = (() => {
     // la sesión; fuera de edición se guarda como antes.
     programarGuardado("Conservar ediciones hechas mientras guardaba");
   }
+  function detalleErrorLlano(error) {
+    /* Sin texto técnico crudo (parcial 15 QA Grupo 5 F3):
+       «Failed to fetch» no le dice nada a nadie, igual que ya
+       se cerró en recalcular (G2) y detalle (G3). Solo se
+       enseña el detalle llano de un rechazo del servidor
+       (4xx, redactado para la persona); sin respuesta o con
+       fallo del servidor se dice en llano qué comprobar. */
+    return error && error.estadoHttp && error.estadoHttp < 500
+      ? error.message
+      : "la aplicación no ha respondido. Comprueba que sigue " +
+        "en marcha en este equipo y vuelve a intentarlo.";
+  }
   async function guardarSesion(motivo) {
     /* Guardar de verdad la sesión: persiste y cierra el deshacer. */
     if (!PD.panel) return false;
@@ -600,6 +624,13 @@ const PanelDashboard = (() => {
         // foto vieja encima de una edición posterior.
         pintarPestanas();
       }
+      /* Al guardar por fin, el aviso de error anterior se va:
+         quedarse decía «no se ha podido» con el panel ya
+         guardado (parcial 15, reintento). */
+      if (PD.errorGuardado) {
+        PD.errorGuardado = false;
+        mensaje("mensaje-informes", "", "exito");
+      }
       if (!entrada.silencioso) {
         /* El guardado de filtros es automático y se dice: nada de
            un «Guardado» a secas que parezca pedido (T4). */
@@ -624,8 +655,16 @@ const PanelDashboard = (() => {
       // silencio y la siguiente acción lo reintenta antes de seguir.
       entrada.temporizador = null;
       PD.pendientes.set(claveGuardado(proyectoId, panel.id), entrada);
-      marcarGuardado("No se ha podido guardar: " + error.message);
-      mensaje("mensaje-informes", error.message, "fallo");
+      const detalleLlano = detalleErrorLlano(error);
+      PD.errorGuardado = true;
+      marcarGuardado("No se ha podido guardar: " + detalleLlano);
+      mensaje("mensaje-informes",
+        "No se ha podido guardar: " + detalleLlano +
+        " Tu composición sigue en pantalla, sin perder nada: " +
+        (PD.editando
+          ? "pulsa «Guardar» para volver a intentarlo."
+          : "se volverá a intentar al guardar el panel."),
+        "fallo");
       return false;
     }
   }
@@ -923,11 +962,15 @@ const PanelDashboard = (() => {
           indice + '" data-geo-pieza="' + escapar(pieza.id) +
           '" aria-label="Ver dentro de ' + escapar(fila.nombre) +
           '">Ver</button>' : "") +
+      /* Editando no se filtra (parcial 13 QA Grupo 5 F3):
+         «Filtrar» fuera en edición, como «Filas»; «Ver» baja
+         de nivel sin filtrar y se queda. */
+      (PD.editando ? "" :
       '<button type="button" class="boton secundario" data-geo-filtrar="' +
       indice + '" data-geo-pieza="' + escapar(pieza.id) +
       '" aria-pressed="' + String(elegidaGeo) +
       '" aria-label="Filtrar por ' + escapar(fila.nombre) +
-      '">Filtrar</button>' +
+      '">Filtrar</button>') +
       (recetaGeo.columna && !PD.editando
         ? htmlBotonFilas(pieza.id,
             { columna: recetaGeo.columna,
@@ -2202,6 +2245,17 @@ const PanelDashboard = (() => {
             const fila = filasGeo.find((f) =>
               String(f.codigo) === String(param.name));
             if (!fila) return;
+            /* Editando, el mapa no cruza (parcial 13 QA Grupo
+               5 F3): el resto de gráficos ya no cruzan en
+               edición y el mapa ponía «provincia =
+               Andalucía» en plena composición. «Ver» baja de
+               nivel sin filtrar. */
+            if (PD.editando) {
+              anunciar("Editando no se filtra por «" + fila.nombre +
+                "»: guarda y sal de la edición para filtrar; " +
+                "«Ver» baja de nivel sin filtrar.");
+              return;
+            }
             const { nivelDatos, orden } = geoAgregacion(pieza);
             const receta = (pieza.opciones &&
               pieza.opciones.arranque) || {};
@@ -2889,7 +2943,14 @@ const PanelDashboard = (() => {
           margin: 8,
           float: true,
           animate: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-          draggable: { handle: ".pieza-asa" },
+          /* Sin auto-scroll al arrastrar (parcial 3 QA Grupo
+             5 F3): el scroll automático de GridStack se
+             realimentaba al crecer la rejilla y soltar
+             +180 px aterrizaba 16 filas más abajo, con un
+             hueco enorme. Sin él, la pieza queda donde se
+             suelta; para llevarla lejos se desplaza primero
+             la página o se mueve con el asa de teclado. */
+          draggable: { handle: ".pieza-asa", scroll: false },
           // autoHide fuera: el asa se ve siempre editando (con
           // autoHide medía 0×0 y redimensionar no funcionaba).
           resizable: { handles: "se,e,s", autoHide: false },
@@ -2911,6 +2972,10 @@ const PanelDashboard = (() => {
         let fotoAntesGesto = null;
         const sincronizarPosiciones = (nodos, finGesto) => {
           if (!PD.editando) return;
+          /* El asa de teclado mueve en la rejilla viva y
+             sincroniza ella misma con su foto de deshacer:
+             el «change» de ese movimiento no apila otra. */
+          if (PD.moviendoTeclado) return;
           // La compactación inicial de GridStack al pintar no es
           // un cambio de la persona: no ensucia la sesión.
           if (Date.now() - rejillaDesde < 250) return;
@@ -2970,14 +3035,100 @@ const PanelDashboard = (() => {
           }
           requestAnimationFrame(ajustarTotalesVisibles);
         };
-        PD.rejilla.on("dragstart resizestart", () => {
+        let arrastreInicio = null;
+        PD.rejilla.on("dragstart resizestart", (evento, elemento) => {
           if (PD.editando && !fotoAntesGesto) {
             fotoAntesGesto = JSON.stringify(definicion());
           }
+          /* Dónde se agarró la pieza, para saber dónde se
+             suelta (parcial 3 QA Grupo 5 F3). */
+          if (evento && elemento &&
+              Number.isFinite(evento.clientX)) {
+            const caja = elemento.getBoundingClientRect();
+            const nodo = elemento.gridstackNode || {};
+            const cajaRejilla = zona.getBoundingClientRect();
+            arrastreInicio = {
+              id: elemento.getAttribute("gs-id"),
+              agarreX: evento.clientX - caja.left,
+              agarreY: evento.clientY - caja.top,
+              rejillaX: cajaRejilla.left + window.scrollX,
+              rejillaY: cajaRejilla.top + window.scrollY,
+              celdaAncho: cajaRejilla.width / 12,
+              celdaAlto: nodo.h ? caja.height / nodo.h : 0,
+            };
+          }
         });
         PD.rejilla.on("change", (_evento, nodos) => sincronizarPosiciones(nodos));
-        PD.rejilla.on("resizestop dragstop",
+        PD.rejilla.on("resizestop",
           () => sincronizarPosiciones(null, true));
+        PD.rejilla.on("dragstop", (evento, elemento) => {
+          /* Soltar sobre otra pieza (parcial 3): el motor de
+             arrastre revierte si el solape no pasa su umbral
+             y la pieza volvía a su sitio en silencio, aunque
+             se soltó a tres columnas. Al soltar manda el
+             destino del puntero, como con las flechas: la
+             pieza aterriza ahí y las que estorban se corren
+             declarándolo. La foto de deshacer sigue siendo
+             la de antes del gesto, una sola. */
+          const inicio = arrastreInicio;
+          arrastreInicio = null;
+          let corridas = 0;
+          if (PD.editando && inicio && elemento && evento &&
+              Number.isFinite(evento.clientX) &&
+              inicio.celdaAncho && inicio.celdaAlto) {
+            const nodo = elemento.gridstackNode || {};
+            const destino = {
+              x: Math.min(12 - (nodo.w || 1), Math.max(0,
+                Math.round((evento.clientX + window.scrollX -
+                  inicio.agarreX - inicio.rejillaX) /
+                  inicio.celdaAncho))),
+              y: Math.max(0,
+                Math.round((evento.clientY + window.scrollY -
+                  inicio.agarreY - inicio.rejillaY) /
+                  inicio.celdaAlto)),
+            };
+            if (nodo.x !== destino.x || nodo.y !== destino.y) {
+              const antes = fotoAntesGesto
+                ? JSON.parse(fotoAntesGesto).piezas
+                : piezas();
+              PD.moviendoTeclado = true;
+              try {
+                PD.rejilla.update(elemento, destino);
+              } finally {
+                PD.moviendoTeclado = false;
+              }
+              corridas = piezas().filter((pieza) => {
+                if (pieza.id === inicio.id) return false;
+                const previa = antes.find(
+                  (p) => p.id === pieza.id);
+                const item = document.querySelector(
+                  '.grid-stack-item[gs-id="' +
+                  CSS.escape(pieza.id) + '"]');
+                const nodoOtra = item && item.gridstackNode;
+                return previa && nodoOtra &&
+                  (nodoOtra.x !== previa.posicion.x ||
+                   nodoOtra.y !== previa.posicion.y);
+              }).length;
+            }
+          }
+          sincronizarPosiciones(null, true);
+          if (corridas) {
+            anunciar("Pieza movida donde la soltaste. " +
+              corridas + (corridas === 1
+                ? " pieza que estorbaba se ha corrido"
+                : " piezas que estorbaban se han corrido") +
+              "; deshacer lo devuelve. Cambios sin guardar " +
+              "en esta sesión.");
+          }
+          /* El arrastre desenfoca al agarrar: el foco queda
+             en el asa, nunca en BODY. */
+          if (elemento &&
+              (!document.activeElement ||
+               document.activeElement === document.body)) {
+            const asa = elemento.querySelector("[data-asa-pieza]");
+            if (asa) asa.focus({ preventScroll: true });
+          }
+        });
       }
     }
     /* La celda nace con el contexto aún sin asentar (banda R,
@@ -3175,6 +3326,24 @@ const PanelDashboard = (() => {
       pintarInspector();
     });
     enlazarPiezas(nueva);
+    /* El arrastre se engancha al asa que existía al nacer la
+       rejilla (parcial 3 QA Grupo 5 F3): al sustituir la
+       tarjeta, la asa nueva no estaba en dragEls y la pieza
+       recién añadida/recalculada no se dejaba arrastrar
+       (seleccionaba texto). Se re-engancha la asa nueva
+       conservando los callbacks del gesto. */
+    if (PD.editando && !pieza.bloqueada) {
+      const item = nueva.closest(".grid-stack-item");
+      const arrastre = item && item.ddElement &&
+        item.ddElement.ddDraggable;
+      const asaNueva = nueva.querySelector("[data-asa-pieza]");
+      if (arrastre && asaNueva &&
+          !arrastre.dragEls.includes(asaNueva)) {
+        arrastre.disable(true);
+        arrastre.dragEls = [asaNueva];
+        arrastre.enable();
+      }
+    }
     restaurarFoco(nueva, focoCapturado);
     const estadoDetalle = PD.detalleEstado.get(pieza.id);
     if (pieza.tipo === "tabla" && estadoDetalle &&
@@ -3409,7 +3578,16 @@ const PanelDashboard = (() => {
   function ponerCruce(columna, valor, piezaId, valores, etiqueta,
                       excluir) {
     /* Pulsar una barra, un tramo o un punto filtra el resto.
-       Pulsar lo mismo otra vez lo quita. */
+       Pulsar lo mismo otra vez lo quita. Editando, ningún
+       gesto de gráfico pone ni quita el cruce (parcial 13 QA
+       Grupo 5 F3): componer no cambia el estado que se ve;
+       el chip y los filtros de la barra siguen a mano. */
+    if (PD.editando) {
+      anunciar("Editando, pulsar un gráfico no cambia el filtro " +
+        "puesto: guarda y sal de la edición para filtrar " +
+        "desde el gráfico.");
+      return Promise.resolve(false);
+    }
     const actual = interaccionActual().cruce;
     const quitar = actual && actual.columna === columna &&
       String(actual.etiqueta || actual.valor) === String(etiqueta || valor);
@@ -3507,7 +3685,13 @@ const PanelDashboard = (() => {
     }
     const cruce = interaccionActual().cruce;
     const receta = (pieza.opciones && pieza.opciones.arranque) || {};
+    /* Solo se excluye si la pieza sigue desglosando por la
+       columna del cruce (parcial 6 QA Grupo 5 F3): si la
+       origen cambió de columna, el cruce le aplica como a
+       las demás y el detalle lo declara, espejo del
+       servidor (filtros_para_pieza). */
     const cruceExcluido = cruce && cruce.pieza_id === pieza.id &&
+      (!receta.columna || receta.columna === cruce.columna) &&
       receta.rol !== "geo" && receta.subtipo !== "mapa";
     if (cruce && !cruceExcluido) {
       puestos.push(String(cruce.columna).replaceAll("_", " ") +
@@ -5459,10 +5643,28 @@ const PanelDashboard = (() => {
     }
   }
   function quitarPieza(piezaId) {
+    /* Foco tras quitar (defecto 16 QA Grupo 5 F3): el botón
+       muere con la pieza y el foco caía a BODY. Queda en la
+       pieza que ocupa su sitio (o la anterior, o «Añadir una
+       pieza» si el panel queda en blanco). */
+    const lista = piezas();
+    const indice = lista.findIndex((p) => p.id === piezaId);
+    const siguiente = lista[indice + 1] || lista[indice - 1] || null;
+    if (PD.seleccionada === piezaId) {
+      PD.seleccionada = siguiente ? siguiente.id : null;
+    }
     cambiar((def) => {
       def.piezas = def.piezas.filter((p) => p.id !== piezaId);
       compactarTrasBorrar(def);
     }, "Quitar pieza");
+    const destino = siguiente
+      ? document.querySelector(
+          '[data-pieza="' + CSS.escape(siguiente.id) + '"]')
+      : $("dashboard-vacio-anadir");
+    if (destino) {
+      destino.scrollIntoView({ block: "nearest", behavior: "auto" });
+      destino.focus({ preventScroll: true });
+    }
   }
   let huecoVistaAmpliada = null;
   let tarjetaPantallaCompleta = null;
@@ -5799,29 +6001,86 @@ const PanelDashboard = (() => {
           return;
         }
         const redimensiona = evento.shiftKey;
-        cambiar((def) => {
-          const destino = def.piezas.find((p) => p.id === pieza.id);
-          if (!destino) return;
-          if (redimensiona) {
-            destino.posicion.ancho = Math.min(12, Math.max(2,
-              destino.posicion.ancho + paso[0]));
-            destino.posicion.alto = Math.min(12, Math.max(2,
-              destino.posicion.alto + paso[1]));
-          } else {
-            destino.posicion.x = Math.min(12 - destino.posicion.ancho,
-              Math.max(0, destino.posicion.x + paso[0]));
-            destino.posicion.y = Math.max(0, destino.posicion.y + paso[1]);
+        /* Mover en la rejilla viva, como al arrastrar
+           (parcial 3 QA Grupo 5 F3): mutar la posición y
+           repintar el lienzo creaba solapes en la definición
+           y GridStack al nacer empujaba piezas (la movida
+           saltaba de fila, desplazaba la copia y hacia abajo
+           no se movía). En la rejilla viva la pieza aterriza
+           donde manda la flecha y las que estorban se corren
+           declarándolo, sin solapar en silencio. */
+        const antes = JSON.stringify(
+          piezas().map((p) => p.posicion));
+        const destino = redimensiona
+          ? { w: Math.min(12 - pieza.posicion.x, Math.max(2,
+                pieza.posicion.ancho + paso[0])),
+              h: Math.min(12, Math.max(2,
+                pieza.posicion.alto + paso[1])) }
+          : { x: Math.min(12 - pieza.posicion.ancho,
+                Math.max(0, pieza.posicion.x + paso[0])),
+              y: Math.max(0, pieza.posicion.y + paso[1]) };
+        const item = asa.closest(".grid-stack-item");
+        fotoParaDeshacer();
+        if (PD.rejilla && item) {
+          PD.moviendoTeclado = true;
+          try {
+            PD.rejilla.update(item, destino);
+          } finally {
+            PD.moviendoTeclado = false;
           }
-        }, redimensiona ? "Redimensionar pieza con el teclado"
-          : "Mover pieza con el teclado");
+          document.querySelectorAll(
+            "#dashboard-rejilla .grid-stack-item")
+            .forEach((elemento) => {
+              const otra = piezaPorId(
+                elemento.getAttribute("gs-id"));
+              const nodo = elemento.gridstackNode || {};
+              if (otra && !otra.bloqueada &&
+                  Number.isFinite(nodo.x)) {
+                otra.posicion = { x: nodo.x, y: nodo.y,
+                  ancho: nodo.w, alto: nodo.h };
+              }
+            });
+        } else {
+          if (redimensiona) {
+            pieza.posicion.ancho = destino.w;
+            pieza.posicion.alto = destino.h;
+          } else {
+            pieza.posicion.x = destino.x;
+            pieza.posicion.y = destino.y;
+          }
+          pintarLienzo();
+        }
+        const despues = JSON.stringify(
+          piezas().map((p) => p.posicion));
+        if (despues === antes) {
+          PD.historial.pop();
+          actualizarDeshacer();
+          anunciar("«" + pieza.titulo + "» ya está en el borde " +
+            "de la rejilla: no se ha movido.");
+          return;
+        }
+        marcarSucioSesion();
+        pintarInspector();
         const movida = piezaPorId(pieza.id);
+        const corridas = piezas().filter((p, indice) =>
+          p.id !== pieza.id &&
+          JSON.stringify(p.posicion) !==
+            JSON.stringify(JSON.parse(antes)[indice])).length;
         anunciar("«" + pieza.titulo + "»: columna " +
           (movida.posicion.x + 1) + ", fila " + (movida.posicion.y + 1) +
           ", ancho " + movida.posicion.ancho + ", alto " +
-          movida.posicion.alto + ". Cambios sin guardar en esta sesión.");
+          movida.posicion.alto + "." +
+          (corridas
+            ? " " + corridas + (corridas === 1
+                ? " pieza que estorbaba se ha corrido"
+                : " piezas que estorbaban se han corrido") +
+              "; deshacer lo devuelve."
+            : "") +
+          " Cambios sin guardar en esta sesión.");
         const nuevaAsa = document.querySelector(
           '[data-asa-pieza="' + CSS.escape(pieza.id) + '"]');
         if (nuevaAsa) nuevaAsa.focus({ preventScroll: true });
+        requestAnimationFrame(ajustarTotalesVisibles);
       }));
     zona.querySelectorAll("[data-descargar-pdf]").forEach((boton) =>
       boton.addEventListener("click", (evento) => {
@@ -6097,6 +6356,16 @@ const PanelDashboard = (() => {
         '[data-pieza="' + CSS.escape(id) + '"]');
       if (!tarjeta) return;
       tarjeta.scrollIntoView({ block: "center", behavior: "auto" });
+      /* Foco en la pieza nueva (defecto 16 QA Grupo 5 F3):
+         llevar la vista sin enfocar dejaba el foco en BODY
+         al morir el botón de la propuesta; duplicar ya
+         enfoca su copia. La segunda pasada solo repone si
+         el foco sigue en BODY o en ella, sin robarlo. */
+      if (!document.activeElement ||
+          document.activeElement === document.body ||
+          document.activeElement === tarjeta) {
+        tarjeta.focus({ preventScroll: true });
+      }
       tarjeta.classList.add("guia-destacada");
       setTimeout(() => tarjeta.classList.remove("guia-destacada"), 2400);
     };
@@ -6763,38 +7032,79 @@ const PanelDashboard = (() => {
         if (objetivo) objetivo.focus();
         return false;
       }
-      cambiar((def) => {
-        const destino = def.piezas.find((p) => p.id === piezaId);
-        if (!destino) return;
-        aplicarTituloInspector(destino);
-        const receta = destino.opciones.arranque;
-        if (medida && !medida.disabled) receta.medida = medida.value;
-        if (columna) receta.columna = columna.value;
-        if (columna2) receta.columna2 = columna2.value;
-        if (agregacion) receta.agregacion = agregacion.value;
-        if (formato) receta.formato = formato.value;
-        if (comparacion) {
-          receta.comparacion = comparacion.value === "objetivo"
-            ? { modo: "objetivo", objetivo: Number(objetivo.value) }
-            : { modo: comparacion.value };
-        }
-      }, "Cambiar la cifra de una pieza de la salida");
+      /* Solo esta pieza (parciales 6 y 17 QA Grupo 5 F3):
+         cambiar() repintaba el lienzo entero y recreaba los
+         nodos de las demás piezas. Se muta la receta, se
+         repinta solo esta tarjeta y se recalcula solo ella;
+         el resto ni se toca ni parpadea. */
+      const crucePuesto = interaccionActual().cruce;
+      const recetaAntes = (pieza.opciones &&
+        pieza.opciones.arranque) || {};
+      const casabaConCruce = Boolean(crucePuesto &&
+        crucePuesto.pieza_id === piezaId &&
+        recetaAntes.columna === crucePuesto.columna &&
+        recetaAntes.rol !== "geo" &&
+        recetaAntes.subtipo !== "mapa");
+      fotoParaDeshacer();
+      aplicarTituloInspector(pieza);
+      const receta = pieza.opciones.arranque;
+      if (medida && !medida.disabled) receta.medida = medida.value;
+      if (columna) receta.columna = columna.value;
+      if (columna2) receta.columna2 = columna2.value;
+      if (agregacion) receta.agregacion = agregacion.value;
+      if (formato) receta.formato = formato.value;
+      if (comparacion) {
+        receta.comparacion = comparacion.value === "objetivo"
+          ? { modo: "objetivo", objetivo: Number(objetivo.value) }
+          : { modo: comparacion.value };
+      }
+      marcarSucioSesion();
+      pintarPropuestas();
+      repintarPieza(pieza);
+      pintarInspector();
       cerrarInspector();
-      /* Solo esta pieza se recalcula y se repinta, marcada
-         «Actualizando…»; el resto del lienzo no parpadea. */
-      await recalcularAfectadas([piezaId],
+      const recalculada = await recalcularAfectadas([piezaId],
         "Cifra recalculada desde tu salida");
       pintarEstadoSesion();
-      anunciar("Pieza modificada. Cambios sin guardar en esta " +
-        "sesión: el deshacer sigue disponible.");
+      if (recalculada !== false) {
+        /* Descasado declarado (parcial 6): la origen que deja
+           de desglosar por la columna del cruce pasa a
+           mirarlo como el resto, y se dice; si vuelve a
+           desglosar por ella, enseña su reparto entero. */
+        const casaConCruce = Boolean(crucePuesto &&
+          crucePuesto.pieza_id === piezaId &&
+          receta.columna === crucePuesto.columna &&
+          receta.rol !== "geo" && receta.subtipo !== "mapa");
+        const filtroCruce = crucePuesto
+          ? String(crucePuesto.columna).replaceAll("_", " ") +
+            " = " + (crucePuesto.etiqueta || crucePuesto.valor)
+          : "";
+        anunciar("Pieza modificada. Cambios sin guardar en esta " +
+          "sesión: el deshacer sigue disponible." +
+          (casabaConCruce && !casaConCruce
+            ? " Ya no desglosa por " +
+              String(crucePuesto.columna).replaceAll("_", " ") +
+              ", así que el filtro " + filtroCruce +
+              " también le aplica: sus cifras son las de ese " +
+              "filtro, como el resto del panel."
+            : !casabaConCruce && casaConCruce
+              ? " Vuelve a desglosar por " +
+                String(crucePuesto.columna).replaceAll("_", " ") +
+                ": enseña todo su reparto con el filtro " +
+                filtroCruce + " marcado, sin recortarse."
+              : ""));
+      }
       return true;
     }
-    cambiar((def) => {
-      const destino = def.piezas.find((p) => p.id === piezaId);
-      if (!destino) return;
+    /* Manual también solo esta pieza (parcial 17): sin
+       repintar el lienzo entero por cambiar un texto. */
+    fotoParaDeshacer();
+    {
+      const destino = pieza;
       aplicarTituloInspector(destino);
-      if (destino.informe_id) return;
-      if (destino.tipo === "texto") {
+      if (destino.informe_id) {
+        /* Solo el título: su contenido lo calcula su productor. */
+      } else if (destino.tipo === "texto") {
         destino.datos = { ...destino.datos,
           texto: $("modificar-texto").value };
       } else if (destino.tipo === "alerta") {
@@ -6868,7 +7178,10 @@ const PanelDashboard = (() => {
                 ? "sin comparación, elegido en «Modificar»"
                 : "vs. periodo anterior" } };
       }
-    }, "Modificar pieza");
+    }
+    marcarSucioSesion();
+    repintarPieza(pieza);
+    pintarInspector();
     cerrarInspector();
     anunciar("Pieza modificada. Cambios sin guardar en esta sesión.");
     return true;
@@ -7063,6 +7376,15 @@ const PanelDashboard = (() => {
     if (!guardar) limpiarAvisoCopia();
     pintarTodo();
     marcarGuardado(guardar ? "Guardado" : "");
+    /* Foco al salir (defecto 16 QA Grupo 5 F3): la barra de
+       edición se oculta con «Guardar y salir» enfocado y el
+       foco caía a BODY. Queda en «Editar ▾», visible en la
+       barra del panel. */
+    const botonEditarMenu = document.querySelector(
+      '[data-menu-dashboard="editar"]');
+    if (botonEditarMenu) {
+      botonEditarMenu.focus({ preventScroll: true });
+    }
     anunciar(guardar
       ? "Cambios guardados. Sesión de edición cerrada: Deshacer ya " +
         "no vuelve atrás; para volver, restaura una versión pasada."
@@ -7141,7 +7463,18 @@ const PanelDashboard = (() => {
       } else if (accion === "historial") {
         await abrirHistorial();
       }
-    } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
+    } catch (error) {
+      const que = { duplicar: "duplicar el panel",
+        borrar: "borrar el panel",
+        copiar: "copiar el panel a otro proyecto",
+        historial: "abrir las versiones del panel" }[accion] ||
+        "completar la acción";
+      mensaje("mensaje-informes",
+        "No se ha podido " + que + ": " +
+        detalleErrorLlano(error) +
+        " Tu panel sigue como estaba en pantalla; " +
+        "vuelve a intentarlo.", "fallo");
+    }
   }
   function abrirPlantillas() {
     const dialogo = $("dialogo-plantillas-panel");

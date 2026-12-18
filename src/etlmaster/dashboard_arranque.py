@@ -1872,6 +1872,16 @@ def filtros_para_pieza(interaccion: dict, pieza: dict) -> list[dict]:
         if (
             filtro.get("origen") == "cruce"
             and filtro.get("pieza_origen") == pieza.get("id")
+            # Solo se excluye si la pieza sigue desglosando por
+            # la columna del cruce (parcial 6 QA Grupo 5 F3):
+            # si la origen cambió de columna (provincia ->
+            # canal con cruce provincia = Sevilla), el cruce
+            # le aplica como a las demás y sus cifras cuadran
+            # con el resto (520/260), no con el total. Sin
+            # columna de desglose (tendencia) se excluye como
+            # siempre: no hay descasado que declarar.
+            and (not receta.get("columna")
+                 or receta.get("columna") == filtro.get("columna"))
             and receta.get("rol") != "geo"
             and receta.get("subtipo") != "mapa"
         ):
