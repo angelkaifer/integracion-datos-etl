@@ -118,10 +118,10 @@ def test_p1_p19_ventana_a_declarada_en_html_y_js():
     assert "preparar-exportacion" in JS
     assert "exportar-pdf" in JS
     assert "#dialogo-exportar-panel" in JS  # en cerrarDialogos
-    assert __version__ == "0.11.158"
-    assert 'version = "0.11.158"' in (
+    assert __version__ == "0.11.159"
+    assert 'version = "0.11.159"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.158" in HTML
+    assert "dashboard.js?v=0.11.159" in HTML
 
 
 def test_p2_preparar_declara_sin_entregar_documento(entorno):
@@ -299,7 +299,7 @@ def test_p11_p12_documento_no_ventana_y_nombre_con_fecha(entorno):
     panel = servicio.crear_panel_arranque(pid)
     pdf, nombre, _m = _exportar(servicio, pid, panel)
     assert nombre == \
-        "Tienda · Resumen de resultado · marzo de 2026 2026-12-18.pdf"
+        "Tienda - Resumen de resultado - marzo de 2026 2026-12-18.pdf"
     servicio.recargar_fuente(
         pid, fuente_id, "ventas.csv",
         CSV.replace(b"11111112C,10", b"11111112C,90"))

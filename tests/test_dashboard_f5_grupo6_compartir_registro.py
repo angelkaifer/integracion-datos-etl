@@ -49,7 +49,9 @@ HTML = (RAIZ / "src/etlmaster/interfaz.html").read_text(
 JS = (RAIZ / "src/etlmaster/activos/dashboard.js").read_text(
     encoding="utf-8")
 TITULO = "Resumen de resultado · marzo de 2026"
-NOMBRE_BASE = f"Tienda · {TITULO} 2026-12-18"
+# P-B: el nombre compartido sale ASCII seguro (· pasa a -).
+NOMBRE_BASE = ("Tienda - Resumen de resultado - marzo de 2026 "
+               "2026-12-18")
 
 
 @pytest.fixture()
@@ -105,10 +107,10 @@ def test_p1_p2_ventana_compartir_y_nombre_previsto(entorno):
     assert "quien reciba el archivo verá el aviso" in JS
     assert "Quien reciba el archivo los verá" in JS
     assert "Queda registrado en la actividad del proyecto" in JS
-    assert __version__ == "0.11.158"
-    assert 'version = "0.11.158"' in (
+    assert __version__ == "0.11.159"
+    assert 'version = "0.11.159"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.158" in HTML
+    assert "dashboard.js?v=0.11.159" in HTML
     # Preparación declara compartir desde servidor, sin registrar.
     servicio, _reloj = entorno
     pid, _f, _s = _proyecto(servicio)
@@ -159,7 +161,7 @@ def test_p3_p6_nombre_real_y_registro_cada_formato(entorno):
     _d, nombre, _m = _exportar(
         servicio, pid, panel, "csv",
         titulo="Tienda · resumen de marzo")
-    assert nombre == "Tienda · resumen de marzo 2026-12-18.csv"
+    assert nombre == "Tienda - resumen de marzo 2026-12-18.csv"
     # Título vacío/largo: rechazo en llano y sin registro nuevo.
     antes = len(_compartidas(servicio, pid))
     with pytest.raises(ValueError, match="Pon un título"):
@@ -176,7 +178,7 @@ def test_p3_proyecto_largo_acotado_en_el_nombre(entorno):
     panel = servicio.crear_panel_arranque(pid)
     _d, nombre, _m = _exportar(
         servicio, pid, panel, "csv", titulo="Resumen marzo")
-    assert nombre.startswith(nombre_largo[:40].rstrip() + " · ")
+    assert nombre.startswith(nombre_largo[:40].rstrip() + " - ")
     assert nombre.endswith(
         "Resumen marzo 2026-12-18.csv")
 
@@ -541,8 +543,8 @@ def test_correccion_p2_p3_previsto_fiel_con_personales(entorno):
             servicio, pid, panel, formato, titulo=titulo)
         assert previsto["nombre_previsto"] == nombre, formato
         assert nombre.startswith(
-            "••• (dato personal oculto) · Para "
-            "••• (dato personal oculto)"), nombre
+            "(dato personal oculto) - Para "
+            "(dato personal oculto)"), nombre
         assert "Persona Secreta" not in nombre
         linea = _compartidas(servicio, pid)[0]["texto"]
         assert f"«{nombre}»" in linea
@@ -559,7 +561,7 @@ def test_correccion_p2_p3_previsto_fiel_con_personales(entorno):
         servicio, pid, panel, "csv", titulo=titulo,
         incluir_personales=True)
     assert previsto["nombre_previsto"] == nombre
-    assert nombre.startswith("••• (dato personal oculto) · Para ")
+    assert nombre.startswith("(dato personal oculto) - Para ")
     assert "PERSONA SECRETA2" in nombre
     linea = _compartidas(servicio, pid)[0]["texto"]
     assert "Persona Secreta" not in linea
@@ -698,8 +700,8 @@ def test_correccion_p2_p3_api_nombre_previsto(entorno):
     assert respuesta.status_code == 200
     previsto = respuesta.json()["nombre_previsto"]
     assert previsto.startswith(
-        "••• (dato personal oculto) · Para "
-        "••• (dato personal oculto)")
+        "(dato personal oculto) - Para "
+        "(dato personal oculto)")
     assert "Persona Secreta" not in previsto
     assert _compartidas(servicio, pid) == []
     respuesta = cliente.post(base + "/exportar-datos", json={
@@ -718,6 +720,8 @@ SECRETOS_MANUAL = (
     "Persona Secreta", "secreta2@ejemplo.es", "11111112C",
     "11.111.112-C")
 MARCADOR = "••• (dato personal oculto)"
+# En el nombre de archivo el marcador sale ASCII (P-B).
+MARCADOR_NOMBRE = "(dato personal oculto)"
 
 
 def _panel_manual_secreto(servicio, pid):
@@ -773,7 +777,7 @@ def test_correccion2_manual_banco_proyecto_entero_tapado(entorno):
             titulo=titulo, formato=formato)
         assert previsto["motivo"] == ""
         assert previsto["nombre_previsto"] == (
-            f"{MARCADOR} · Para {MARCADOR} "
+            f"{MARCADOR_NOMBRE} - Para {MARCADOR_NOMBRE} "
             f"2026-12-18.{formato}"), formato
         previstos[formato] = previsto["nombre_previsto"]
     assert _compartidas(servicio, pid) == []
@@ -863,7 +867,7 @@ def test_correccion2_manual_inclusion_confirmada_declarada(entorno):
             titulo=titulo, formato=formato,
             incluir_personales=True)
         assert previsto["nombre_previsto"] == (
-            f"{MARCADOR} · Para Persona Secreta2 "
+            f"{MARCADOR_NOMBRE} - Para Persona Secreta2 "
             f"2026-12-18.{formato}"), formato
     assert _compartidas(servicio, pid) == []
     for formato, metodo in (
@@ -874,7 +878,7 @@ def test_correccion2_manual_inclusion_confirmada_declarada(entorno):
             pid, manual["id"], definicion=definicion,
             titulo=titulo, incluir_personales=True)
         assert nombre == (
-            f"{MARCADOR} · Para Persona Secreta2 "
+            f"{MARCADOR_NOMBRE} - Para Persona Secreta2 "
             f"2026-12-18.{formato}"), formato
         texto = (
             "\n".join(_paginas_texto(datos)) if formato == "pdf"
@@ -911,7 +915,7 @@ def test_correccion2_manual_fuente_sin_ejecutar_y_vecino(entorno):
         pid, manual["id"], definicion=definicion,
         titulo="Para Persona Secreta2", formato="html")
     assert previsto["nombre_previsto"] == (
-        f"{MARCADOR} · Para {MARCADOR} 2026-12-18.html")
+        f"{MARCADOR_NOMBRE} - Para {MARCADOR_NOMBRE} 2026-12-18.html")
     # Vecino: manual sin personales en el proyecto, intacto.
     pid2, _f2, _s2 = _proyecto(
         servicio,
@@ -935,7 +939,7 @@ def test_correccion2_manual_fuente_sin_ejecutar_y_vecino(entorno):
         pid2, manual2["id"],
         definicion=deepcopy(manual2["definicion"]),
         titulo="Manual")
-    assert nombre == "Tienda · Manual 2026-12-18.html"
+    assert nombre == "Tienda - Manual 2026-12-18.html"
     assert MARCADOR not in datos.decode("utf-8")
     linea = _compartidas(servicio, pid2)[0]["texto"]
     assert "ninguna columna personal detectada" in linea
@@ -998,7 +1002,7 @@ def test_correccion2_manual_grafico_con_marcador_sin_imagen(entorno):
     assert "incluidas porque se pidió expresamente" in html
 
 
-# -- Corrección 3 QA final2 0.11.157: P10/P11 (0.11.158) ---------
+# -- Corrección 3 QA final2 0.11.157: P10/P11 (0.11.159) ---------
 
 def _png_lineas_pintadas(servicio, pid, panel, definicion,
                         monkeypatch, **kwargs):
@@ -1153,3 +1157,90 @@ def test_correccion3_p11_declaracion_csv_sin_url_del_titulo(entorno):
     declaracion, filas = _leer_csv(datos)
     assert "titulo.example" not in "\n".join(declaracion)
     assert "https://malo.example/x" in str(filas)
+
+
+def test_correccion4_pa_ruta_equipo_filas_csv_xlsx(entorno):
+    # P-A (QA entera 0.11.158): la ruta del equipo en texto
+    # libre salía entera en las filas del detalle completo
+    # CSV/XLSX, aunque la foto/PDF/PNG/HTML la omitía. Ahora
+    # sale omitida igual, también con inclusión confirmada;
+    # vecino: la URL de la celda sigue como dato inerte.
+    servicio, _reloj = entorno
+    csv_ruta = (
+        "fecha,canal,provincia,cliente_nombre,nota,importe\n"
+        '2026-03-05,web,Sevilla,Persona Secreta2,'
+        '"Guardado en C:\\Users\\Angel\\secreto.txt y en '
+        '/home/angel/otro.txt, ver '
+        'https://ejemplo.invalid/nota",10\n').encode("utf-8")
+    pid, _f, _s = _proyecto(servicio, csv=csv_ruta)
+    panel = servicio.crear_panel_arranque(pid)
+    definicion = deepcopy(panel["definicion"])
+    for formato in ("csv", "xlsx"):
+        for incluir in (False, True):
+            datos, _nombre, _m = _exportar(
+                servicio, pid, panel, formato,
+                definicion=deepcopy(definicion),
+                incluir_personales=incluir)
+            if formato == "csv":
+                declaracion, filas = _leer_csv(datos)
+                texto_filas = str(filas)
+                texto_declaracion = "\n".join(declaracion)
+            else:
+                _libro, hojas = _leer_xlsx(datos)
+                texto_filas = str(hojas["Datos"])
+                texto_declaracion = str(hojas["Procedencia"])
+            assert "C:\\Users" not in texto_filas, formato
+            assert "/home/angel" not in texto_filas, formato
+            assert "secreto.txt" not in texto_filas, formato
+            assert texto_filas.count(
+                "[ruta del equipo omitida]") == 2, formato
+            assert "https://ejemplo.invalid/nota" in \
+                texto_filas, formato
+            assert "ruta del equipo" in texto_declaracion, formato
+
+
+def test_correccion4_pb_nombre_ascii_previsto_real(entorno):
+    # P-B (QA entera 0.11.158): nombre no ASCII en la descarga
+    # UI caía a «download» sin extensión en Chromium. El
+    # nombre compartido sale ASCII seguro (sin acentos ni
+    # símbolos) por el mismo camino previsto=real=registro y
+    # se declara fiel en ventana y preparación.
+    servicio, _reloj = entorno
+    pid, _f, _s = _proyecto(
+        servicio, nombre="Tienda Ávila · Ñandú")
+    panel = servicio.crear_panel_arranque(pid)
+    titulo = "Resumen · año 2026 ¡qué bien! «marzo»"
+    esperado_base = (
+        "Tienda Avila - Nandu - Resumen - ano 2026 "
+        "que bien marzo 2026-12-18")
+    for formato in ("pdf", "png", "html", "csv", "xlsx"):
+        previsto = servicio.nombre_previsto_exportacion_panel(
+            pid, panel["id"],
+            definicion=_definicion_marzo(panel),
+            titulo=titulo, formato=formato)["nombre_previsto"]
+        assert previsto == f"{esperado_base}.{formato}", formato
+        assert previsto.isascii(), formato
+        _datos, nombre, _m = _exportar(
+            servicio, pid, panel, formato, titulo=titulo)
+        assert nombre == previsto, formato
+        linea = _compartidas(servicio, pid)[0]["texto"]
+        assert f"«{nombre}»" in linea, formato
+    preparacion = servicio.preparar_exportacion_panel(
+        pid, panel["id"], definicion=_definicion_marzo(panel))
+    declaracion = preparacion["compartir"]["nombre"]
+    assert "sin acentos ni símbolos" in declaracion
+    assert "exactamente el nombre real" in declaracion
+    assert "exactamente el nombre real" in JS
+    # Por API la cabecera lleva el mismo nombre fiel en
+    # filename y en filename*, con su extensión.
+    cliente = TestClient(crear_app(servicio))
+    base = f"/api/proyectos/{pid}/dashboard/paneles/{panel['id']}"
+    respuesta = cliente.post(base + "/exportar-datos", json={
+        "definicion": _definicion_marzo(panel),
+        "titulo": titulo, "formato_datos": "csv"})
+    assert respuesta.status_code == 200
+    cabecera = respuesta.headers["content-disposition"]
+    assert f'filename="{esperado_base}.csv"' in cabecera
+    from urllib.parse import unquote
+    assert unquote(cabecera.split(
+        "filename*=UTF-8''")[1]) == f"{esperado_base}.csv"

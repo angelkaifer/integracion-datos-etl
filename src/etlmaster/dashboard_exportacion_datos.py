@@ -18,11 +18,16 @@ salidas (CSV español con BOM y coma decimal; XLSX con celdas
 tipadas, que ya neutralizan la inyección de fórmula), cada valor
 se normaliza contra el tipo de su columna como en pantalla: lo que
 no encaja sale vacío y la duración escrita sale en minutos, celda
-real operable en Excel (corrección QA 0.11.152 P7/P13).
+real operable en Excel (corrección QA 0.11.152 P7/P13). Una
+ruta del equipo en una celda sale omitida como en la foto
+(corrección P-A, QA entera 0.11.158).
 """
 from typing import Any
 
-from etlmaster.dashboard_exportacion import sin_enlaces_ni_rutas
+from etlmaster.dashboard_exportacion import (
+    sin_enlaces_ni_rutas,
+    sin_rutas,
+)
 from etlmaster.dashboard_exportacion_pdf import _numero
 from etlmaster.formatos import escribir_csv, escribir_xlsx
 from etlmaster.tipos import TIPOS, Columna, Tabla, convertir, encaja
@@ -212,7 +217,11 @@ def lineas_declaracion_datos(
         "Columnas tipadas como en el detalle de pantalla: un "
         "valor que no encaja con el tipo de su columna sale "
         "vacío, como en pantalla, nunca cambiado en silencio. "
-        "Un texto que parece fórmula sale como texto inerte.")
+        "Un texto que parece fórmula sale como texto inerte. "
+        "Una ruta del equipo escrita en una celda sale omitida "
+        "como «[ruta del equipo omitida]», igual que en la "
+        "foto, el PDF, el PNG y el HTML: el archivo no lleva "
+        "dónde vive el dato en tu equipo.")
     if foto.get("declaracion_archivo_local"):
         lineas.append(str(foto["declaracion_archivo_local"]))
     limpias = []
@@ -261,8 +270,22 @@ def _valor_detalle(valor: Any, tipo: str) -> Any:
 
 
 def _tabla_detalle(detalle: dict) -> Tabla:
-    """Tabla tipada del detalle: columnas en su orden, valores al tipo."""
+    """Tabla tipada del detalle: columnas en su orden, valores al tipo.
+
+    Corrección P-A (QA entera 0.11.158): las filas del detalle
+    completo no pasan por la foto, así que una ruta del equipo
+    en texto libre salía entera en CSV/Excel aunque foto, PDF,
+    PNG y HTML la omitían. Aquí cada valor de texto —y el
+    nombre de columna— pasa por ``sin_rutas``, el mismo camino
+    del contenido de la foto: la ruta sale omitida y la URL de
+    la celda sigue como dato inerte. También con personales
+    incluidos: incluir personas no incluye dónde vive el dato.
+    Si dos nombres quedan iguales tras omitir, se numeran para
+    no perder ninguna columna ni romper la exportación.
+    """
     columnas = []
+    originales = []
+    usados: set[str] = set()
     for columna in detalle.get("columnas") or []:
         nombre = str(columna.get("nombre") or "")
         tipo = str(columna.get("tipo") or "texto")
@@ -270,13 +293,26 @@ def _tabla_detalle(detalle: dict) -> Tabla:
             # Tipo no cerrado del perfil: sale como texto, que es
             # lo fiel; nunca explota ni se inventa conversión.
             tipo = "texto"
-        columnas.append(Columna(nombre, tipo))
-    filas = [
-        {columna.nombre: _valor_detalle(
-            fila.get(columna.nombre), columna.tipo)
-         for columna in columnas}
-        for fila in detalle.get("filas") or []
-    ]
+        nombre_salida = str(sin_rutas(nombre))
+        if nombre_salida in usados:
+            numero = 2
+            while f"{nombre_salida} ({numero})" in usados:
+                numero += 1
+            nombre_salida = f"{nombre_salida} ({numero})"
+        usados.add(nombre_salida)
+        originales.append(nombre)
+        columnas.append(Columna(nombre_salida, tipo))
+    filas = []
+    for fila in detalle.get("filas") or []:
+        salida = {}
+        for columna, original in zip(
+                columnas, originales, strict=True):
+            valor = _valor_detalle(
+                fila.get(original), columna.tipo)
+            if isinstance(valor, str):
+                valor = str(sin_rutas(valor))
+            salida[columna.nombre] = valor
+        filas.append(salida)
     return Tabla(columnas, filas)
 
 

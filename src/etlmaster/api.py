@@ -564,11 +564,23 @@ def _respuesta_archivo(datos: bytes, nombre: str, mime: str) -> Response:
 
     Returns:
         Response con Content-Disposition (filename ASCII + filename* UTF-8).
+
+    Corrección P-B (QA entera 0.11.158): si el nombre ya es
+    ASCII seguro (el compartido F5), ``filename`` lo lleva tal
+    cual, espacios incluidos, para que previsto y real
+    coincidan también en la cabecera; con acentos u otros
+    símbolos se conserva el repliegue ASCII anterior y el
+    nombre entero viaja en ``filename*``.
     """
-    ascii_seguro = unicodedata.normalize("NFKD", nombre).encode("ascii", "ignore").decode("ascii")
-    ascii_seguro = "".join(c if c.isalnum() or c in "._-" else "_" for c in ascii_seguro)
-    if not ascii_seguro.strip("._-"):
-        ascii_seguro = "descarga"
+    if nombre.isascii() and nombre.strip("._- ") \
+            and not any(c in nombre for c in '"\\') \
+            and all(ord(c) >= 0x20 for c in nombre):
+        ascii_seguro = nombre
+    else:
+        ascii_seguro = unicodedata.normalize("NFKD", nombre).encode("ascii", "ignore").decode("ascii")
+        ascii_seguro = "".join(c if c.isalnum() or c in "._-" else "_" for c in ascii_seguro)
+        if not ascii_seguro.strip("._-"):
+            ascii_seguro = "descarga"
     cabecera = f"attachment; filename=\"{ascii_seguro}\"; filename*=UTF-8''{quote(nombre, safe='')}"
     return Response(content=datos, media_type=mime, headers={"Content-Disposition": cabecera})
 

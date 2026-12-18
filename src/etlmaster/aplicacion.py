@@ -356,6 +356,32 @@ def _nombre_descarga(nombre: str, formato: str) -> str:
     return f"{limpio}.{formato}"
 
 
+def _nombre_ascii_seguro(nombre: str) -> str:
+    """Nombre de archivo ASCII seguro, legible en descargas.
+
+    Corrección P-B (QA entera 0.11.158): con acentos, «·» o el
+    marcador «•••» la descarga de la ventana caía en Chromium a
+    «download» sin extensión. Se transliteran los acentos
+    (á→a, ñ→n), «·» pasa a guion, el marcador de personal
+    oculto queda «(dato personal oculto)» y todo símbolo fuera
+    de letras, cifras, espacios y ``._-()`` sale como espacio.
+    Solo lo usa el nombre compartido F5, por el mismo camino
+    para previsto, real y registro: lo que la ventana anuncia
+    es exactamente el archivo que baja, con su extensión.
+    """
+    texto = nombre.replace("·", " - ").replace("•", "")
+    texto = unicodedata.normalize("NFKD", texto)
+    texto = "".join(
+        caracter for caracter in texto
+        if not unicodedata.combining(caracter))
+    texto = re.sub(r"[^A-Za-z0-9 ._\-()]+", " ", texto)
+    texto = re.sub(r"(?:\s+-\s+)+", " - ", texto)
+    texto = re.sub(r"\s+", " ", texto).strip(" .-")
+    if not any(caracter.isalnum() for caracter in texto):
+        return "Panel"
+    return texto
+
+
 def _nombre_copia_congelada(nombre: str, formato: str, ahora: datetime) -> str:
     """Nombre de descarga de una copia congelada, con su fecha.
 
@@ -15565,7 +15591,12 @@ class Servicio:
                     "El nombre del archivo llevará el proyecto, "
                     "el título que pongas y la fecha de "
                     "exportación, para que se entienda en una "
-                    "carpeta de descargas ajena."),
+                    "carpeta de descargas ajena. Saldrá sin "
+                    "acentos ni símbolos especiales, para que "
+                    "la descarga conserve el nombre y la "
+                    "extensión en cualquier navegador, y el "
+                    "nombre previsto que ves en la ventana es "
+                    "exactamente el nombre real del archivo."),
                 "registro": (
                     "Al exportar quedará registrado en la "
                     "actividad del proyecto (formato, panel, "
@@ -16067,7 +16098,10 @@ class Servicio:
         prefijo va siempre (corrección QA 0.11.155 P2/P3): el
         marcador del título tapado no es «el proyecto ya va en
         el título», y sin prefijo el archivo perdía el
-        proyecto en descargas ajenas.
+        proyecto en descargas ajenas. El nombre sale ASCII
+        seguro (P-B): sin acentos ni símbolos, para que la
+        descarga conserve nombre y extensión en cualquier
+        navegador; el documento por dentro no cambia.
         """
         proyecto = (proyecto_seguro or "").strip()
         # El nombre no lleva enlaces ni rutas aunque el título
@@ -16089,7 +16123,10 @@ class Servicio:
             momento = self._ahora()
         if momento.tzinfo is None:
             momento = momento.replace(tzinfo=UTC)
-        return _nombre_copia_congelada(base, formato, momento)
+        # P-B: ASCII seguro en este único camino, así previsto,
+        # real descargado y registro coinciden letra a letra.
+        return _nombre_copia_congelada(
+            _nombre_ascii_seguro(base), formato, momento)
 
     def _registrar_exportacion_compartida(
         self,

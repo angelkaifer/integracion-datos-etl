@@ -5,6 +5,30 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.159] - 2026-12-18
+
+### Corregido
+
+- Dashboard F5, corrección tras QA entera 0.11.158
+  (107 cumple + 3 parcial, sin declarar cierre): P-A, una ruta
+  del equipo escrita en texto libre salía entera en las filas
+  del detalle completo CSV/Excel, aunque la foto, el PDF, el
+  PNG y el HTML la omitían; ahora sale omitida como «[ruta del
+  equipo omitida]» también en CSV/Excel —también con
+  personales incluidos— y la declaración del archivo lo dice,
+  mientras la URL de una celda sigue como dato inerte. P-B,
+  el nombre de archivo compartido con acentos, «·» o el
+  marcador de personal oculto caía en la descarga de la
+  ventana a «download» sin extensión en Chromium; ahora el
+  nombre sale ASCII seguro (sin acentos ni símbolos
+  especiales, «·» como guion y el marcador como «(dato
+  personal oculto)») por el mismo camino para nombre
+  previsto, nombre real descargado, cabecera y registro, y
+  la ventana declara que el previsto es exactamente el
+  nombre real. El documento por dentro no cambia. Sin tocar
+  Programar. Pendiente de re-QA de parciales y vecinos y de
+  QA final entera; no se declara 0/0/0.
+
 ## [0.11.158] - 2026-12-18
 
 ### Corregido

@@ -10975,8 +10975,11 @@ const PanelDashboard = (() => {
         exportacionPanel.nombrePrevisto) {
       nodo.innerHTML = "Nombre del archivo que recibirá: " +
         "<code>" + escapar(exportacionPanel.nombrePrevisto) +
-        "</code>. Pon un título que se entienda en una " +
-        "carpeta de descargas ajena.";
+        "</code>. Es exactamente el nombre real del " +
+        "archivo, sin acentos ni símbolos especiales para " +
+        "que la descarga conserve el nombre y la extensión. " +
+        "Pon un título que se entienda en una carpeta de " +
+        "descargas ajena.";
       return;
     }
     nodo.textContent = "Comprobando el nombre del archivo " +
@@ -11003,7 +11006,10 @@ const PanelDashboard = (() => {
             nodo.innerHTML = "Nombre del archivo que " +
               "recibirá: <code>" +
               escapar(datos.nombre_previsto) +
-              "</code>. Pon un título que se entienda en " +
+              "</code>. Es exactamente el nombre real del " +
+              "archivo, sin acentos ni símbolos especiales " +
+              "para que la descarga conserve el nombre y la " +
+              "extensión. Pon un título que se entienda en " +
               "una carpeta de descargas ajena.";
           } else {
             exportacionPanel.nombrePrevisto = "";
