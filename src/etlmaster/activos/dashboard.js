@@ -10351,9 +10351,18 @@ const PanelDashboard = (() => {
     const botonConfirmarAct = $("actualizar-ahora-confirmar");
     if (botonConfirmarAct) botonConfirmarAct.addEventListener(
       "click", () => {
+        /* La acción lee las contraseñas de los campos del diálogo:
+           tiene que correr ANTES de cerrar, porque cerrar los
+           borra. Cerrar va en finally para que los campos queden
+           borrados en el mismo tick también si la acción lanza;
+           el secreto no se guarda en ningún sitio, solo viaja en
+           el cuerpo de la petición que lanza la acción. */
         const accion = confirmarActualizacionPendiente;
-        cerrarDialogoActualizar();
-        if (accion) accion();
+        try {
+          if (accion) accion();
+        } finally {
+          cerrarDialogoActualizar();
+        }
       });
     const botonCancelarAct = $("actualizar-ahora-cancelar");
     if (botonCancelarAct) botonCancelarAct.addEventListener(

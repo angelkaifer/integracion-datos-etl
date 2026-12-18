@@ -5,6 +5,25 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.140] - 2026-12-18
+
+### Corregido
+
+- Dashboard F4, corrección 2 Grupo 4 tras la re-QA de 0.11.139
+  (defecto P4): en la interfaz, la contraseña correcta de una base
+  de datos de servidor tecleada en el diálogo de «Actualizar
+  ahora» nunca llegaba al servidor, porque confirmar cerraba el
+  diálogo —y cerrar borra los campos de contraseña— antes de
+  ejecutar la acción que los lee, así que se enviaba vacía y la
+  actualización fallaba siempre por esa vía (por API sí
+  funcionaba). Ahora la acción lee las contraseñas antes de
+  cerrar y el cierre, que borra los campos, va en `finally` en el
+  mismo tick, también si la acción lanzara. La contraseña sigue
+  sin guardarse en ningún sitio: solo viaja en la petición de esa
+  actualización. Sin tocar Programar. Sheets con éxito sigue sin
+  verificarse por falta de cuenta Google de prueba (parcial P3
+  declarado, no disimulado).
+
 ## [0.11.139] - 2026-12-18
 
 ### Corregido

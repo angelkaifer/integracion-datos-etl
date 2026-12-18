@@ -9,8 +9,10 @@ Sheets se siembra con el arnés simulado existente (cliente Google
 falso); Sheets real queda declarado como hueco en el informe.
 """
 import json
+import shutil
 import socket
 import sqlite3
+import subprocess
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -798,8 +800,57 @@ def test_p18_servidor_ip_fijada_en_actualizacion_bd(
     assert estado["ejecutado"] is False
 
 
-def test_version_01139():
-    assert __version__ == "0.11.139"
-    assert 'version = "0.11.139"' in \
+def test_p4_confirmar_lee_contrasena_antes_de_cerrar_y_borra():
+    """P4 (defecto re-QA 0.11.139): confirmar cerraba el diálogo —y
+    cerrar borra los campos de contraseña— antes de ejecutar la
+    acción pendiente que los lee, así que la contraseña correcta
+    tecleada nunca llegaba al servidor. Sonda Node con el manejador
+    real extraído de dashboard.js: la acción debe leer el valor
+    tecleado y, tras confirmar, el campo debe quedar borrado
+    también si la acción lanza. Con el orden viejo lee ""."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("sin node para la sonda JS")
+    manejador = "const botonConfirmarAct" + JS.split(
+        "const botonConfirmarAct", 1)[1].split(
+        "const botonCancelarAct", 1)[0]
+    guion = (
+        'let campo = { value: "secreta-tecleada" };\n'
+        "let leido = null;\n"
+        "let cerrado = false;\n"
+        "let confirmarActualizacionPendiente =\n"
+        "  () => { leido = campo.value; };\n"
+        "function cerrarDialogoActualizar() {\n"
+        '  campo.value = ""; cerrado = true;\n'
+        "  confirmarActualizacionPendiente = null;\n"
+        "}\n"
+        "const boton = { addEventListener: (evento, fn) => {\n"
+        "  boton.fn = fn; } };\n"
+        "const $ = () => boton;\n"
+        + manejador
+        + "boton.fn();\n"
+        "console.log(JSON.stringify(\n"
+        "  { leido, resto: campo.value, cerrado }));\n"
+        'campo.value = "otra-tecleada"; cerrado = false;\n'
+        "confirmarActualizacionPendiente =\n"
+        '  () => { throw new Error("boom"); };\n'
+        "let lanzo = false;\n"
+        "try { boton.fn(); } catch (error) { lanzo = true; }\n"
+        "console.log(JSON.stringify(\n"
+        "  { lanzo, resto: campo.value, cerrado }));\n")
+    salida = subprocess.run(
+        [node, "-e", guion], capture_output=True, text=True,
+        timeout=30, check=False)
+    assert salida.returncode == 0, salida.stderr
+    primero, segundo = [
+        json.loads(linea) for linea in salida.stdout.splitlines()]
+    assert primero == {"leido": "secreta-tecleada", "resto": "",
+                       "cerrado": True}
+    assert segundo == {"lanzo": True, "resto": "", "cerrado": True}
+
+
+def test_version_01140():
+    assert __version__ == "0.11.140"
+    assert 'version = "0.11.140"' in \
         (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.139" in HTML
+    assert "dashboard.js?v=0.11.140" in HTML
