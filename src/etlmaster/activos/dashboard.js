@@ -2652,10 +2652,18 @@ const PanelDashboard = (() => {
               anunciar("Ese punto es " + params.name +
                 ": elige ese periodo en el filtro de arriba.");
             }
-          } else if (receta.rol === "dispersion" && receta.columna &&
+          } else if ((receta.rol === "dispersion" ||
+              datos.tipo_grafico === "dispersion") && receta.columna &&
               Array.isArray(params.value)) {
             /* Antes la rama de columna capturaba el nombre de
-               serie y el punto de dispersión nunca filtraba. */
+               serie y el punto de dispersión nunca filtraba. La
+               dispersión del catálogo nace grafico_manual con
+               subtipo dispersion (QA entera F3 0.11.131, G2.4):
+               sin el espejo por tipo_grafico —el mismo que ya
+               tiene tendencia con linea— su clic caía en la rama
+               de columna por params.name y no cruzaba, aunque el
+               teclado sí filtraba. mapa_puntos comparte scatter
+               pero no es dispersion y no entra aquí. */
             if (conMayus) {
               bajarAlDetalle(pieza.id,
                 { columna: receta.columna, valores: [params.value[0]] },

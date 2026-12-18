@@ -5,6 +5,25 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.132] - 2026-12-18
+
+### Corregido
+
+- Dashboard F3, corrección del Grupo 2 punto 4 tras la QA entera
+  de 0.11.131 (95 = 94 cumple + 1 parcial), solo ese punto y sin
+  elemento visual nuevo. El clic de ratón sobre un punto de la
+  dispersión añadida desde el catálogo («¿Unidades frente a
+  importe?») no filtraba el resto, aunque el teclado sí: esa
+  pieza nace con rol `grafico_manual` y subtipo `dispersion`, y
+  el manejador de clic del canvas solo entraba en la rama de
+  dispersión con rol `dispersion` (la propuesta de arranque),
+  así que el clic caía en la rama de columna por nombre de serie
+  y no pasaba nada. Ahora la rama acepta también el tipo de
+  gráfico `dispersion`, el mismo espejo que ya tenía tendencia
+  con `linea`: clic en el punto pone el cruce por su valor
+  horizontal, segundo clic lo quita y Mayús+clic baja a sus
+  filas, igual que por teclado.
+
 ## [0.11.131] - 2026-12-18
 
 ### Corregido
