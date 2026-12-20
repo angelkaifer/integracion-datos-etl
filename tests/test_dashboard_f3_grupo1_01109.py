@@ -93,12 +93,15 @@ def test_solo_afectadas_y_marca_actualizando():
     # La petición lleva solo las afectadas de arranque; la pieza
     # manual no entra y su nodo no se repinta (app real).
     assert "function afectadasFiltro" in JS
-    assert "afectadas: unicas" in JS
+    # Corrección F8 G2: una petición por afectada, llegada en
+    # cualquier orden; el conjunto afectado es el mismo.
+    assert "afectadas: [id]" in JS
+    assert "unicas.map(pedirPieza)" in JS
     assert "function repintarPieza" in JS
     assert "Actualizando…" in JS
     assert 'setAttribute("aria-busy", "true")' in JS
-    # Las no devueltas no quedan marcadas para siempre.
-    assert "if (!devueltas.has(id)) desmarcar(id)" in JS
+    assert "if (!recalculada) { desmarcar(id); return; }" in JS
+    assert "if (!recalculada) { desmarcar(id); return; }" in JS
     assert "querySelectorAll(\".marca-actualizando\")" in JS
     # El autosave de filtros no repinta el lienzo entero por las
     # cifras recalculadas que trae su respuesta (resto sin parpadeo).

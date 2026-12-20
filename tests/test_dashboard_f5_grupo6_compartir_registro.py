@@ -107,10 +107,10 @@ def test_p1_p2_ventana_compartir_y_nombre_previsto(entorno):
     assert "quien reciba el archivo verá el aviso" in JS
     assert "Quien reciba el archivo los verá" in JS
     assert "Queda registrado en la actividad del proyecto" in JS
-    assert __version__ == "0.11.161"
-    assert 'version = "0.11.161"' in (
+    assert __version__ == "0.11.263"
+    assert 'version = "0.11.263"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.161" in HTML
+    assert "dashboard.js?v=0.11.263" in HTML
     # Preparación declara compartir desde servidor, sin registrar.
     servicio, _reloj = entorno
     pid, _f, _s = _proyecto(servicio)

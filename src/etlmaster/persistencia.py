@@ -57,6 +57,7 @@ from etlmaster.dominio import (
     ComponenteBanco,
     Conexion,
     CopiaInforme,
+    DestinoCarpeta,
     Ejecucion,
     EjecucionProgramada,
     Fuente,
@@ -69,7 +70,8 @@ from etlmaster.dominio import (
     ResultadoPiezaBanco,
     Salida,
 )
-from etlmaster.programacion import Horario
+from etlmaster.programacion import MAX_HORAS_DIA, Horario
+from etlmaster.registro import detalle_registro_de_json
 
 MENSAJE_SIN_ESPACIO = (
     "No hay espacio suficiente en el disco para guardar esto. "
@@ -370,6 +372,50 @@ tabla_actividad = TablaSql(
     ),
     Column("fecha", String, nullable=False),
     Column("texto", Text, nullable=False),
+    # F7 G2: firma de la línea (cuenta o «este equipo»). Las
+    # líneas anteriores a F7 quedan sin actor y se enseñan
+    # «sin registrar quién», sin inventarles firma (G2-11).
+    Column("actor_tipo", String, nullable=True),
+    Column("actor_cuenta_id", String, nullable=True),
+    Column("actor_correo", String, nullable=True),
+    Column("actor_rol", String, nullable=True),
+)
+
+# F7 G2 (canonica B8, D6 A): registro estructurado con «quien».
+# Un hecho por fila: tipo cerrado, fecha UTC, actor, texto llano,
+# proyecto/panel si aplica y resultado. Sin valores personales,
+# sin secretos y sin IP. Borrar el proyecto se lleva sus hechos
+# en cascada; los hechos de cuenta viven en la base del gestor
+# (servidor.py) y los de proyecto en la base de cada cuenta o en
+# la local, asi la copia de cuenta lleva su registro (G2-17) y
+# otra cuenta no lista ni lee hechos ajenos (G2-10). No evoluciona
+# «actividad»: la actividad conserva su historial y la retencion
+# de 13 meses de los avisos F6, y la poda de 12 meses del
+# registro (D6) no la toca (G2-11/13).
+tabla_registro = TablaSql(
+    "registro",
+    metadatos,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("fecha", String, nullable=False),
+    Column("actor_tipo", String, nullable=False),
+    Column("actor_cuenta_id", String, nullable=True),
+    Column("actor_correo", String, nullable=True),
+    Column("actor_rol", String, nullable=True),
+    Column("tipo", String, nullable=False),
+    Column("texto", Text, nullable=False),
+    Column(
+        "proyecto_id",
+        String,
+        ForeignKey("proyectos.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    ),
+    Column("panel_id", String, nullable=True),
+    Column("objetivo_correo", String, nullable=True),
+    Column(
+        "resultado", String, nullable=False, server_default="hecho"),
+    Column(
+        "detalle_json", Text, nullable=False, server_default="{}"),
 )
 
 tabla_ejecuciones = TablaSql(
@@ -549,6 +595,9 @@ tabla_analisis_componentes = TablaSql(
 # por piezas (frecuencia, hora, minuto, día) para poder enseñarlo en
 # llano sin interpretar un cron; la próxima vez y el historial van en
 # UTC como el resto de fechas. Borrar el proyecto borra lo suyo.
+# G2.1: varias horas el mismo día en «horas_json» (lista «HH:MM»);
+# hora/minuto siguen siendo la primera, y una fila antigua sin
+# horas_json vale por esa única hora, como antes.
 tabla_programaciones = TablaSql(
     "programaciones",
     metadatos,
@@ -566,6 +615,16 @@ tabla_programaciones = TablaSql(
     Column("minuto", Integer, nullable=False),
     Column("dia_semana", Integer, nullable=True),
     Column("dia_mes", Integer, nullable=True),
+    Column("horas_json", Text, nullable=True),
+    # G2.2: destino carpeta declarado (nulos = sin destino, como
+    # antes); personales solo si se declaró expresamente.
+    Column("destino_carpeta", Text, nullable=True),
+    Column("destino_salida_id", String, nullable=True),
+    Column("destino_formato", String, nullable=True),
+    Column("destino_personales", Integer, nullable=True),
+    # Corrección G2.2 0.11.244: declaración de destino vigente, para
+    # atar el aviso de entrega fallida a la que falló.
+    Column("destino_version", Integer, nullable=True),
     Column("activa", Integer, nullable=False, server_default="1"),
     Column("creada_en", String, nullable=False),
     Column("proxima_en", String, nullable=True),
@@ -598,6 +657,10 @@ tabla_ejecuciones_programadas = TablaSql(
     Column("terminada_en", String, nullable=True),
     Column("resumen", Text, nullable=False, server_default=""),
     Column("error", Text, nullable=False, server_default=""),
+    # G2.2: dónde quedó el archivo fechado o por qué no se dejó.
+    Column("destino_archivo", Text, nullable=True),
+    Column("destino_error", Text, nullable=True),
+    Column("destino_version", Integer, nullable=True),
     Column("orden", Integer, nullable=False),
 )
 
@@ -686,6 +749,299 @@ tabla_dashboard_fotos_panel = TablaSql(
     ),
 )
 
+
+# F6 G1 (D1 solo fijo, D2 cuatro familias): regla de aviso guardada.
+# No vive en la definición del panel (el autosave la pisaría): tabla
+# propia con el documento de la regla validado en el borde, como la
+# definición del panel. Borrar el panel deja la regla declarada sin
+# panel de origen (SET NULL, sigue vigilando su cifra fija); borrar
+# el proyecto se la lleva en cascada. La salida no es FK: si
+# desaparece, la regla queda declarada no evaluable, no borrada en
+# silencio. Estado y urgencia en columna para contar activas sin
+# abrir documentos; el documento manda en el resto.
+tabla_dashboard_reglas_aviso = TablaSql(
+    "dashboard_reglas_aviso",
+    metadatos,
+    Column("id", String, primary_key=True),
+    Column(
+        "proyecto_id",
+        String,
+        ForeignKey("proyectos.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column(
+        "panel_id",
+        String,
+        ForeignKey("dashboard_paneles.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    ),
+    Column("salida_id", String, nullable=False),
+    Column("estado", String, nullable=False, server_default="activa"),
+    Column("urgencia", String, nullable=False, server_default="menor"),
+    Column("regla_json", Text, nullable=False),
+    Column("version_esquema", Integer, nullable=False, server_default="1"),
+    Column("creada_en", String, nullable=False),
+    Column("actualizada_en", String, nullable=False),
+    Column("orden", Integer, nullable=False),
+)
+
+
+# F6 G2 (D3/D4): episodio de aviso, un aviso por problema. Tabla
+# propia enlazada a la regla: borrar la regla o el proyecto se lleva
+# sus episodios en cascada. La unicidad de episodio abierto por
+# regla y clave vive en la propia base (índice parcial, patrón foto
+# de cierre): reevaluar lo mismo no crea gemelos ni bajo concurrencia.
+# La clave de ausencia de una entidad personal es su huella, nunca
+# el valor: ningún episodio guarda personales exactos (D9). La
+# comprobación por regla fecha el «mirado, no pasa» y el motivo de
+# no evaluación, sin crear episodio por mirar.
+tabla_dashboard_episodios_aviso = TablaSql(
+    "dashboard_episodios_aviso",
+    metadatos,
+    Column("id", String, primary_key=True),
+    Column(
+        "proyecto_id",
+        String,
+        ForeignKey("proyectos.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column(
+        "regla_id",
+        String,
+        ForeignKey("dashboard_reglas_aviso.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("clave", String, nullable=False),
+    Column("tipo", String, nullable=False),
+    Column("estado", String, nullable=False, server_default="abierto"),
+    Column("nivel", String, nullable=False, server_default="ambar"),
+    Column("urgencia", String, nullable=False, server_default="menor"),
+    Column("cifra", Float, nullable=True),
+    Column("umbral", Float, nullable=True),
+    Column("desde_clave", String, nullable=True),
+    Column("desde_etiqueta", String, nullable=True),
+    Column("periodo_clave", String, nullable=True),
+    Column("periodo_etiqueta", String, nullable=True),
+    Column("abierta_en", String, nullable=False),
+    Column("ultima_comprobacion_en", String, nullable=False),
+    Column("resuelta_en", String, nullable=True),
+    Column("cifra_resolucion", Float, nullable=True),
+    Column(
+        "anterior_id",
+        String,
+        ForeignKey("dashboard_episodios_aviso.id", ondelete="SET NULL"),
+        nullable=True,
+    ),
+    Column("detalle_json", Text, nullable=False, server_default="{}"),
+    Column("version_esquema", Integer, nullable=False, server_default="1"),
+    Column("orden", Integer, nullable=False),
+    Index(
+        "uq_dashboard_episodio_abierto",
+        "regla_id",
+        "clave",
+        unique=True,
+        sqlite_where=text("estado = 'abierto'"),
+        postgresql_where=text("estado = 'abierto'"),
+    ),
+)
+
+tabla_dashboard_comprobaciones_aviso = TablaSql(
+    "dashboard_comprobaciones_aviso",
+    metadatos,
+    Column(
+        "regla_id",
+        String,
+        ForeignKey("dashboard_reglas_aviso.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "proyecto_id",
+        String,
+        ForeignKey("proyectos.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("comprobada_en", String, nullable=False),
+    Column("resultado", String, nullable=False),
+    Column("motivo", Text, nullable=False, server_default=""),
+    Column("detalle_json", Text, nullable=False, server_default="{}"),
+)
+
+
+# F6 G5 (D8 A): silencio del proyecto y resumen diario de lo menor.
+# La preferencia vive por proyecto (editor y centro leen la misma
+# verdad): fila presente con silencio nulo es «sin silencio»
+# elegido; sin fila manda la propuesta de la muestra A. El resumen
+# es uno por proyecto y día de composición (Europe/Madrid), con
+# unicidad en la propia base como la foto de cierre: entrar diez
+# veces no crea diez resúmenes (G5-10) y el guardado se relee tal
+# cual en el histórico (G6). Su contenido no lleva personales: solo
+# títulos cortos ya tapados y cuentas (G5-16).
+tabla_dashboard_preferencias_aviso = TablaSql(
+    "dashboard_preferencias_aviso",
+    metadatos,
+    Column(
+        "proyecto_id",
+        String,
+        ForeignKey("proyectos.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("silencio_json", Text, nullable=True),
+    Column("actualizada_en", String, nullable=False),
+)
+
+tabla_dashboard_resumenes_aviso = TablaSql(
+    "dashboard_resumenes_aviso",
+    metadatos,
+    Column("id", String, primary_key=True),
+    Column(
+        "proyecto_id",
+        String,
+        ForeignKey("proyectos.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("dia", String, nullable=False),
+    Column("tramo_desde", String, nullable=True),
+    Column("tramo_hasta", String, nullable=False),
+    Column("compuesto_en", String, nullable=False),
+    Column("visto_en", String, nullable=True),
+    Column("contenido_json", Text, nullable=False, server_default="{}"),
+    Column("version_esquema", Integer, nullable=False, server_default="1"),
+    Index(
+        "uq_dashboard_resumen_aviso_dia",
+        "proyecto_id",
+        "dia",
+        unique=True,
+    ),
+)
+
+# F6 G6 (canonica B7/B8, D9/D10): registro de avisos. Un evento
+# por hecho (crear/ajustar/pausar/reactivar/borrar regla, episodio
+# abierto/resuelto/visto/pospuesto, deshacer, resumen y silencio),
+# con su fecha real UTC, quien sin inventar personas («en este
+# equipo» en local, la cuenta duena en servidor) y texto llano sin
+# valores personales. regla_id y episodio_id NO son FK a proposito:
+# borrar la regla se lleva sus episodios en cascada, pero su
+# historia queda declarada como de regla borrada (G6-11), nunca
+# huerfana sin explicacion; borrar el proyecto si se lleva el
+# registro entero en cascada. El id autoincremental ordena dos
+# hechos en el mismo instante sin pisarse (G6-14).
+tabla_dashboard_registro_aviso = TablaSql(
+    "dashboard_registro_aviso",
+    metadatos,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column(
+        "proyecto_id",
+        String,
+        ForeignKey("proyectos.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("regla_id", String, nullable=True, index=True),
+    Column("episodio_id", String, nullable=True, index=True),
+    Column("tipo", String, nullable=False),
+    Column("fecha", String, nullable=False),
+    Column("quien", String, nullable=False),
+    Column("texto", Text, nullable=False),
+    Column("detalle_json", Text, nullable=False, server_default="{}"),
+)
+
+
+# F7 G1 (canonica B8, D1 A): marca persistente de personales por
+# proyecto y nombre de columna normalizado, unico por proyecto
+# (sin gemelas contradictorias). Estado personal/se_puede_ensenar,
+# origen propuesta_confirmada/puesta_a_mano y fecha del ultimo
+# cambio; creada_en conserva el nacimiento al cambiar de opinion.
+# Borrar el proyecto se las lleva en cascada; la papelera no las
+# toca y restaurar las devuelve tal cual. Sin valores: solo el
+# nombre de la columna y lo confirmado sobre ella.
+tabla_dashboard_marcas_personales = TablaSql(
+    "dashboard_marcas_personales",
+    metadatos,
+    Column("id", String, primary_key=True),
+    Column(
+        "proyecto_id",
+        String,
+        ForeignKey("proyectos.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("nombre", String, nullable=False),
+    Column("nombre_normalizado", String, nullable=False),
+    Column("estado", String, nullable=False),
+    Column("origen", String, nullable=False),
+    Column("fecha", String, nullable=False),
+    Column("creada_en", String, nullable=False),
+    Column(
+        "version_esquema", Integer, nullable=False,
+        server_default="1"),
+    Index(
+        "uq_dashboard_marca_personal_proyecto_columna",
+        "proyecto_id",
+        "nombre_normalizado",
+        unique=True,
+    ),
+)
+
+
+# F7 G6 (canonica B8, D9 A, visual B): asistente de proteccion
+# «Proteger tu panel, paso a paso» la primera vez que se abre el
+# Dashboard de un proyecto, una sola vez por proyecto. La fila
+# existe solo cuando la persona lo termino o lo salto (cerrarlo
+# tambien cuenta como saltado, declarado): sin fila, aun no ha
+# saltado o sigue pendiente. Pasos saltados en JSON cerrado
+# (acceso/personales/copia) para que la tarjeta de Ajustes declare
+# que quedo sin revisar sin inventar confirmaciones. Borrar el
+# proyecto se la lleva en cascada; en servidor cada cuenta tiene
+# su base, asi que la primera vez es por proyecto y cuenta.
+tabla_dashboard_proteccion_proyecto = TablaSql(
+    "dashboard_proteccion_proyecto",
+    metadatos,
+    Column(
+        "proyecto_id",
+        String,
+        ForeignKey("proyectos.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("resultado", String, nullable=False),
+    Column(
+        "pasos_saltados_json", Text, nullable=False,
+        server_default="[]"),
+    Column("fecha", String, nullable=False),
+    Column(
+        "version_esquema", Integer, nullable=False,
+        server_default="1"),
+)
+
+
+# F8 G5 correccion 2 (P4): visita guiada de primera vez por
+# proyecto, no por panel. Minimizar o terminar se recuerda en una
+# fila por proyecto (patron F7 D9 del asistente de proteccion,
+# otra pieza): sin fila y sin bandera en ningun panel, aun no la
+# ha visto; repetirla a peticion no consulta esta memoria.
+# Borrar el proyecto se la lleva en cascada; en servidor cada
+# cuenta tiene su base, asi que la primera vez es por proyecto
+# y cuenta.
+tabla_dashboard_guia_proyecto = TablaSql(
+    "dashboard_guia_proyecto",
+    metadatos,
+    Column(
+        "proyecto_id",
+        String,
+        ForeignKey("proyectos.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("resultado", String, nullable=False),
+    Column("fecha", String, nullable=False),
+    Column(
+        "version_esquema", Integer, nullable=False,
+        server_default="1"),
+)
 
 
 def _fecha_a_texto(fecha: datetime) -> str:
@@ -1071,6 +1427,64 @@ def _componente_banco_de_fila(fila: Any) -> ComponenteBanco:
     )
 
 
+def _horas_de_fila(fila: Any) -> tuple[tuple[int, int], ...]:
+    """Horas guardadas de una programación; antigua, solo la suya.
+
+    Sin ``horas_json`` (fila anterior a G2.1) vale la única hora de
+    siempre. Si viniera ilegible, manda también esa primera hora
+    guardada en hora/minuto: listar no se tumba por una lista rota.
+    Ilegible es también una hora fuera de rango (``99:99``, ``07:60``,
+    negativa) o más horas distintas que el tope declarado: se valida
+    aquí, antes de construir el ``Horario``, para que su rechazo no
+    salga fuera y tumbe el listado o la revisión entera.
+    """
+    crudo = getattr(fila, "horas_json", None)
+    if crudo:
+        try:
+            textos = json.loads(crudo)
+            if not isinstance(textos, list) or not textos:
+                raise ValueError("horas_json no es una lista de horas")
+            pares = []
+            for texto in textos:
+                if not isinstance(texto, str):
+                    raise ValueError("cada hora guardada debe ser texto HH:MM")
+                partes = texto.split(":")
+                if len(partes) != 2:
+                    raise ValueError("cada hora guardada debe ser HH:MM")
+                hora, minuto = int(partes[0]), int(partes[1])
+                if not (0 <= hora <= 23 and 0 <= minuto <= 59):
+                    raise ValueError("hora guardada fuera de rango")
+                pares.append((hora, minuto))
+            if len(set(pares)) > MAX_HORAS_DIA:
+                raise ValueError("más horas guardadas que el tope declarado")
+            return tuple(pares)
+        except (ValueError, TypeError, IndexError, AttributeError):
+            pass
+    return ((fila.hora, fila.minuto),)
+
+
+def _destino_de_fila(fila: Any) -> DestinoCarpeta | None:
+    """Destino carpeta guardado, o ``None`` si no se declaró.
+
+    Un destino a medias o con formato inventado (editado a mano)
+    no se interpreta a medias: ``DestinoCarpeta`` lo rechaza y la
+    fila queda ilegible declarada, sin bloquear a las demás.
+    """
+    carpeta = getattr(fila, "destino_carpeta", None)
+    salida_id = getattr(fila, "destino_salida_id", None)
+    formato = getattr(fila, "destino_formato", None)
+    personales = getattr(fila, "destino_personales", None)
+    if carpeta is None and salida_id is None and formato is None \
+            and personales is None:
+        return None
+    return DestinoCarpeta(
+        carpeta=carpeta or "",
+        salida_id=salida_id or "",
+        formato=formato or "",
+        incluir_personales=bool(personales),
+    )
+
+
 def _programacion_de_fila(fila: Any) -> Programacion:
     """Traduce una fila SQL a Programacion."""
     return Programacion(
@@ -1083,12 +1497,42 @@ def _programacion_de_fila(fila: Any) -> Programacion:
             minuto=fila.minuto,
             dia_semana=fila.dia_semana,
             dia_mes=fila.dia_mes,
+            horas=_horas_de_fila(fila),
         ),
         activa=bool(fila.activa),
         creada_en=_fecha_de_texto(fila.creada_en),
         proxima_en=_fecha_de_texto(fila.proxima_en) if fila.proxima_en else None,
         ultima_en=_fecha_de_texto(fila.ultima_en) if fila.ultima_en else None,
+        destino=_destino_de_fila(fila),
+        destino_version=getattr(fila, "destino_version", None) or 0,
     )
+
+
+def _programaciones_de_filas(
+        filas: Any) -> tuple[list[Programacion], list[dict]]:
+    """Traduce filas saltando las ilegibles, declaradas aparte.
+
+    Una fila corrupta o editada a mano más allá de la lista de
+    horas (frecuencia inventada, hora fuera de rango, fecha que no
+    se lee…) no tumba el listado ni deja sin ejecutar a las demás
+    del mismo proyecto: se salta y se devuelve declarada con su id
+    y su nombre si se lee, para poder enseñarla y borrarla. La
+    fila no se toca ni se borra sola.
+    """
+    legibles: list[Programacion] = []
+    ilegibles: list[dict] = []
+    for fila in filas:
+        try:
+            legibles.append(_programacion_de_fila(fila))
+        except (ValueError, TypeError, AttributeError):
+            nombre = getattr(fila, "nombre", None)
+            ilegibles.append({
+                "id": str(getattr(fila, "id", "")),
+                "nombre": (
+                    nombre if isinstance(nombre, str) and nombre.strip()
+                    else "Programación sin nombre legible"),
+            })
+    return legibles, ilegibles
 
 
 def _ejecucion_programada_de_fila(fila: Any) -> EjecucionProgramada:
@@ -1104,6 +1548,9 @@ def _ejecucion_programada_de_fila(fila: Any) -> EjecucionProgramada:
         terminada_en=_fecha_de_texto(fila.terminada_en) if fila.terminada_en else None,
         resumen=fila.resumen or "",
         error=fila.error or "",
+        destino_archivo=getattr(fila, "destino_archivo", None) or None,
+        destino_error=getattr(fila, "destino_error", None) or None,
+        destino_version=getattr(fila, "destino_version", None),
     )
 
 
@@ -1163,6 +1610,181 @@ def _panel_dashboard_de_fila(fila: Any) -> dict:
     }
 
 
+def _regla_aviso_de_fila(fila: Any) -> dict:
+    """Fila de dashboard_reglas_aviso a dict; corrupta declarada.
+
+    Un documento que no se entiende no tumba el listado (matriz
+    G1-18): vuelve marcado ``corrupta`` sin enseñar el texto crudo,
+    que podría llevar valores personales dentro.
+    """
+    base = {
+        "id": fila.id,
+        "proyecto_id": fila.proyecto_id,
+        "panel_id": fila.panel_id,
+        "salida_id": fila.salida_id,
+        "estado": fila.estado,
+        "urgencia": fila.urgencia,
+        "version_esquema": fila.version_esquema,
+        "creada_en": _fecha_de_texto(fila.creada_en),
+        "actualizada_en": _fecha_de_texto(fila.actualizada_en),
+        "orden": fila.orden,
+    }
+    try:
+        regla = json.loads(fila.regla_json)
+    except (ValueError, TypeError):
+        return {**base, "regla": None, "corrupta": True}
+    if not isinstance(regla, dict):
+        return {**base, "regla": None, "corrupta": True}
+    return {**base, "regla": regla, "corrupta": False}
+
+
+def _episodio_aviso_de_fila(fila: Any) -> dict:
+    """Fila de episodio a dict; detalle corrupto declarado, no crudo."""
+    try:
+        detalle = json.loads(fila.detalle_json or "{}")
+    except (ValueError, TypeError):
+        detalle = {}
+    if not isinstance(detalle, dict):
+        detalle = {}
+    return {
+        "id": fila.id,
+        "proyecto_id": fila.proyecto_id,
+        "regla_id": fila.regla_id,
+        "clave": fila.clave,
+        "tipo": fila.tipo,
+        "estado": fila.estado,
+        "nivel": fila.nivel,
+        "urgencia": fila.urgencia,
+        "cifra": fila.cifra,
+        "umbral": fila.umbral,
+        "desde_clave": fila.desde_clave,
+        "desde_etiqueta": fila.desde_etiqueta,
+        "periodo_clave": fila.periodo_clave,
+        "periodo_etiqueta": fila.periodo_etiqueta,
+        "abierta_en": _fecha_de_texto(fila.abierta_en),
+        "ultima_comprobacion_en": _fecha_de_texto(
+            fila.ultima_comprobacion_en),
+        "resuelta_en": (
+            _fecha_de_texto(fila.resuelta_en) if fila.resuelta_en else None),
+        "cifra_resolucion": fila.cifra_resolucion,
+        "anterior_id": fila.anterior_id,
+        "detalle": detalle,
+        "version_esquema": fila.version_esquema,
+        "orden": fila.orden,
+    }
+
+
+def _comprobacion_aviso_de_fila(fila: Any) -> dict:
+    """Fila de comprobación de regla a dict con su fecha real."""
+    try:
+        detalle = json.loads(fila.detalle_json or "{}")
+    except (ValueError, TypeError):
+        detalle = {}
+    return {
+        "regla_id": fila.regla_id,
+        "proyecto_id": fila.proyecto_id,
+        "comprobada_en": _fecha_de_texto(fila.comprobada_en),
+        "resultado": fila.resultado,
+        "motivo": fila.motivo or "",
+        "detalle": detalle if isinstance(detalle, dict) else {},
+    }
+
+def _preferencia_aviso_de_fila(fila: Any) -> dict:
+    """Preferencia de silencio guardada; corrupta declarada, no cruda."""
+    silencio = None
+    corrupta = False
+    if fila.silencio_json:
+        try:
+            silencio = json.loads(fila.silencio_json)
+        except (ValueError, TypeError):
+            corrupta = True
+        if not corrupta and not isinstance(silencio, dict):
+            corrupta = True
+            silencio = None
+    return {
+        "proyecto_id": fila.proyecto_id,
+        "silencio": silencio,
+        "corrupta": corrupta,
+        "actualizada_en": _fecha_de_texto(fila.actualizada_en),
+    }
+
+
+def _resumen_aviso_de_fila(fila: Any) -> dict:
+    """Resumen diario guardado; contenido corrupto declarado vacío."""
+    try:
+        contenido = json.loads(fila.contenido_json or "{}")
+    except (ValueError, TypeError):
+        contenido = {}
+    if not isinstance(contenido, dict):
+        contenido = {}
+    return {
+        "id": fila.id,
+        "proyecto_id": fila.proyecto_id,
+        "dia": fila.dia,
+        "tramo_desde": (
+            _fecha_de_texto(fila.tramo_desde) if fila.tramo_desde else None),
+        "tramo_hasta": _fecha_de_texto(fila.tramo_hasta),
+        "compuesto_en": _fecha_de_texto(fila.compuesto_en),
+        "visto_en": (
+            _fecha_de_texto(fila.visto_en) if fila.visto_en else None),
+        "contenido": contenido,
+        "version_esquema": fila.version_esquema,
+    }
+
+
+def _registro_aviso_de_fila(fila: Any) -> dict:
+    """Evento del registro de avisos; detalle corrupto declarado."""
+    try:
+        detalle = json.loads(fila.detalle_json or "{}")
+    except (ValueError, TypeError):
+        detalle = {}
+    if not isinstance(detalle, dict):
+        detalle = {}
+    return {
+        "id": fila.id,
+        "proyecto_id": fila.proyecto_id,
+        "regla_id": fila.regla_id,
+        "episodio_id": fila.episodio_id,
+        "tipo": fila.tipo,
+        "fecha": _fecha_de_texto(fila.fecha),
+        "quien": fila.quien,
+        "texto": fila.texto,
+        "detalle": detalle,
+    }
+
+
+def _hecho_registro_de_fila(fila: Any) -> dict:
+    """Hecho del registro tal cual; lo corrupto se declara, no tumba.
+
+    Fecha que no se entiende viaja como ``None`` y detalle que no
+    es JSON objeto como ``{}`` marcado corrupto: el servicio
+    enseña el hecho como aviso en su hueco (G2-15), sin enseñar
+    su texto crudo, y el resto se lee entero.
+    """
+    detalle, detalle_corrupto = detalle_registro_de_json(
+        fila.detalle_json)
+    try:
+        fecha = _fecha_de_texto(fila.fecha)
+    except (ValueError, TypeError, AttributeError):
+        fecha = None
+    return {
+        "id": fila.id,
+        "fecha": fecha,
+        "actor_tipo": fila.actor_tipo,
+        "actor_cuenta_id": fila.actor_cuenta_id,
+        "actor_correo": fila.actor_correo,
+        "actor_rol": fila.actor_rol,
+        "tipo": fila.tipo,
+        "texto": fila.texto,
+        "proyecto_id": fila.proyecto_id,
+        "panel_id": fila.panel_id,
+        "objetivo_correo": fila.objetivo_correo,
+        "resultado": fila.resultado,
+        "detalle": detalle,
+        "detalle_corrupto": detalle_corrupto,
+    }
+
+
 def _foto_panel_de_fila(fila: Any) -> dict:
     """Fila de dashboard_fotos_panel a dict con sus tres documentos."""
     return {
@@ -1180,6 +1802,26 @@ def _foto_panel_de_fila(fila: Any) -> dict:
         "version_esquema": fila.version_esquema,
         "tamano_bytes": fila.tamano_bytes,
         "orden": fila.orden,
+    }
+
+
+def _marca_personal_de_fila(fila: Any) -> dict:
+    """Marca guardada tal cual, sin juzgarla aqui (G1-16).
+
+    Fecha y creada_en viajan en crudo: si una marca corrupta trae
+    una fecha que no se entiende, el servicio la declara y tapa;
+    traducirla aqui con _fecha_de_texto tumbaria el listado.
+    """
+    return {
+        "id": fila.id,
+        "proyecto_id": fila.proyecto_id,
+        "nombre": fila.nombre,
+        "nombre_normalizado": fila.nombre_normalizado,
+        "estado": fila.estado,
+        "origen": fila.origen,
+        "fecha": fila.fecha,
+        "creada_en": fila.creada_en,
+        "version_esquema": fila.version_esquema,
     }
 
 
@@ -1913,18 +2555,29 @@ class RepositorioSql:
 
     # -- Actividad -------------------------------------------------------
 
-    def registrar_actividad(self, proyecto_id: str, texto: str, fecha: datetime) -> None:
-        """Apunta un hecho reciente del proyecto.
+    def registrar_actividad(
+        self, proyecto_id: str, texto: str, fecha: datetime,
+        actor: Any = None,
+    ) -> None:
+        """Apunta un hecho reciente del proyecto, firmado (F7 G2).
 
         Args:
             proyecto_id: id del proyecto.
             texto: descripción breve en lenguaje llano.
             fecha: momento del hecho, consciente de zona.
+            actor: quién lo hizo (``ActorRegistro``); sin actor la
+                línea queda «sin registrar quién», como las de
+                antes de F7, sin inventar firma.
         """
-        with self.motor.begin() as conexion:
+        with _sin_espacio_en_llano(), self.motor.begin() as conexion:
             conexion.execute(
                 insert(tabla_actividad).values(
-                    proyecto_id=proyecto_id, fecha=_fecha_a_texto(fecha), texto=texto
+                    proyecto_id=proyecto_id,
+                    fecha=_fecha_a_texto(fecha), texto=texto,
+                    actor_tipo=getattr(actor, "tipo", None),
+                    actor_cuenta_id=getattr(actor, "cuenta_id", None),
+                    actor_correo=getattr(actor, "correo", None),
+                    actor_rol=getattr(actor, "rol", None),
                 )
             )
 
@@ -1945,7 +2598,174 @@ class RepositorioSql:
                 .order_by(tabla_actividad.c.id.desc())
                 .limit(limite)
             ).all()
-        return [{"fecha": _fecha_de_texto(fila.fecha), "texto": fila.texto} for fila in filas]
+        return [
+            {"fecha": _fecha_de_texto(fila.fecha), "texto": fila.texto,
+             "actor_tipo": fila.actor_tipo,
+             "actor_cuenta_id": fila.actor_cuenta_id,
+             "actor_correo": fila.actor_correo,
+             "actor_rol": fila.actor_rol}
+            for fila in filas]
+
+    def listar_actividad_con_id(self, proyecto_id: str) -> list[dict]:
+        """Actividad del proyecto con su id, en orden de hecho.
+
+        La purga de retención de avisos (F6 G6) necesita el id para
+        borrar solo las líneas de aviso caducadas sin tocar la
+        actividad ajena ni la de lo abierto.
+        """
+        with self.motor.connect() as conexion:
+            filas = conexion.execute(
+                select(tabla_actividad)
+                .where(tabla_actividad.c.proyecto_id == proyecto_id)
+                .order_by(tabla_actividad.c.id)
+            ).all()
+        return [
+            {"id": fila.id, "fecha": _fecha_de_texto(fila.fecha),
+             "texto": fila.texto,
+             "actor_tipo": fila.actor_tipo,
+             "actor_cuenta_id": fila.actor_cuenta_id,
+             "actor_correo": fila.actor_correo,
+             "actor_rol": fila.actor_rol}
+            for fila in filas]
+
+    # -- Registro con «quién» (F7 G2) ----------------------------------
+
+    def guardar_hecho_registro(self, hecho: dict) -> dict:
+        """Apunta un hecho estructurado y devuelve el guardado.
+
+        El texto y el detalle llegan ya sin valores personales ni
+        secretos (el servicio los limpia con la pieza pura de
+        ``registro.py``); aquí se guarda tal cual se declara. Si
+        guardar falla, la excepción sube y quien llama decide:
+        no fingir el hecho o declarar el fallo de registro sin
+        perder lo ya hecho (G2-14).
+        """
+        actor = hecho.get("actor")
+        valores = {
+            "fecha": _fecha_a_texto(hecho["fecha"]),
+            "actor_tipo": getattr(actor, "tipo", None)
+            or hecho.get("actor_tipo") or "sin_registrar",
+            "actor_cuenta_id": getattr(actor, "cuenta_id", None)
+            or hecho.get("actor_cuenta_id"),
+            "actor_correo": getattr(actor, "correo", None)
+            or hecho.get("actor_correo"),
+            "actor_rol": getattr(actor, "rol", None)
+            or hecho.get("actor_rol"),
+            "tipo": hecho["tipo"],
+            "texto": hecho["texto"],
+            "proyecto_id": hecho.get("proyecto_id"),
+            "panel_id": hecho.get("panel_id"),
+            "objetivo_correo": hecho.get("objetivo_correo"),
+            "resultado": hecho.get("resultado") or "hecho",
+            "detalle_json": json.dumps(
+                hecho.get("detalle") or {}, ensure_ascii=False),
+        }
+        with _sin_espacio_en_llano(), self.motor.begin() as conexion:
+            resultado = conexion.execute(
+                insert(tabla_registro).values(**valores))
+            fila = conexion.execute(
+                select(tabla_registro).where(
+                    tabla_registro.c.id
+                    == resultado.inserted_primary_key[0])
+            ).first()
+        return _hecho_registro_de_fila(fila)
+
+    def listar_registro(
+        self, proyecto_id: str | None = None,
+        limite: int | None = None, desplazamiento: int = 0,
+    ) -> list[dict]:
+        """Hechos del registro, el último primero (orden real: id).
+
+        Con ``proyecto_id`` solo los de ese proyecto; sin él, todo
+        el registro de esta base (la cuenta o el equipo local).
+        Dos hechos en el mismo minuto conservan su orden real
+        porque manda el id autoincremental (G2-12).
+        """
+        consulta = select(tabla_registro)
+        if proyecto_id is not None:
+            consulta = consulta.where(
+                tabla_registro.c.proyecto_id == proyecto_id)
+        consulta = consulta.order_by(tabla_registro.c.id.desc())
+        if limite is not None:
+            consulta = consulta.limit(limite).offset(
+                max(0, desplazamiento))
+        with self.motor.connect() as conexion:
+            filas = conexion.execute(consulta).all()
+        return [_hecho_registro_de_fila(fila) for fila in filas]
+
+    def contar_registro(
+        self, proyecto_id: str | None = None,
+    ) -> int:
+        """Cuántos hechos hay, para declarar el acotado (G2-18)."""
+        consulta = select(func.count()).select_from(tabla_registro)
+        if proyecto_id is not None:
+            consulta = consulta.where(
+                tabla_registro.c.proyecto_id == proyecto_id)
+        with self.motor.connect() as conexion:
+            return int(conexion.execute(consulta).scalar() or 0)
+
+    def fecha_mas_antigua_registro(
+        self, proyecto_id: str | None = None,
+    ) -> datetime | None:
+        """Fecha del hecho entendido más antiguo, o ``None``.
+
+        Para decir desde cuándo hay registro (G2-13) sin cargar
+        la lista entera: se mira la fecha mínima guardada y, si
+        no se entiende, se busca la primera que sí.
+        """
+        consulta = select(tabla_registro.c.fecha)
+        if proyecto_id is not None:
+            consulta = consulta.where(
+                tabla_registro.c.proyecto_id == proyecto_id)
+        with self.motor.connect() as conexion:
+            fechas = [fila[0] for fila in conexion.execute(
+                consulta.order_by(tabla_registro.c.fecha)).all()]
+        for texto in fechas:
+            try:
+                return _fecha_de_texto(texto)
+            except (ValueError, TypeError, AttributeError):
+                continue
+        return None
+
+    def purgar_registro(self, corte: datetime) -> int:
+        """Poda hechos anteriores al corte (D6: 12 meses, G2-13).
+
+        Solo hechos con fecha entendida y anterior al corte: un
+        hecho corrupto sin fecha legible no se borra a ciegas y
+        la actividad del proyecto no se toca. Devuelve cuántos
+        se podaron, para declararlo en la vista.
+        """
+        corte_texto = _fecha_a_texto(corte)
+        with _sin_espacio_en_llano(), self.motor.begin() as conexion:
+            filas = conexion.execute(
+                select(tabla_registro.c.id, tabla_registro.c.fecha)
+                .where(tabla_registro.c.fecha < corte_texto)).all()
+            ids = []
+            for fila in filas:
+                try:
+                    fecha = _fecha_de_texto(fila.fecha)
+                except (ValueError, TypeError, AttributeError):
+                    continue
+                if fecha < corte:
+                    ids.append(fila.id)
+            if not ids:
+                return 0
+            resultado = conexion.execute(
+                delete(tabla_registro).where(
+                    tabla_registro.c.id.in_(ids)))
+            return int(resultado.rowcount or 0)
+
+    def borrar_hecho_registro(self, hecho_id: int) -> None:
+        """Retira un hecho recién guardado (compensación G2-14).
+
+        Solo para deshacer un hecho cuyo acto gemelo no se pudo
+        completar, como en el registro de avisos F6: sin las dos
+        huellas, ninguna.
+        """
+        with _sin_espacio_en_llano(), self.motor.begin() as conexion:
+            conexion.execute(
+                delete(tabla_registro).where(
+                    tabla_registro.c.id == hecho_id))
 
     # -- Ejecuciones y resultados ----------------------------------------
 
@@ -2191,6 +3011,92 @@ class RepositorioSql:
         )
         return buenas, errores
 
+    def filas_de_resultado_pagina(
+        self, resultado_id: str, limite: int
+    ) -> list[dict]:
+        """Primeras filas buenas guardadas de un resultado, acotadas.
+
+        Muestra para mirar forma de valores sin cargar el resultado
+        entero (F8 G2, cuello de /proteccion con 100.000 filas).
+        """
+        with self.motor.connect() as conexion:
+            fila = conexion.execute(
+                select(tabla_resultados_paso.c.columnas_json).where(
+                    tabla_resultados_paso.c.id == resultado_id)
+            ).first()
+            if fila is None:
+                return []
+            nombres = [columna.nombre for columna in
+                       _columnas_de_json(fila.columnas_json)]
+            guardadas = conexion.execute(
+                select(tabla_filas_resultado.c.datos_json)
+                .where(tabla_filas_resultado.c.resultado_id
+                       == resultado_id)
+                .where(tabla_filas_resultado.c.clase == "correcta")
+                .order_by(tabla_filas_resultado.c.orden)
+                .limit(max(0, limite))
+            ).all()
+        return [_fila_de_json(g.datos_json, nombres)
+                for g in guardadas]
+
+    def filas_de_resultado_muestra(
+            self, resultado_id: str, indices: list[int]) -> list[dict]:
+        """Filas buenas guardadas en esos índices, sin cargar el resto.
+
+        Muestra guardada declarada de una salida que supera el tope
+        seguro (F8 G3 corrección): viajan solo las filas pedidas.
+        """
+        if not indices:
+            return []
+        with self.motor.connect() as conexion:
+            fila = conexion.execute(
+                select(tabla_resultados_paso.c.columnas_json).where(
+                    tabla_resultados_paso.c.id == resultado_id)
+            ).first()
+            if fila is None:
+                return []
+            nombres = [columna.nombre for columna in
+                       _columnas_de_json(fila.columnas_json)]
+            guardadas = conexion.execute(
+                select(tabla_filas_resultado.c.orden,
+                       tabla_filas_resultado.c.datos_json)
+                .where(tabla_filas_resultado.c.resultado_id
+                       == resultado_id)
+                .where(tabla_filas_resultado.c.clase == "correcta")
+                .where(tabla_filas_resultado.c.orden.in_(indices))
+                .order_by(tabla_filas_resultado.c.orden)
+            ).all()
+        return [_fila_de_json(g.datos_json, nombres) for g in guardadas]
+
+    def iterar_filas_de_resultado(self, resultado_id: str):
+        """Filas buenas guardadas en flujo, una a una (agregar G3).
+
+        Una salida de un millón se agrega en una pasada sin cargar
+        un millón de dicts en memoria a la vez.
+        """
+        with self.motor.connect() as conexion:
+            fila = conexion.execute(
+                select(tabla_resultados_paso.c.columnas_json).where(
+                    tabla_resultados_paso.c.id == resultado_id)
+            ).first()
+            if fila is None:
+                return
+            nombres = [columna.nombre for columna in
+                       _columnas_de_json(fila.columnas_json)]
+            # En flujo de verdad (corrección 4 G3 D-1): yield_per
+            # no trae el millón entero a memoria de golpe y la
+            # pasada única del agregado no paga el dict de columnas
+            # que no mira nadie fila a fila más allá de _fila_de_json.
+            resultado = conexion.execute(
+                select(tabla_filas_resultado.c.datos_json)
+                .where(tabla_filas_resultado.c.resultado_id
+                       == resultado_id)
+                .where(tabla_filas_resultado.c.clase == "correcta")
+                .order_by(tabla_filas_resultado.c.orden)
+            ).yield_per(5000)
+            for guardada in resultado:
+                yield _fila_de_json(guardada[0], nombres)
+
     def resultado_por_huella(
         self, proyecto_id: str, nodo_id: str, huella: str, *, incluir_filas: bool = True
     ) -> ResultadoPaso | None:
@@ -2226,7 +3132,9 @@ class RepositorioSql:
                 return _resultado_paso_de_fila(fila, (), ())
             return _resultado_paso_de_fila(fila, *self._filas_de_resultado(conexion, fila))
 
-    def cerrar_ejecuciones_interrumpidas(self, fecha: datetime) -> None:
+    def cerrar_ejecuciones_interrumpidas(
+        self, fecha: datetime, excluir_ids: tuple[str, ...] = ()
+    ) -> None:
         """Marca como detenidas las ejecuciones que quedaron «ejecutando».
 
         Si la aplicación se cerró a mitad, al volver no debe fingir que
@@ -2235,12 +3143,22 @@ class RepositorioSql:
 
         Args:
             fecha: momento del cierre (UTC consciente de zona).
+            excluir_ids: ejecuciones concretas (por su id) que este
+                mismo proceso está ejecutando ahora (G3.2, relevo):
+                están vivas en esta ventana y no se marcan
+                detenidas. La exclusión es por ejecución, nunca por
+                proyecto: una huérfana «ejecutando» del mismo
+                proyecto que una propia en curso sí se cierra.
         """
+        sentencia = update(tabla_ejecuciones).where(
+            tabla_ejecuciones.c.estado == "ejecutando")
+        if excluir_ids:
+            sentencia = sentencia.where(
+                tabla_ejecuciones.c.id.not_in(excluir_ids))
         with self.motor.begin() as conexion:
             conexion.execute(
-                update(tabla_ejecuciones)
-                .where(tabla_ejecuciones.c.estado == "ejecutando")
-                .values(estado="detenida", terminada_en=_fecha_a_texto(fecha))
+                sentencia.values(
+                    estado="detenida", terminada_en=_fecha_a_texto(fecha))
             )
 
     def liberar_resultados(self, proyecto_id: str) -> int:
@@ -2531,6 +3449,20 @@ class RepositorioSql:
                 "minuto": horario.minuto,
                 "dia_semana": horario.dia_semana,
                 "dia_mes": horario.dia_mes,
+                "horas_json": json.dumps(horario.horas_texto),
+                "destino_carpeta": (
+                    programacion.destino.carpeta
+                    if programacion.destino else None),
+                "destino_salida_id": (
+                    programacion.destino.salida_id
+                    if programacion.destino else None),
+                "destino_formato": (
+                    programacion.destino.formato
+                    if programacion.destino else None),
+                "destino_personales": (
+                    1 if programacion.destino.incluir_personales else 0
+                ) if programacion.destino else None,
+                "destino_version": programacion.destino_version,
                 "activa": 1 if programacion.activa else 0,
                 "creada_en": _fecha_a_texto(programacion.creada_en),
                 "proxima_en": (
@@ -2551,13 +3483,18 @@ class RepositorioSql:
                 conexion.execute(insert(tabla_programaciones).values(**valores))
 
     def listar_programaciones(self, proyecto_id: str) -> list[Programacion]:
-        """Programaciones de un proyecto, en orden de creación.
+        """Programaciones legibles de un proyecto, en orden de creación.
+
+        Una fila ilegible (corrupta o editada a mano) se salta sin
+        tumbar el listado ni bloquear a las demás del proyecto;
+        queda declarada en ``listar_programaciones_ilegibles`` para
+        enseñarla y poder borrarla, y no se toca sola.
 
         Args:
             proyecto_id: id del proyecto.
 
         Returns:
-            Programaciones guardadas, activas y pausadas.
+            Programaciones guardadas legibles, activas y pausadas.
         """
         with self.motor.connect() as conexion:
             filas = conexion.execute(
@@ -2565,10 +3502,34 @@ class RepositorioSql:
                 .where(tabla_programaciones.c.proyecto_id == proyecto_id)
                 .order_by(tabla_programaciones.c.orden)
             ).all()
-        return [_programacion_de_fila(fila) for fila in filas]
+        return _programaciones_de_filas(filas)[0]
+
+    def listar_programaciones_ilegibles(
+            self, proyecto_id: str) -> list[dict]:
+        """Filas ilegibles de un proyecto, declaradas para borrarlas.
+
+        Args:
+            proyecto_id: id del proyecto.
+
+        Returns:
+            Dicts con ``id`` y ``nombre`` (si se lee) de cada fila
+            que no se puede traducir a programación.
+        """
+        with self.motor.connect() as conexion:
+            filas = conexion.execute(
+                select(tabla_programaciones)
+                .where(tabla_programaciones.c.proyecto_id == proyecto_id)
+                .order_by(tabla_programaciones.c.orden)
+            ).all()
+        return _programaciones_de_filas(filas)[1]
 
     def listar_programaciones_activas(self) -> list[Programacion]:
         """Todas las programaciones activas, para revisar si toca alguna.
+
+        Una fila ilegible (editada a mano o corrupta más allá de la
+        lista de horas, que ya cae a su primera hora) se salta solo
+        en esta revisión: no deja sin ejecutar a las demás en cada
+        pasada; la fila no se borra ni se toca.
 
         Returns:
             Programaciones activas de todos los proyectos.
@@ -2579,7 +3540,7 @@ class RepositorioSql:
                 .where(tabla_programaciones.c.activa == 1)
                 .order_by(tabla_programaciones.c.proxima_en)
             ).all()
-        return [_programacion_de_fila(fila) for fila in filas]
+        return _programaciones_de_filas(filas)[0]
 
     def borrar_programacion(self, programacion_id: str) -> None:
         """Borra una programación y su historial en cascada.
@@ -2639,6 +3600,9 @@ class RepositorioSql:
                 ),
                 "resumen": ejecucion.resumen,
                 "error": ejecucion.error,
+                "destino_archivo": ejecucion.destino_archivo,
+                "destino_error": ejecucion.destino_error,
+                "destino_version": ejecucion.destino_version,
                 "orden": orden,
             }
             if existe:
@@ -2671,24 +3635,40 @@ class RepositorioSql:
             ).all()
         return [_ejecucion_programada_de_fila(fila) for fila in filas]
 
-    def cerrar_ejecuciones_programadas_interrumpidas(self, fecha: datetime) -> None:
-        """Cierra en llano las veces que quedaron «en curso» al cerrar la app.
+    def cerrar_ejecuciones_programadas_interrumpidas(
+        self, fecha: datetime, excluir_ids: tuple[str, ...] = ()
+    ) -> None:
+        """Cierra en llano las veces que quedaron «en curso» al pararse.
+
+        Lo llama solo quien es dueño del programador (G3.2): si el
+        programador vive en otro proceso, su pasada en curso es suya
+        y no se marca interrumpida al abrir la aplicación.
 
         Args:
             fecha: instante del arranque que detecta la interrupción.
+            excluir_ids: veces que este mismo proceso está ejecutando
+                ahora (pasada propia en curso): están vivas y no se
+                cierran como interrumpidas.
         """
+        sentencia = update(tabla_ejecuciones_programadas).where(
+            tabla_ejecuciones_programadas.c.estado == "en_curso")
+        if excluir_ids:
+            sentencia = sentencia.where(
+                tabla_ejecuciones_programadas.c.id.not_in(excluir_ids))
         with self.motor.begin() as conexion:
             conexion.execute(
-                update(tabla_ejecuciones_programadas)
-                .where(tabla_ejecuciones_programadas.c.estado == "en_curso")
-                .values(
+                sentencia.values(
                     estado="con_error",
                     terminada_en=_fecha_a_texto(fecha),
                     error=(
-                        "La aplicación se cerró mientras esta ejecución "
+                        "ETLMaster se paró mientras esta ejecución "
                         "programada estaba en marcha; no se sabe si llegó "
                         "a terminar. Las salidas conservan el último "
-                        "resultado completo."
+                        "resultado completo.\n"
+                        "Foto de cierre y avisos: no consta que se "
+                        "comprobaran en esta vez interrumpida; se "
+                        "comprobarán en la próxima pasada buena o al "
+                        "entrar en el Dashboard."
                     ),
                 )
             )
@@ -2910,6 +3890,664 @@ class RepositorioSql:
             )
         return int(resultado.rowcount or 0)
 
+    # -- Reglas de aviso del Dashboard (F6 G1) ------------------------
+
+    def guardar_regla_aviso_dashboard(self, regla: dict) -> None:
+        """Guarda una regla de aviso, creándola o actualizándola."""
+        valores = {
+            "id": regla["id"],
+            "proyecto_id": regla["proyecto_id"],
+            "panel_id": regla.get("panel_id"),
+            "salida_id": regla["salida_id"],
+            "estado": regla.get("estado") or "activa",
+            "urgencia": regla.get("urgencia") or "menor",
+            "regla_json": json.dumps(regla["regla"], ensure_ascii=False),
+            "version_esquema": int(regla.get("version_esquema") or 1),
+            "creada_en": _fecha_a_texto(regla["creada_en"]),
+            "actualizada_en": _fecha_a_texto(regla["actualizada_en"]),
+            "orden": int(regla.get("orden") or 0),
+        }
+        with _sin_espacio_en_llano(), self.motor.begin() as conexion:
+            existe = conexion.execute(
+                select(tabla_dashboard_reglas_aviso.c.id).where(
+                    tabla_dashboard_reglas_aviso.c.id == regla["id"])
+            ).first()
+            if existe:
+                conexion.execute(
+                    update(tabla_dashboard_reglas_aviso)
+                    .where(tabla_dashboard_reglas_aviso.c.id == regla["id"])
+                    .values(**valores))
+            else:
+                if not valores["orden"]:
+                    orden = conexion.execute(
+                        select(func.coalesce(
+                            func.max(tabla_dashboard_reglas_aviso.c.orden), 0)
+                        ).where(
+                            tabla_dashboard_reglas_aviso.c.proyecto_id
+                            == regla["proyecto_id"])
+                    ).scalar_one()
+                    valores["orden"] = int(orden) + 1
+                conexion.execute(
+                    insert(tabla_dashboard_reglas_aviso).values(**valores))
+
+    def listar_reglas_aviso_dashboard(self, proyecto_id: str) -> list[dict]:
+        """Reglas de aviso del proyecto, en orden de creación."""
+        with self.motor.connect() as conexion:
+            filas = conexion.execute(
+                select(tabla_dashboard_reglas_aviso)
+                .where(tabla_dashboard_reglas_aviso.c.proyecto_id == proyecto_id)
+                .order_by(tabla_dashboard_reglas_aviso.c.orden,
+                          tabla_dashboard_reglas_aviso.c.creada_en)
+            ).all()
+        return [_regla_aviso_de_fila(fila) for fila in filas]
+
+    def obtener_regla_aviso_dashboard(self, regla_id: str) -> dict | None:
+        """Una regla de aviso por id, o None si no existe."""
+        with self.motor.connect() as conexion:
+            fila = conexion.execute(
+                select(tabla_dashboard_reglas_aviso).where(
+                    tabla_dashboard_reglas_aviso.c.id == regla_id)
+            ).first()
+        return _regla_aviso_de_fila(fila) if fila else None
+
+    def borrar_regla_aviso_dashboard(self, regla_id: str) -> None:
+        """Borra una regla de aviso; las vecinas no se tocan."""
+        with self.motor.begin() as conexion:
+            conexion.execute(
+                delete(tabla_dashboard_reglas_aviso).where(
+                    tabla_dashboard_reglas_aviso.c.id == regla_id))
+
+
+    # -- Episodios y comprobaciones de aviso (F6 G2) ------------------
+
+    def guardar_episodio_aviso_dashboard(self, episodio: dict) -> None:
+        """Guarda un episodio, creándolo o actualizándolo en sitio.
+
+        La unicidad de abierto por regla y clave la impone el índice
+        parcial de la base: un gemelo abierto no entra aunque dos
+        pasadas se solapen fuera del cerrojo del servicio.
+        """
+        valores = {
+            "id": episodio["id"],
+            "proyecto_id": episodio["proyecto_id"],
+            "regla_id": episodio["regla_id"],
+            "clave": episodio["clave"],
+            "tipo": episodio["tipo"],
+            "estado": episodio.get("estado") or "abierto",
+            "nivel": episodio.get("nivel") or "ambar",
+            "urgencia": episodio.get("urgencia") or "menor",
+            "cifra": episodio.get("cifra"),
+            "umbral": episodio.get("umbral"),
+            "desde_clave": episodio.get("desde_clave"),
+            "desde_etiqueta": episodio.get("desde_etiqueta"),
+            "periodo_clave": episodio.get("periodo_clave"),
+            "periodo_etiqueta": episodio.get("periodo_etiqueta"),
+            "abierta_en": _fecha_a_texto(episodio["abierta_en"]),
+            "ultima_comprobacion_en": _fecha_a_texto(
+                episodio["ultima_comprobacion_en"]),
+            "resuelta_en": (
+                _fecha_a_texto(episodio["resuelta_en"])
+                if episodio.get("resuelta_en") else None),
+            "cifra_resolucion": episodio.get("cifra_resolucion"),
+            "anterior_id": episodio.get("anterior_id"),
+            "detalle_json": json.dumps(
+                episodio.get("detalle") or {}, ensure_ascii=False),
+            "version_esquema": int(episodio.get("version_esquema") or 1),
+            "orden": int(episodio.get("orden") or 0),
+        }
+        with _sin_espacio_en_llano(), self.motor.begin() as conexion:
+            existe = conexion.execute(
+                select(tabla_dashboard_episodios_aviso.c.id).where(
+                    tabla_dashboard_episodios_aviso.c.id == episodio["id"])
+            ).first()
+            if existe:
+                conexion.execute(
+                    update(tabla_dashboard_episodios_aviso)
+                    .where(
+                        tabla_dashboard_episodios_aviso.c.id
+                        == episodio["id"])
+                    .values(**valores))
+            else:
+                if not valores["orden"]:
+                    orden = conexion.execute(
+                        select(func.coalesce(
+                            func.max(
+                                tabla_dashboard_episodios_aviso.c.orden), 0))
+                        .where(
+                            tabla_dashboard_episodios_aviso.c.proyecto_id
+                            == episodio["proyecto_id"])
+                    ).scalar_one()
+                    valores["orden"] = int(orden) + 1
+                conexion.execute(
+                    insert(tabla_dashboard_episodios_aviso).values(**valores))
+
+    def listar_episodios_aviso_dashboard(
+        self, proyecto_id: str, regla_id: str | None = None,
+    ) -> list[dict]:
+        """Episodios del proyecto en orden de apertura."""
+        consulta = select(tabla_dashboard_episodios_aviso).where(
+            tabla_dashboard_episodios_aviso.c.proyecto_id == proyecto_id)
+        if regla_id:
+            consulta = consulta.where(
+                tabla_dashboard_episodios_aviso.c.regla_id == regla_id)
+        consulta = consulta.order_by(
+            tabla_dashboard_episodios_aviso.c.orden,
+            tabla_dashboard_episodios_aviso.c.abierta_en)
+        with self.motor.connect() as conexion:
+            filas = conexion.execute(consulta).all()
+        return [_episodio_aviso_de_fila(fila) for fila in filas]
+
+    def guardar_comprobacion_aviso_dashboard(
+        self, comprobacion: dict,
+    ) -> None:
+        """Fecha la última comprobación de una regla (una por regla)."""
+        valores = {
+            "regla_id": comprobacion["regla_id"],
+            "proyecto_id": comprobacion["proyecto_id"],
+            "comprobada_en": _fecha_a_texto(comprobacion["comprobada_en"]),
+            "resultado": comprobacion["resultado"],
+            "motivo": comprobacion.get("motivo") or "",
+            "detalle_json": json.dumps(
+                comprobacion.get("detalle") or {}, ensure_ascii=False),
+        }
+        with _sin_espacio_en_llano(), self.motor.begin() as conexion:
+            existe = conexion.execute(
+                select(tabla_dashboard_comprobaciones_aviso.c.regla_id)
+                .where(
+                    tabla_dashboard_comprobaciones_aviso.c.regla_id
+                    == comprobacion["regla_id"])
+            ).first()
+            if existe:
+                conexion.execute(
+                    update(tabla_dashboard_comprobaciones_aviso)
+                    .where(
+                        tabla_dashboard_comprobaciones_aviso.c.regla_id
+                        == comprobacion["regla_id"])
+                    .values(**valores))
+            else:
+                conexion.execute(
+                    insert(tabla_dashboard_comprobaciones_aviso)
+                    .values(**valores))
+
+    def listar_comprobaciones_aviso_dashboard(
+        self, proyecto_id: str,
+    ) -> list[dict]:
+        """Última comprobación fechada de cada regla del proyecto."""
+        with self.motor.connect() as conexion:
+            filas = conexion.execute(
+                select(tabla_dashboard_comprobaciones_aviso).where(
+                    tabla_dashboard_comprobaciones_aviso.c.proyecto_id
+                    == proyecto_id)
+            ).all()
+        return [_comprobacion_aviso_de_fila(fila) for fila in filas]
+
+    # -- Silencio y resumen diario de avisos (F6 G5) ------------------
+
+    def obtener_preferencia_aviso_dashboard(
+        self, proyecto_id: str,
+    ) -> dict | None:
+        """Preferencia de silencio del proyecto, o None si no eligió."""
+        with self.motor.connect() as conexion:
+            fila = conexion.execute(
+                select(tabla_dashboard_preferencias_aviso).where(
+                    tabla_dashboard_preferencias_aviso.c.proyecto_id
+                    == proyecto_id)
+            ).first()
+        return _preferencia_aviso_de_fila(fila) if fila else None
+
+    def guardar_preferencia_aviso_dashboard(
+        self, proyecto_id: str, silencio: dict | None,
+        actualizada_en: datetime,
+    ) -> None:
+        """Guarda el silencio elegido; nulo es «sin silencio» expreso."""
+        valores = {
+            "proyecto_id": proyecto_id,
+            "silencio_json": (
+                json.dumps(silencio, ensure_ascii=False)
+                if silencio else None),
+            "actualizada_en": _fecha_a_texto(actualizada_en),
+        }
+        with _sin_espacio_en_llano(), self.motor.begin() as conexion:
+            existe = conexion.execute(
+                select(
+                    tabla_dashboard_preferencias_aviso.c.proyecto_id)
+                .where(
+                    tabla_dashboard_preferencias_aviso.c.proyecto_id
+                    == proyecto_id)
+            ).first()
+            if existe:
+                conexion.execute(
+                    update(tabla_dashboard_preferencias_aviso)
+                    .where(
+                        tabla_dashboard_preferencias_aviso.c.proyecto_id
+                        == proyecto_id)
+                    .values(**valores))
+            else:
+                conexion.execute(
+                    insert(tabla_dashboard_preferencias_aviso)
+                    .values(**valores))
+
+    def guardar_resumen_aviso_dashboard(self, resumen: dict) -> dict:
+        """Guarda el resumen del día; si ya existe, devuelve el suyo.
+
+        La unicidad proyecto+día vive en la base: dos primeros
+        accesos a la vez no crean gemelos, y el contenido cerrado
+        al componer no se reescribe al releer (G5-10). Marcarlo
+        visto es el único cambio posterior y va por su método.
+        """
+        valores = {
+            "id": resumen["id"],
+            "proyecto_id": resumen["proyecto_id"],
+            "dia": resumen["dia"],
+            "tramo_desde": (
+                _fecha_a_texto(resumen["tramo_desde"])
+                if resumen.get("tramo_desde") else None),
+            "tramo_hasta": _fecha_a_texto(resumen["tramo_hasta"]),
+            "compuesto_en": _fecha_a_texto(resumen["compuesto_en"]),
+            "visto_en": (
+                _fecha_a_texto(resumen["visto_en"])
+                if resumen.get("visto_en") else None),
+            "contenido_json": json.dumps(
+                resumen.get("contenido") or {}, ensure_ascii=False),
+            "version_esquema": int(resumen.get("version_esquema") or 1),
+        }
+        with _sin_espacio_en_llano(), self.motor.begin() as conexion:
+            fila = conexion.execute(
+                select(tabla_dashboard_resumenes_aviso).where(
+                    tabla_dashboard_resumenes_aviso.c.proyecto_id
+                    == resumen["proyecto_id"],
+                    tabla_dashboard_resumenes_aviso.c.dia
+                    == resumen["dia"])
+            ).first()
+            if fila is None:
+                conexion.execute(
+                    insert(tabla_dashboard_resumenes_aviso)
+                    .values(**valores))
+                fila = conexion.execute(
+                    select(tabla_dashboard_resumenes_aviso).where(
+                        tabla_dashboard_resumenes_aviso.c.id
+                        == resumen["id"])
+                ).first()
+        return _resumen_aviso_de_fila(fila)
+
+    def listar_resumenes_aviso_dashboard(
+        self, proyecto_id: str,
+    ) -> list[dict]:
+        """Resúmenes del proyecto por día de composición."""
+        with self.motor.connect() as conexion:
+            filas = conexion.execute(
+                select(tabla_dashboard_resumenes_aviso)
+                .where(
+                    tabla_dashboard_resumenes_aviso.c.proyecto_id
+                    == proyecto_id)
+                .order_by(tabla_dashboard_resumenes_aviso.c.dia)
+            ).all()
+        return [_resumen_aviso_de_fila(fila) for fila in filas]
+
+    def marcar_visto_resumen_aviso_dashboard(
+        self, proyecto_id: str, resumen_id: str, visto_en: datetime,
+    ) -> dict | None:
+        """Marca visto el resumen de su proyecto; ajeno no se toca."""
+        with _sin_espacio_en_llano(), self.motor.begin() as conexion:
+            conexion.execute(
+                update(tabla_dashboard_resumenes_aviso)
+                .where(
+                    tabla_dashboard_resumenes_aviso.c.id == resumen_id,
+                    tabla_dashboard_resumenes_aviso.c.proyecto_id
+                    == proyecto_id,
+                    tabla_dashboard_resumenes_aviso.c.visto_en.is_(None))
+                .values(visto_en=_fecha_a_texto(visto_en)))
+            fila = conexion.execute(
+                select(tabla_dashboard_resumenes_aviso).where(
+                    tabla_dashboard_resumenes_aviso.c.id == resumen_id,
+                    tabla_dashboard_resumenes_aviso.c.proyecto_id
+                    == proyecto_id)
+            ).first()
+        return _resumen_aviso_de_fila(fila) if fila else None
+
+    def desmarcar_visto_resumen_aviso_dashboard(
+        self, proyecto_id: str, resumen_id: str,
+    ) -> None:
+        """Desmarca el visto de un resumen de su proyecto (G6-13).
+
+        Solo para deshacer un visto cuyo registro no se pudo
+        guardar: la acción no se da por hecha y al reintentar se
+        marca y se registra una sola vez.
+        """
+        with _sin_espacio_en_llano(), self.motor.begin() as conexion:
+            conexion.execute(
+                update(tabla_dashboard_resumenes_aviso)
+                .where(
+                    tabla_dashboard_resumenes_aviso.c.id == resumen_id,
+                    tabla_dashboard_resumenes_aviso.c.proyecto_id
+                    == proyecto_id)
+                .values(visto_en=None))
+
+# -- Registro e historico de avisos (F6 G6) -----------------------
+
+    def guardar_registro_aviso_dashboard(self, evento: dict) -> dict:
+        """Apunta un hecho de aviso y devuelve el evento guardado.
+
+        El texto y el detalle llegan ya sin valores personales
+        (D9): aqui no se tapa nada, se guarda tal cual se declara.
+        Si guardar falla, la excepcion sube: quien llama no
+        presenta la accion como hecha en silencio (G6-13).
+        """
+        valores = {
+            "proyecto_id": evento["proyecto_id"],
+            "regla_id": evento.get("regla_id"),
+            "episodio_id": evento.get("episodio_id"),
+            "tipo": evento["tipo"],
+            "fecha": _fecha_a_texto(evento["fecha"]),
+            "quien": evento["quien"],
+            "texto": evento["texto"],
+            "detalle_json": json.dumps(
+                evento.get("detalle") or {}, ensure_ascii=False),
+        }
+        with _sin_espacio_en_llano(), self.motor.begin() as conexion:
+            resultado = conexion.execute(
+                insert(tabla_dashboard_registro_aviso).values(**valores))
+            fila = conexion.execute(
+                select(tabla_dashboard_registro_aviso).where(
+                    tabla_dashboard_registro_aviso.c.id
+                    == resultado.inserted_primary_key[0])
+            ).first()
+        return _registro_aviso_de_fila(fila)
+
+    def listar_registro_aviso_dashboard(
+        self, proyecto_id: str,
+    ) -> list[dict]:
+        """Registro del proyecto en orden de hecho (id creciente)."""
+        with self.motor.connect() as conexion:
+            filas = conexion.execute(
+                select(tabla_dashboard_registro_aviso)
+                .where(
+                    tabla_dashboard_registro_aviso.c.proyecto_id
+                    == proyecto_id)
+                .order_by(tabla_dashboard_registro_aviso.c.id)
+            ).all()
+        return [_registro_aviso_de_fila(fila) for fila in filas]
+
+    def borrar_registro_aviso_dashboard(
+        self, proyecto_id: str, evento_id: int,
+    ) -> None:
+        """Retira un evento recién guardado de su proyecto (G6-13).
+
+        Compensación cuando la línea de actividad del mismo hecho
+        no se pudo guardar: sin las dos huellas, ninguna, para que
+        el histórico no afirme un hecho que no ocurrió.
+        """
+        with _sin_espacio_en_llano(), self.motor.begin() as conexion:
+            conexion.execute(
+                delete(tabla_dashboard_registro_aviso).where(
+                    tabla_dashboard_registro_aviso.c.proyecto_id
+                    == proyecto_id,
+                    tabla_dashboard_registro_aviso.c.id == evento_id))
+
+    def purgar_historico_aviso_dashboard(
+        self, proyecto_id: str, episodio_ids: list[str],
+        registro_ids: list[int], resumen_ids: list[str],
+        actividad_ids: list[int] | None = None,
+    ) -> dict:
+        """Borra solo lo caducado que el servicio declara (D10).
+
+        La politica (13 meses, lo abierto nunca) vive en el
+        servicio; aqui se borra por ids de este proyecto en una
+        transaccion y se devuelven las cuentas reales borradas.
+        """
+        cuentas = {"episodios": 0, "eventos": 0, "resumenes": 0,
+                   "actividad": 0}
+        with _sin_espacio_en_llano(), self.motor.begin() as conexion:
+            if episodio_ids:
+                resultado = conexion.execute(
+                    delete(tabla_dashboard_episodios_aviso).where(
+                        tabla_dashboard_episodios_aviso.c.proyecto_id
+                        == proyecto_id,
+                        tabla_dashboard_episodios_aviso.c.id.in_(
+                            episodio_ids),
+                        tabla_dashboard_episodios_aviso.c.estado
+                        == "resuelto"))
+                cuentas["episodios"] = int(resultado.rowcount or 0)
+            if registro_ids:
+                resultado = conexion.execute(
+                    delete(tabla_dashboard_registro_aviso).where(
+                        tabla_dashboard_registro_aviso.c.proyecto_id
+                        == proyecto_id,
+                        tabla_dashboard_registro_aviso.c.id.in_(
+                            registro_ids)))
+                cuentas["eventos"] = int(resultado.rowcount or 0)
+            if resumen_ids:
+                resultado = conexion.execute(
+                    delete(tabla_dashboard_resumenes_aviso).where(
+                        tabla_dashboard_resumenes_aviso.c.proyecto_id
+                        == proyecto_id,
+                        tabla_dashboard_resumenes_aviso.c.id.in_(
+                            resumen_ids)))
+                cuentas["resumenes"] = int(resultado.rowcount or 0)
+            if actividad_ids:
+                resultado = conexion.execute(
+                    delete(tabla_actividad).where(
+                        tabla_actividad.c.proyecto_id == proyecto_id,
+                        tabla_actividad.c.id.in_(actividad_ids)))
+                cuentas["actividad"] = int(resultado.rowcount or 0)
+        return cuentas
+
+    # -- Marcas persistentes de personales (F7 G1) -------------------
+
+    def listar_marcas_personales_dashboard(
+        self, proyecto_id: str,
+    ) -> list[dict]:
+        """Marcas del proyecto, solo las suyas, por nombre."""
+        with self.motor.connect() as conexion:
+            filas = conexion.execute(
+                select(tabla_dashboard_marcas_personales)
+                .where(
+                    tabla_dashboard_marcas_personales.c.proyecto_id
+                    == proyecto_id)
+                .order_by(
+                    tabla_dashboard_marcas_personales.c
+                    .nombre_normalizado)
+            ).all()
+        return [_marca_personal_de_fila(fila) for fila in filas]
+
+    def guardar_marcas_personales_dashboard(
+        self, proyecto_id: str, marcas: list[dict],
+    ) -> list[dict]:
+        """Guarda el lote entero en una transaccion (todo o nada).
+
+        Cada marca actualiza la suya por (proyecto, nombre
+        normalizado) conservando id y creada_en, o nace nueva.
+        El limite y la validacion viven en el servicio; aqui se
+        escribe lo declarado sin guardar nada a medias si algo
+        falla a mitad de lote.
+        """
+        with _sin_espacio_en_llano(), self.motor.begin() as conexion:
+            for marca in marcas:
+                existente = conexion.execute(
+                    select(tabla_dashboard_marcas_personales.c.id)
+                    .where(
+                        tabla_dashboard_marcas_personales.c
+                        .proyecto_id == proyecto_id,
+                        tabla_dashboard_marcas_personales.c
+                        .nombre_normalizado
+                        == marca["nombre_normalizado"])
+                ).first()
+                valores = {
+                    "nombre": marca["nombre"],
+                    "estado": marca["estado"],
+                    "origen": marca["origen"],
+                    "fecha": _fecha_a_texto(marca["fecha"]),
+                    "version_esquema": 1,
+                }
+                if existente is not None:
+                    conexion.execute(
+                        update(tabla_dashboard_marcas_personales)
+                        .where(
+                            tabla_dashboard_marcas_personales.c.id
+                            == existente[0])
+                        .values(**valores))
+                else:
+                    conexion.execute(
+                        insert(tabla_dashboard_marcas_personales)
+                        .values(
+                            id=marca["id"],
+                            proyecto_id=proyecto_id,
+                            nombre_normalizado=(
+                                marca["nombre_normalizado"]),
+                            creada_en=_fecha_a_texto(
+                                marca.get("creada_en")
+                                or marca["fecha"]),
+                            **valores))
+            filas = conexion.execute(
+                select(tabla_dashboard_marcas_personales)
+                .where(
+                    tabla_dashboard_marcas_personales.c.proyecto_id
+                    == proyecto_id)
+                .order_by(
+                    tabla_dashboard_marcas_personales.c
+                    .nombre_normalizado)
+            ).all()
+        return [_marca_personal_de_fila(fila) for fila in filas]
+
+    def retirar_marcas_personales_dashboard(
+        self, proyecto_id: str, nombres_normalizados: list[str],
+    ) -> None:
+        """Retira marcas recien creadas de su proyecto.
+
+        Compensacion cuando la actividad del mismo hecho no se
+        pudo guardar: sin las dos huellas, ninguna, para no dar
+        por confirmada una marca que no consta.
+        """
+        if not nombres_normalizados:
+            return
+        with _sin_espacio_en_llano(), self.motor.begin() as conexion:
+            conexion.execute(
+                delete(tabla_dashboard_marcas_personales).where(
+                    tabla_dashboard_marcas_personales.c.proyecto_id
+                    == proyecto_id,
+                    tabla_dashboard_marcas_personales.c
+                    .nombre_normalizado.in_(nombres_normalizados)))
+
+    # -- Asistente de proteccion por proyecto (F7 G6, D9 A) ---------
+
+    def obtener_proteccion_proyecto_dashboard(
+        self, proyecto_id: str,
+    ) -> dict | None:
+        """Fila del asistente de ese proyecto, o None si aun no salto."""
+        with self.motor.connect() as conexion:
+            fila = conexion.execute(
+                select(tabla_dashboard_proteccion_proyecto).where(
+                    tabla_dashboard_proteccion_proyecto.c.proyecto_id
+                    == proyecto_id)).first()
+        if fila is None:
+            return None
+        try:
+            pasos = json.loads(fila.pasos_saltados_json or "[]")
+        except ValueError:
+            pasos = []
+        return {
+            "proyecto_id": fila.proyecto_id,
+            "resultado": fila.resultado,
+            "pasos_saltados": pasos if isinstance(pasos, list) else [],
+            "fecha": fila.fecha,
+            "version_esquema": fila.version_esquema,
+        }
+
+    def guardar_proteccion_proyecto_dashboard(
+        self, proyecto_id: str, resultado: str,
+        pasos_saltados: list[str], fecha: datetime,
+    ) -> dict:
+        """Guarda terminado/saltado del asistente, una fila por proyecto.
+
+        Repetirlo desde Ajustes actualiza la misma fila con el
+        estado de esa revision; nunca duplica ni marca confirmado
+        lo que solo se salto (eso lo declara pasos_saltados).
+        """
+        valores = {
+            "resultado": resultado,
+            "pasos_saltados_json": json.dumps(
+                list(pasos_saltados), ensure_ascii=False),
+            "fecha": _fecha_a_texto(fecha),
+            "version_esquema": 1,
+        }
+        with _sin_espacio_en_llano(), self.motor.begin() as conexion:
+            existente = conexion.execute(
+                select(
+                    tabla_dashboard_proteccion_proyecto.c.proyecto_id)
+                .where(
+                    tabla_dashboard_proteccion_proyecto.c.proyecto_id
+                    == proyecto_id)).first()
+            if existente is not None:
+                conexion.execute(
+                    update(tabla_dashboard_proteccion_proyecto)
+                    .where(
+                        tabla_dashboard_proteccion_proyecto.c
+                        .proyecto_id == proyecto_id)
+                    .values(**valores))
+            else:
+                conexion.execute(
+                    insert(tabla_dashboard_proteccion_proyecto).values(
+                        proyecto_id=proyecto_id, **valores))
+        guardada = self.obtener_proteccion_proyecto_dashboard(
+            proyecto_id)
+        assert guardada is not None
+        return guardada
+
+    # -- Visita guiada por proyecto (F8 G5 correccion 2, P4) ------
+
+    def obtener_guia_proyecto_dashboard(
+        self, proyecto_id: str,
+    ) -> dict | None:
+        """Fila de la visita guiada del proyecto, o None si no salto."""
+        with self.motor.connect() as conexion:
+            fila = conexion.execute(
+                select(tabla_dashboard_guia_proyecto).where(
+                    tabla_dashboard_guia_proyecto.c.proyecto_id
+                    == proyecto_id)).first()
+        if fila is None:
+            return None
+        return {
+            "proyecto_id": fila.proyecto_id,
+            "resultado": fila.resultado,
+            "fecha": fila.fecha,
+            "version_esquema": fila.version_esquema,
+        }
+
+    def guardar_guia_proyecto_dashboard(
+        self, proyecto_id: str, resultado: str, fecha: datetime,
+    ) -> dict:
+        """Guarda minimizada/terminada de la guia, una fila por proyecto.
+
+        Repetirla a peticion y volver a minimizar actualiza la
+        misma fila; nunca duplica ni reabre la primera visita.
+        """
+        valores = {
+            "resultado": resultado,
+            "fecha": _fecha_a_texto(fecha),
+            "version_esquema": 1,
+        }
+        with _sin_espacio_en_llano(), self.motor.begin() as conexion:
+            existente = conexion.execute(
+                select(
+                    tabla_dashboard_guia_proyecto.c.proyecto_id)
+                .where(
+                    tabla_dashboard_guia_proyecto.c.proyecto_id
+                    == proyecto_id)).first()
+            if existente is not None:
+                conexion.execute(
+                    update(tabla_dashboard_guia_proyecto)
+                    .where(
+                        tabla_dashboard_guia_proyecto.c
+                        .proyecto_id == proyecto_id)
+                    .values(**valores))
+            else:
+                conexion.execute(
+                    insert(tabla_dashboard_guia_proyecto).values(
+                        proyecto_id=proyecto_id, **valores))
+        guardada = self.obtener_guia_proyecto_dashboard(proyecto_id)
+        assert guardada is not None
+        return guardada
+
     def espacio_libre_bytes(self) -> int | None:
         """Bytes libres en el disco del archivo SQLite, o ``None``.
 
@@ -2994,11 +4632,16 @@ def _crear_repositorio(url: str) -> RepositorioSql:
                 poolclass=StaticPool,
             )
         else:
-            ruta = url.split("///", 1)[-1].split("?", 1)[0]
-            if ruta and ruta != ":memory:":
-                padre = Path(ruta).expanduser().parent
-                if str(padre) not in ("", "."):
-                    padre.mkdir(parents=True, exist_ok=True)
+            # La carpeta se crea desde la ruta resuelta de la base,
+            # también escrita como URI file: de SQLite: partir la
+            # URL a mano creaba carpetas basura («file:/…») en el
+            # directorio actual sin tocar la de la base.
+            from etlmaster.cerrojo_programador import ruta_base_sqlite
+
+            ruta_base = ruta_base_sqlite(url)
+            if ruta_base is not None and "mode=ro" not in url \
+                    and "immutable=1" not in url:
+                ruta_base.parent.mkdir(parents=True, exist_ok=True)
             motor = create_engine(url, connect_args={"check_same_thread": False})
 
         @event.listens_for(motor, "connect")

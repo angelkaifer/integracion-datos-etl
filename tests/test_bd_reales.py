@@ -197,6 +197,10 @@ def motor_real(request, tmp_path):
         Dict de conexión listo para usar.
     """
     datos = _conexiones(tmp_path)[request.param]
+    if datos["tipo"] == "sqlite":
+        # Probar en solo lectura no crea el archivo (F7 G4).
+        import sqlite3 as _sqlite3
+        _sqlite3.connect(datos["base_datos"]).close()
     try:
         probar_conexion(
             datos["tipo"],

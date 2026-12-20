@@ -9,7 +9,9 @@ from etlmaster.servidor import ErrorServidor, GestorServidor
 
 @pytest.fixture()
 def gestor(tmp_path):
-    g = GestorServidor(tmp_path / "servidor", iniciar_programadores=False)
+    g = GestorServidor(
+        tmp_path / "servidor", iniciar_programadores=False,
+        registro_abierto=True)  # apertura expresa (F7 G3 D2)
     yield g
     for cuenta in g.todas_las_cuentas():
         g._descartar_servicio(cuenta.id)

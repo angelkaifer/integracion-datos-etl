@@ -11,6 +11,7 @@ import subprocess
 import threading
 import time
 import zipfile
+from pathlib import Path
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
@@ -26,6 +27,7 @@ from etlmaster.persistencia import crear_repositorio
 from etlmaster.servidor import ErrorServidor, GestorServidor
 from etlmaster.tipos import Columna, Tabla, clasificar_valor, convertir, detectar_tipos
 
+RAIZ = Path(__file__).resolve().parents[1]
 AHORA = datetime(2026, 12, 13, 10, 0, tzinfo=UTC)
 MADRID = ZoneInfo("Europe/Madrid")
 
@@ -48,6 +50,13 @@ def servicio(tmp_path, monkeypatch):
     repo = crear_repositorio(f"sqlite:///{tmp_path}/etlmaster.db")
     servicio = Servicio(repo, reloj=lambda: AHORA)
     servicio._proyecto_prueba = servicio.crear_proyecto_ejemplo()["id"]
+    # G1.1 (D4): la pasada trae las fuentes o no ejecuta; el ejemplo
+    # declara su ruta vigilada sobre una copia temporal del CSV.
+    ruta_ejemplo = tmp_path / "ventas_sucias.csv"
+    ruta_ejemplo.write_bytes(
+        (RAIZ / "src/etlmaster/examples/ventas_sucias.csv").read_bytes())
+    fuente_ejemplo = servicio.repo.listar_fuentes(servicio._proyecto_prueba)[0]
+    servicio.declarar_ruta_vigilada(servicio._proyecto_prueba, fuente_ejemplo.id, str(ruta_ejemplo))
     yield servicio
     servicio.detener_programador()
     repo.cerrar()
@@ -142,7 +151,8 @@ def test_borrar_durante_la_prueba_no_deja_historial_huerfano(servicio):
 
 
 def test_restaurar_la_misma_cuenta_a_la_vez_se_rechaza_en_llano(tmp_path, monkeypatch):
-    gestor = GestorServidor(tmp_path / "servidor", iniciar_programadores=False)
+    gestor = GestorServidor(tmp_path / "servidor", iniciar_programadores=False,
+                       registro_abierto=True)  # apertura expresa
     cuenta, _ = gestor.registrar("admin@empresa.es", "frase larga segura", "1.1.1.1")
     otra, _ = gestor.registrar("otra@empresa.es", "frase larga segura", "1.1.1.1")
     copia = gestor.copia_cuenta(cuenta)

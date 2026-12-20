@@ -1,9 +1,16 @@
 """Horarios de la programación automática, en lenguaje llano.
 
-Dominio puro: qué significa «cada día a las 07:30», «cada lunes a las
-09:00» o «el día 1 de cada mes a las 08:00», y cuándo toca la próxima
-vez. La hora es la del sistema operativo del equipo donde corre
-ETLMaster (0.10.62, punto 21 del testeo 4: «que no sea Hora Madrid,
+Dominio puro: qué significa «cada día a las 07:30», «de lunes a
+viernes a las 07:30 y a las 14:00» (G2.1: laborables y varias horas
+el mismo día en una sola programación), «cada lunes a las 09:00» o
+«el día 1 de cada mes a las 08:00», y cuándo toca la próxima vez.
+Cada hora elegida es una vez distinta, con su próxima y su historial;
+la misma hora repetida cuenta una sola vez, para no traer dos veces
+lo mismo a la misma hora prevista. Laborables es de lunes a viernes:
+sábado y domingo no toca, sin festivos (no se conocen los de cada
+empresa; quien los necesite pausa o edita). La hora es la del
+sistema operativo del equipo donde corre ETLMaster (0.10.62, punto
+21 del testeo 4: «que no sea Hora Madrid,
 que sea hora sistema»), detectada en el servidor y declarada en la
 pestaña «6 · Programar» con su nombre, por ejemplo «Hora del sistema
 (Europe/Madrid)». Los instantes se guardan y se devuelven en UTC
@@ -44,7 +51,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from etlmaster.validaciones import validar_en_opciones, validar_entero
 
-FRECUENCIAS = ("diaria", "semanal", "mensual")
+FRECUENCIAS = ("diaria", "laborables", "semanal", "mensual")
+# Tope declarado de horas el mismo día en una programación (G2.1):
+# cada media hora cabría; más ya no es un horario de empresa legible.
+MAX_HORAS_DIA = 48
 NOMBRES_DIA_SEMANA = (
     "lunes",
     "martes",
@@ -388,12 +398,19 @@ class Horario:
     """Cuándo se repite una ejecución programada.
 
     Args:
-        frecuencia: diaria, semanal o mensual.
-        hora: hora de pared en la zona del sistema, de 0 a 23.
-        minuto: minuto, de 0 a 59.
+        frecuencia: diaria, laborables (de lunes a viernes), semanal
+            o mensual.
+        hora: primera hora de pared en la zona del sistema, de 0 a 23.
+            Se conserva como campo propio por compatibilidad con lo
+            guardado antes de G2.1, que solo tenía una hora.
+        minuto: minuto de la primera hora, de 0 a 59.
         dia_semana: solo en semanal; 0 es lunes y 6 es domingo.
         dia_mes: solo en mensual; de 1 a 31, con recorte al último
             día en los meses más cortos.
+        horas: todas las horas del día como pares (hora, minuto);
+            si viene vacío vale solo (hora, minuto), como antes.
+            Se ordenan y la repetida cuenta una sola vez; la primera
+            manda en ``hora``/``minuto``.
     """
 
     frecuencia: str
@@ -401,14 +418,16 @@ class Horario:
     minuto: int
     dia_semana: int | None = None
     dia_mes: int | None = None
+    horas: tuple[tuple[int, int], ...] = ()
 
     def __post_init__(self) -> None:
         """Valida el horario con mensajes en llano.
 
         Raises:
             TypeError: si algún valor no es del tipo esperado.
-            ValueError: si la frecuencia no existe, la hora no cabe en
-                un día o falta el día que pide la frecuencia.
+            ValueError: si la frecuencia no existe, una hora no cabe
+                en un día, hay más horas de las declaradas o falta
+                el día que pide la frecuencia.
         """
         object.__setattr__(
             self, "frecuencia", validar_en_opciones(self.frecuencia, "frecuencia", FRECUENCIAS)
@@ -417,6 +436,37 @@ class Horario:
         object.__setattr__(
             self, "minuto", validar_entero(self.minuto, "minuto", minimo=0, maximo=59)
         )
+        crudas = self.horas or ((self.hora, self.minuto),)
+        if isinstance(crudas, (str, bytes)) or not hasattr(crudas, "__iter__"):
+            raise TypeError(
+                "«horas» debe ser una lista de horas (hora, minuto); "
+                f"se ha recibido {type(crudas).__name__}."
+            )
+        pares = []
+        for par in crudas:
+            try:
+                hora_par, minuto_par = par
+            except (TypeError, ValueError):
+                raise ValueError(
+                    "Cada hora debe venir como hora y minuto, por ejemplo 07:30."
+                ) from None
+            pares.append((
+                validar_entero(hora_par, "hora", minimo=0, maximo=23),
+                validar_entero(minuto_par, "minuto", minimo=0, maximo=59),
+            ))
+        if not pares:
+            raise ValueError("Elige al menos una hora para la programación.")
+        # Ordenadas y sin repetir: la misma hora prevista no trae
+        # dos veces lo mismo (G2.1 matriz 2).
+        unicas = tuple(sorted(set(pares)))
+        if len(unicas) > MAX_HORAS_DIA:
+            raise ValueError(
+                f"Como mucho {MAX_HORAS_DIA} horas el mismo día en una "
+                "programación; quita alguna o crea otra programación."
+            )
+        object.__setattr__(self, "horas", unicas)
+        object.__setattr__(self, "hora", unicas[0][0])
+        object.__setattr__(self, "minuto", unicas[0][1])
         if self.frecuencia == "semanal":
             if self.dia_semana is None:
                 raise ValueError("Elige el día de la semana para la programación semanal.")
@@ -439,8 +489,13 @@ class Horario:
 
     @property
     def hora_texto(self) -> str:
-        """La hora como «07:30», para enseñarla tal cual se eligió."""
+        """La primera hora como «07:30», tal cual se eligió."""
         return f"{self.hora:02d}:{self.minuto:02d}"
+
+    @property
+    def horas_texto(self) -> list[str]:
+        """Todas las horas del día como «07:30», en orden."""
+        return [f"{hora:02d}:{minuto:02d}" for hora, minuto in self.horas]
 
     def descripcion(self, zona: tzinfo | None = None) -> str:
         """El horario en una frase llana, con la zona declarada.
@@ -450,26 +505,36 @@ class Horario:
                 detecta la del equipo donde corre ETLMaster.
 
         Returns:
-            Frase como «Cada lunes a las 09:00, hora del sistema
-            (Europe/Madrid)» según la zona del equipo.
+            Frase como «De lunes a viernes a las 07:30 y a las
+            14:00, hora del sistema (Europe/Madrid)» según la zona
+            del equipo.
         """
         if self.frecuencia == "diaria":
             cuando = "Cada día"
+        elif self.frecuencia == "laborables":
+            cuando = "De lunes a viernes"
         elif self.frecuencia == "semanal":
             cuando = f"Cada {NOMBRES_DIA_SEMANA[self.dia_semana]}"
         else:
             cuando = f"El día {self.dia_mes} de cada mes"
             if self.dia_mes > 28:
                 cuando += " (en los meses más cortos, el último día)"
-        return f"{cuando} a las {self.hora_texto}, {etiqueta_hora_sistema(zona)}"
+        textos = self.horas_texto
+        if len(textos) == 1:
+            a_las = f"a las {textos[0]}"
+        else:
+            a_las = ", ".join(f"a las {texto}" for texto in textos[:-1])
+            a_las += f" y a las {textos[-1]}"
+        return f"{cuando} {a_las}, {etiqueta_hora_sistema(zona)}"
 
 
-def _instante_en(fecha: date, horario: Horario, zona: tzinfo) -> datetime:
-    """Instante UTC de la hora de pared elegida en una fecha local.
+def _instante_en(fecha: date, hora: int, minuto: int, zona: tzinfo) -> datetime:
+    """Instante UTC de una hora de pared elegida en una fecha local.
 
     Args:
         fecha: día en la zona del sistema.
-        horario: hora y minuto de pared.
+        hora: hora de pared elegida.
+        minuto: minuto elegido.
         zona: zona del sistema.
 
     Returns:
@@ -477,7 +542,7 @@ def _instante_en(fecha: date, horario: Horario, zona: tzinfo) -> datetime:
         primavera, es el primer instante tras el salto con esos
         minutos; si se repite en otoño, la primera de las dos.
     """
-    pared = datetime.combine(fecha, time(horario.hora, horario.minuto))
+    pared = datetime.combine(fecha, time(hora, minuto))
     # fold=0 da la primera aparición en otoño; en primavera, zoneinfo
     # aplica el desplazamiento anterior al salto, lo que al volver a
     # la zona cae justo después del salto (03:xx), como se declara.
@@ -497,6 +562,14 @@ def _fechas_candidatas(horario: Horario, desde_local: date) -> list[date]:
     """
     if horario.frecuencia == "diaria":
         return [desde_local + timedelta(days=dias) for dias in range(3)]
+    if horario.frecuencia == "laborables":
+        # De lunes a viernes: una semana larga cubre el fin de
+        # semana entero y el cambio de hora caiga donde caiga.
+        return [
+            fecha
+            for dias in range(10)
+            if (fecha := desde_local + timedelta(days=dias)).weekday() < 5
+        ]
     if horario.frecuencia == "semanal":
         avance = (horario.dia_semana - desde_local.weekday()) % 7
         primera = desde_local + timedelta(days=avance)
@@ -515,6 +588,10 @@ def _fechas_candidatas(horario: Horario, desde_local: date) -> list[date]:
 def proxima_ejecucion(horario: Horario, desde: datetime, zona: tzinfo | None = None) -> datetime:
     """Primera ejecución estrictamente posterior a un instante.
 
+    Con varias horas el mismo día, la próxima es la primera de esas
+    horas que aún no ha pasado; tras la última, la primera del día
+    siguiente que toque (en laborables, el lunes tras el viernes).
+
     Args:
         horario: horario elegido por la persona, en hora de pared
             de la zona del sistema.
@@ -532,9 +609,10 @@ def proxima_ejecucion(horario: Horario, desde: datetime, zona: tzinfo | None = N
     desde_utc = desde.astimezone(UTC)
     desde_local = desde_utc.astimezone(zona).date()
     for fecha in _fechas_candidatas(horario, desde_local):
-        instante = _instante_en(fecha, horario, zona)
-        if instante > desde_utc:
-            return instante
+        for hora, minuto in horario.horas:
+            instante = _instante_en(fecha, hora, minuto, zona)
+            if instante > desde_utc:
+                return instante
     # Inalcanzable: las candidatas cubren siempre una vuelta entera.
     raise ValueError("No se ha podido calcular la próxima ejecución.")
 

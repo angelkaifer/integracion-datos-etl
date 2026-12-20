@@ -83,6 +83,6 @@ def test_g6_anuncio_listo_y_atajos():
 
 
 def test_version_01111():
-    assert 'version = "0.11.122"' in (
+    assert 'version = "0.11.263"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.122" in HTML
+    assert "dashboard.js?v=0.11.263" in HTML

@@ -203,7 +203,10 @@ def test_config_variable_vacia_es_valor_por_defecto(monkeypatch, variable):
     assert config.retencion_cargas == 0
     assert config.red_local is False
     assert config.modo_servidor is False
-    assert config.registro_abierto is True
+    # F7 G3 D2: sin definir, solo la primera cuenta; abrir a
+    # cualquiera exige ETLMASTER_REGISTRO_ABIERTO=1 expreso.
+    assert config.registro_abierto is None
+    assert config.sesion_inactividad_minutos == 30
 
 
 @pytest.mark.parametrize("puerto", [0, -1, 65536, 99999])

@@ -412,6 +412,7 @@ def test_seguridad_r_escapes(codigo):
 
 def _gestor(tmp_path, **opciones):
     opciones.setdefault("iniciar_programadores", False)
+    opciones.setdefault("registro_abierto", True)  # apertura expresa
     return GestorServidor(tmp_path / "servidor", **opciones)
 
 
@@ -430,7 +431,8 @@ def test_desactivar_respeta_en_uso_y_copia(tmp_path):
 
 
 def test_copia_no_resucita_programador_de_desactivada(tmp_path):
-    gestor = GestorServidor(tmp_path / "servidor", iniciar_programadores=True)
+    gestor = GestorServidor(tmp_path / "servidor", iniciar_programadores=True,
+                       registro_abierto=True)
     cuenta, _token = gestor.registrar("ana@ejemplo.es", "frase larga segura", "127.0.0.1")
     otra, _token2 = gestor.registrar("luis@ejemplo.es", "frase larga segura", "127.0.0.1")
     gestor.fijar_cuenta_activa(otra, False)

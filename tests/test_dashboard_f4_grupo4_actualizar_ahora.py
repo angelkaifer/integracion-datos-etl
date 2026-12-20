@@ -236,7 +236,7 @@ def test_p3_api_con_clave_del_entorno_y_sin_clave_falla_llano(
     monkeypatch.delenv("ETLMASTER_FUENTE_API_CLAVE", raising=False)
     estado = _actualizar(servicio, pid, salida_id)
     assert estado["fuentes"][0]["estado"] == "fallo"
-    assert "ETLMASTER_FUENTE_API_CLAVE" in estado["fuentes"][0]["texto"]
+    assert "Llaves de fuentes" in estado["fuentes"][0]["texto"]
     assert estado["ejecutado"] is False
 
 
@@ -910,7 +910,8 @@ def test_p1_ayuda_sin_traibles_no_promete_traer_de_lista_vacia():
             in texto, (nombre, texto)
         assert "«▶ Ejecutar transformación» también solo recalcula" \
             in texto, (nombre, texto)
-    assert "Los archivos («solo.csv») se vuelven a cargar en " \
+    assert "Los archivos sin ruta vigilada declarada («solo.csv») " \
+        "se vuelven a cargar en " \
         "«2 · Llegada de datos»: desde aquí no se traen" \
         in textos["solo_archivo"]
     assert "Al pulsar puedes ir a «2 · Llegada de datos» o solo " \
@@ -929,7 +930,7 @@ def test_p1_ayuda_sin_traibles_no_promete_traer_de_lista_vacia():
     assert mixta.startswith(
         "Trae datos nuevos de las fuentes conectadas de esta "
         "salida («ventas.csv») y después recalcula las cifras.")
-    assert "Los archivos («solo.csv»)" in mixta
+    assert "Los archivos sin ruta vigilada declarada («solo.csv»)" in mixta
     assert "La foto fija («foto-enero») no se actualiza" in mixta
     assert "La base de datos de archivo («ventas.db»)" in mixta
     assert textos["traible_sola"] == (
@@ -1269,7 +1270,7 @@ def test_p18_error_archivo_y_bd_servidor_sin_foto(servicio, tmp_path):
 
 
 def test_version_01142():
-    assert __version__ == "0.11.161"
-    assert 'version = "0.11.161"' in \
+    assert __version__ == "0.11.263"
+    assert 'version = "0.11.263"' in \
         (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.161" in HTML
+    assert "dashboard.js?v=0.11.263" in HTML

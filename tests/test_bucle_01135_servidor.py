@@ -127,6 +127,7 @@ def test_redos_adyacente_en_regla_de_calidad():
 
 def _gestor(tmp_path, **opciones):
     opciones.setdefault("iniciar_programadores", False)
+    opciones.setdefault("registro_abierto", True)  # apertura expresa
     return GestorServidor(tmp_path / "servidor", **opciones)
 
 

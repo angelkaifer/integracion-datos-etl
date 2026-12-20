@@ -58,7 +58,9 @@ MAX_COPIA = 100 * 1024 * 1024
 
 @pytest.fixture()
 def gestor(tmp_path):
-    return GestorServidor(tmp_path / "servidor", iniciar_programadores=False)
+    return GestorServidor(
+        tmp_path / "servidor", iniciar_programadores=False,
+        registro_abierto=True)  # apertura expresa (F7 G3 D2)
 
 
 def _cuenta(gestor, correo="ana@empresa.es"):

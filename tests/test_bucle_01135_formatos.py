@@ -31,13 +31,24 @@ def _tabla(columnas, filas):
 # -- JSONL y ancho fijo: solo parten \n y \r\n -------------------------------
 
 
-@pytest.mark.parametrize("salto", SALTOS_UNICODE)
+@pytest.mark.parametrize("salto", ["\u2028", "\u2029"])
 def test_jsonl_salto_unicode_dentro_del_valor_no_parte_la_linea(salto):
     datos = ('{"a": "x' + salto + 'y"}\r\n{"a": "z"}\n').encode("utf-8")
     columnas, filas, avisos = leer_archivo_con_avisos("x.jsonl", datos)
     assert columnas == ["a"]
     assert filas == [{"a": f"x{salto}y"}, {"a": "z"}]
     assert avisos == []
+
+
+def test_jsonl_nel_es_control_c1_y_se_rechaza_en_llano():
+    # Corrección P-3 (0.11.256): U+0085 es Cc (C1) como los demás
+    # controles; ya no entra como dato JSONL, rechazo llano con
+    # línea, campo y salida (antes este test lo dejaba pasar).
+    datos = '{"a": "x\x85y"}\n'.encode("utf-8")
+    with pytest.raises(ValueError) as fallo:
+        leer_archivo_con_avisos("x.jsonl", datos)
+    assert "la línea 1" in str(fallo.value)
+    assert "caracteres que no se pueden guardar" in str(fallo.value)
 
 
 def test_jsonl_cr_suelto_no_es_separador_de_lineas():
@@ -81,7 +92,7 @@ def test_ancho_fijo_eleccion_ensena_lineas_sin_partir_por_salto_unicode(salto):
 # -- YAML: NEL escapado, no convertido en espacio ----------------------------
 
 
-def test_yaml_nel_sale_escapado_y_vuelve_exacto():
+def test_yaml_nel_sale_escapado_y_al_releer_se_rechaza_en_llano():
     tabla = _tabla(
         [("cla\x85ve", "texto"), ("valor", "texto")],
         [{"cla\x85ve": "a\x85b", "valor": "c\x85\x85d"}],
@@ -91,9 +102,12 @@ def test_yaml_nel_sale_escapado_y_vuelve_exacto():
     # YAML lo pliega a un espacio y el dato se pierde.
     assert b"\\N" in datos
     assert "\x85".encode() not in datos
-    columnas, filas, _avisos = leer_archivo_con_avisos("x.yaml", datos)
-    assert columnas == ["cla\x85ve", "valor"]
-    assert filas == [{"cla\x85ve": "a\x85b", "valor": "c\x85\x85d"}]
+    # Corrección P-3 (0.11.256): U+0085 es Cc (C1); como dato que
+    # entra se rechaza en llano igual que el resto de controles,
+    # ya no vuelve exacto (antes este test lo dejaba pasar).
+    with pytest.raises(ValueError) as fallo:
+        leer_archivo_con_avisos("x.yaml", datos)
+    assert "caracteres que no se pueden guardar" in str(fallo.value)
 
 
 @pytest.mark.parametrize("salto", ["\u2028", "\u2029"])

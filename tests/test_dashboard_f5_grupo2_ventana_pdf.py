@@ -118,10 +118,10 @@ def test_p1_p19_ventana_a_declarada_en_html_y_js():
     assert "preparar-exportacion" in JS
     assert "exportar-pdf" in JS
     assert "#dialogo-exportar-panel" in JS  # en cerrarDialogos
-    assert __version__ == "0.11.161"
-    assert 'version = "0.11.161"' in (
+    assert __version__ == "0.11.263"
+    assert 'version = "0.11.263"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.161" in HTML
+    assert "dashboard.js?v=0.11.263" in HTML
 
 
 def test_p2_preparar_declara_sin_entregar_documento(entorno):
@@ -134,7 +134,10 @@ def test_p2_preparar_declara_sin_entregar_documento(entorno):
         "Resumen de resultado · marzo de 2026"
     assert datos["recorte_declarado"] == [
         "Periodo: marzo de 2026", "Provincia: Sevilla",
-        "Cruce puesto: canal = web"]
+        "Cruce puesto: canal = web",
+        "En este archivo el cruce «canal = web» filtra también "
+        "la pieza de la que nace: sale solo con ese valor, sin "
+        "los demás."]
     assert datos["personales"]["ocultadas"] == [
         "cliente_nombre", "cliente_email", "dni"]
     assert datos["salidas"][0]["fuentes"][0]["nombre"] == "ventas.csv"
@@ -478,7 +481,7 @@ def test_correccion2_titulo_personal_tapado_pdf(entorno):
     assert "incluidas porque se pidió expresamente" in texto
 
 
-# -- Corrección QA entera 3 F5 (0.11.161): menos tipográfico ------
+# -- Corrección QA entera 3 F5 (0.11.162): menos tipográfico ------
 # G2-6/G2-14/G3-6/G3-15: la alerta que genera la app («Caída
 # fuerte de importe: −98 %», U+2212) bloqueaba PDF y PNG pidiendo
 # cambiar un carácter que el usuario no tecleó. Se traduce en el

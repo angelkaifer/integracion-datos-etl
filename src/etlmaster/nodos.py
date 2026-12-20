@@ -57,7 +57,12 @@ from .tipos import (
     formatear_duracion,
     nombre_visible_tipo,
 )
-from .validaciones import validar_diccionario, validar_en_opciones, validar_tupla
+from .validaciones import (
+    TextoNoSanoError,
+    validar_diccionario,
+    validar_en_opciones,
+    validar_tupla,
+)
 
 GRUPOS = ("Limpiar", "Unir tablas", "Operaciones")
 
@@ -8660,6 +8665,12 @@ def _json_o_valor_modificar(crudo: object, papel: str, ejemplo: str) -> object:
         raise _fallo_modificar_valor(
             f"«{papel}» trae la clave «{exc.clave}» repetida y un valor "
             f"taparía al otro. Ejemplo: {ejemplo}."
+        ) from exc
+    except TextoNoSanoError as exc:
+        raise _fallo_modificar_valor(
+            f"«{papel}» trae en «{exc.ruta}» un texto con caracteres "
+            "que no se pueden guardar (un carácter suelto o de "
+            f"control). Corrígelo y vuelve a intentarlo. Ejemplo: {ejemplo}."
         ) from exc
     except (ValueError, RecursionError) as exc:
         raise _fallo_modificar_valor(

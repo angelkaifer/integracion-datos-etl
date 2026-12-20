@@ -506,7 +506,7 @@ def test_p17_migracion_desde_bd_anterior(entorno, tmp_path):
         version = conexion.execute(
             "SELECT version_num FROM alembic_version").fetchone()[0]
         conexion.close()
-        assert version == "0016"
+        assert version == "0027"  # head actual (0027 destino version, G2.2)
     finally:
         repo.cerrar()
 
@@ -547,12 +547,13 @@ def test_p20_nada_mas_se_mueve_y_programar_intacto(entorno):
     contexto = tablero["arranque"]["contexto"]
     assert contexto["reloj"]["fuentes"][0]["historial_total"] == 1
     assert "comprobar_fotos_cierre" not in PROGRAMACION
-    # Ejecutar desde Programar no dispara la foto de cierre.
+    # G1.2 retira la exclusión: la pasada programada buena
+    # comprueba la foto en la misma pasada, idempotente.
     pid2, _f2, _s2 = _proyecto(servicio)
     panel2 = servicio.crear_panel_arranque(pid2)
     servicio.ejecutar_transformacion(pid2, _desde_programacion=True)
-    assert _fotos(servicio, pid2, panel2["id"]) == []
-    assert len(servicio.dashboard(pid2)["fotos_historicas_creadas"]) == 1
+    assert len(_fotos(servicio, pid2, panel2["id"])) == 1
+    assert servicio.dashboard(pid2)["fotos_historicas_creadas"] == []
     assert panel["id"] != panel2["id"]
 
 
@@ -580,7 +581,7 @@ def test_api_fotos_listar_guardar_comparar(entorno):
 def test_version_01144():
     from etlmaster import __version__
 
-    assert __version__ == "0.11.161"
-    assert 'version = "0.11.161"' in \
+    assert __version__ == "0.11.263"
+    assert 'version = "0.11.263"' in \
         (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.161" in HTML
+    assert "dashboard.js?v=0.11.263" in HTML

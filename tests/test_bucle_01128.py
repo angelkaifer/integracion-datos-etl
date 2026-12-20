@@ -454,7 +454,8 @@ def test_diamante_errores_previos_no_se_duplican():
 
 @pytest.fixture()
 def gestor(tmp_path):
-    g = GestorServidor(tmp_path / "servidor", iniciar_programadores=False)
+    g = GestorServidor(tmp_path / "servidor", iniciar_programadores=False,
+                       registro_abierto=True)  # apertura expresa
     yield g
     for cuenta in g.todas_las_cuentas():
         g._descartar_servicio(cuenta.id)
@@ -572,6 +573,13 @@ def test_programacion_fallo_aisla_y_omitidas_cuentan(tmp_path, monkeypatch):
     repo = crear_repositorio(f"sqlite:///{tmp_path}/x.db")
     servicio = Servicio(repo, reloj=lambda: ahora)
     proyecto = servicio.crear_proyecto_ejemplo()
+    # G1.1 (D4): la pasada trae las fuentes o no ejecuta; el ejemplo
+    # declara su ruta vigilada sobre una copia temporal del CSV.
+    ruta_ejemplo = tmp_path / "ventas_sucias.csv"
+    ruta_ejemplo.write_bytes(
+        (RAIZ / "src/etlmaster/examples/ventas_sucias.csv").read_bytes())
+    fuente_ejemplo = servicio.repo.listar_fuentes(proyecto["id"])[0]
+    servicio.declarar_ruta_vigilada(proyecto["id"], fuente_ejemplo.id, str(ruta_ejemplo))
     primera = servicio.crear_programacion(
         proyecto["id"], {"nombre": "Primera", "frecuencia": "diaria", "hora": "07:30"}
     )

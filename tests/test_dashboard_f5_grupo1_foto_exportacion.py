@@ -121,7 +121,10 @@ def test_p1_p2_p10_cifras_pantalla_recorte_y_detalle(entorno):
     assert _cifra(foto) == 10
     assert foto["contexto"]["recorte_declarado"] == [
         "Periodo: marzo de 2026", "Provincia: Sevilla",
-        "Cruce puesto: canal = web"]
+        "Cruce puesto: canal = web",
+        "En este archivo el cruce «canal = web» filtra también "
+        "la pieza de la que nace: sale solo con ese valor, sin "
+        "los demás."]
     assert foto["detalle"]["total_filas"] == 1
     assert foto["detalle"]["mostradas"] == 1
     assert foto["detalle"]["suma_medida"] == 10
@@ -972,10 +975,10 @@ def test_correccion3_p7_fuente_sin_cargar_panel_nacido(entorno):
 
 
 def test_version_y_sin_formato_ni_ventana_todavia():
-    assert __version__ == "0.11.161"
-    assert 'version = "0.11.161"' in \
+    assert __version__ == "0.11.263"
+    assert 'version = "0.11.263"' in \
         (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.161" in HTML
+    assert "dashboard.js?v=0.11.263" in HTML
     assert "/foto-exportacion" in API
     # G1 no adelanta ventana ni formatos: eso es G2-G5.
     assert "foto-exportacion-descargar" not in API

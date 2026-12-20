@@ -9,10 +9,14 @@ se cachea con su propio programador.
 
 Seguridad con solo la biblioteca estándar: contraseñas con scrypt
 salado, sesiones con token aleatorio guardado solo como huella
-SHA-256, expiración absoluta, límite de intentos de acceso y mensajes
-que no dicen si una cuenta existe. No es todavía un servicio público
-de producción: faltan TLS con dominio propio, correo de recuperación,
-correo de recuperación y, si el volumen lo pide, Postgres
+SHA-256, expiración absoluta y cierre tras 30 minutos sin uso (F7
+G3, D2), registro público solo hasta la primera cuenta salvo
+apertura expresa, recuperación restableciendo administración desde
+el panel o la CLI local (D3, sin correo), límite de intentos de
+acceso y mensajes que no dicen si una cuenta existe. No finge
+HTTPS (D4): fuera de casa hace falta un proxy HTTPS delante. No es
+todavía un servicio público de producción: faltan TLS con dominio
+propio, correo de recuperación y, si el volumen lo pide, Postgres
 multi-tenant en vez de un SQLite por cuenta.
 """
 
@@ -39,7 +43,26 @@ from pathlib import Path
 from typing import Any
 
 from etlmaster import __version__
+from etlmaster import copias as copias_mod
 from etlmaster.formatos import ClaveJsonDuplicadaError, cargar_json_sin_duplicadas
+from etlmaster.registro import (
+    ACTOR_ADMINISTRACION_LOCAL_OBJ,
+    ACTOR_SIN_REGISTRAR_OBJ,
+    LIMITE_LECTURA_REGISTRO,
+    MAX_LIMITE_LECTURA_REGISTRO,
+    TIPOS_HECHO_ADMINISTRACION_CUENTA,
+    TIPOS_HECHO_VISIBLES_ADMINISTRACION_AJENA,
+    ActorRegistro,
+    actor_cuenta,
+    con_actor_registro,
+    corte_retencion_registro,
+    declaracion_retencion_registro,
+    detalle_registro_de_json,
+    limpiar_detalle_registro,
+    limpiar_texto_registro,
+    payload_hecho_registro,
+)
+from etlmaster.validaciones import TextoNoSanoError
 
 # scrypt: coste pensado para un servidor modesto (~50-100 ms por
 # comprobación) sin dejar la contraseña barata de adivinar fuera de
@@ -52,10 +75,14 @@ MENSAJE_ACCESO = "Correo o contraseña incorrectos. Revisa los datos e inténtal
 # Lo que nunca viaja en la copia de una cuenta: el token de Google es
 # una credencial (se vuelve a conectar), el R portable y los paquetes
 # se reinstalan, y los temporales son de una ejecución concreta.
-_EXCLUIDOS_COPIA = ("google_token.json", "r", "r-paquetes", "tmp-r", "parquet")
+# «copias» es la carpeta de copias automáticas y su estado (F7 G5):
+# nunca viaja dentro de una copia ni se borra al restaurar.
+_EXCLUIDOS_COPIA = (
+    "google_token.json", "llaves_cifradas.json", "r", "r-paquetes",
+    "tmp-r", "parquet", "copias")
 # Carpetas de primer nivel que restaurar conserva tal cual están en la
 # cuenta (no viajan en la copia, pero tampoco se borran al restaurar).
-_PRESERVADOS_RESTAURAR = ("r", "r-paquetes", "tmp-r", "parquet")
+_PRESERVADOS_RESTAURAR = ("r", "r-paquetes", "tmp-r", "parquet", "copias")
 _EXTENSIONES_INSTALADOR = (".exe", ".msi", ".dmg", ".pkg", ".deb", ".rpm", ".appimage")
 
 
@@ -83,9 +110,27 @@ def _excluido_de_copia(relativa: Path) -> bool:
         return True
     if partes[0].casefold() in {nombre.casefold() for nombre in _EXCLUIDOS_COPIA}:
         return True
-    if any(parte.casefold() == "google_token.json" for parte in partes):
+    # El archivo de llaves y su cerrojo/temporales
+    # («llaves_cifradas.json.lock», «….tmp») nunca viajan.
+    if any(parte.casefold() == "google_token.json"
+           or parte.casefold().startswith("llaves_cifradas.json")
+           for parte in partes):
         return True
     return _es_instalador(partes[-1])
+
+
+def _archivos_datos_admitidos(nombres: list[str]) -> int:
+    """Archivos ``datos/`` que de verdad viajarían al restaurar.
+
+    Es la cuenta que el manifiesto declara en
+    ``contenido.archivos_datos`` al construir el ZIP; probar y
+    restaurar la contrastan igual (matriz G5-11).
+    """
+    return sum(
+        1 for nombre in nombres
+        if nombre.startswith("datos/") and not nombre.endswith("/")
+        and not _excluido_de_copia(
+            Path(*nombre.removeprefix("datos/").split("/"))))
 
 
 # Nombres que Windows reserva en cualquier carpeta (con o sin
@@ -202,6 +247,69 @@ def token_csrf(token_sesion: str) -> str:
     return hashlib.sha256(f"etlmaster-csrf:{token_sesion}".encode()).hexdigest()
 
 
+def probar_copia_contenido(
+    contenido: bytes, *, max_bytes: int,
+    correo_esperado: str | None, cuenta_id: str | None = None,
+) -> dict:
+    """Prueba una copia en temporal limpio, sin tocar lo vivo.
+
+    La misma validación que restaurar (manifiesto, dueña, rutas,
+    tamaño) y la base abierta de verdad con el repositorio en un
+    temporal que se borra siempre; cuenta proyectos y paneles
+    declarados. Si la copia está dañada, error en llano y lo vivo
+    intacto. Camino mínimo G2-1/7 del productor G5: la fecha de
+    última prueba para la tarjeta la guarda G5.
+    """
+    import tempfile
+
+    archivo, nombres, manifiesto, cuenta_recreada = (
+        GestorServidor._abrir_copia_validada(
+            contenido, max_bytes=max_bytes,
+            correo_esperado=correo_esperado, cuenta_id=cuenta_id))
+    with tempfile.TemporaryDirectory(
+            prefix="etlmaster-probar-copia-") as temporal:
+        ruta = Path(temporal) / "etlmaster.db"
+        ruta.write_bytes(archivo.read("etlmaster.db"))
+        GestorServidor._validar_base_copia(ruta)
+        # Cuentas declaradas (G5-9/11): la misma pieza que al
+        # restaurar; una copia que declara 99 proyectos y abre
+        # con 1 está dañada, se pruebe o se restaure.
+        motivo = copias_mod.verificar_contenido_declarado(
+            manifiesto, ruta, _archivos_datos_admitidos(nombres))
+        if motivo:
+            raise ErrorServidor(motivo, 422)
+        conexion = sqlite3.connect(f"file:{ruta}?mode=ro", uri=True)
+        try:
+            proyectos = conexion.execute(
+                "SELECT COUNT(*) FROM proyectos").fetchone()[0]
+            tablas = {
+                fila[0] for fila in conexion.execute(
+                    "SELECT name FROM sqlite_master "
+                    "WHERE type = 'table'")}
+            paneles = (
+                conexion.execute(
+                    "SELECT COUNT(*) FROM dashboard_paneles"
+                ).fetchone()[0]
+                if "dashboard_paneles" in tablas else 0)
+        finally:
+            conexion.close()
+    datos = _archivos_datos_admitidos(nombres)
+    return {
+        "probada": True,
+        "proyectos": int(proyectos),
+        "paneles": int(paneles),
+        "archivos_datos": datos,
+        "creada_en": manifiesto.get("creada_en") or "",
+        "contenido": manifiesto.get("contenido") or {},
+        "reconectar": copias_mod.DECLARACION_RECONECTAR,
+        "cuenta_recreada": cuenta_recreada,
+        "mensaje": (
+            "La copia se puede restaurar: se ha abierto en un "
+            "sitio temporal limpio, sin tocar lo tuyo, y el "
+            "temporal se ha borrado."),
+    }
+
+
 class GestorServidor:
     """Cuentas, sesiones y servicio aislado por cuenta.
 
@@ -209,31 +317,52 @@ class GestorServidor:
         raiz: carpeta raíz del modo servidor; dentro viven
             ``cuentas.db`` (cuentas y sesiones) y ``cuentas/<id>/``
             con la base y los datos de cada cuenta.
-        registro_abierto: si se pueden crear cuentas nuevas.
-        sesion_horas: duración máxima de una sesión.
+        registro_abierto: None (defecto) = solo la primera cuenta,
+            que administra; True = apertura expresa a cualquiera;
+            False = cerrado siempre, ni la primera.
+        sesion_horas: duración máxima de una sesión, aunque haya uso.
+        sesion_inactividad_minutos: cierre sin uso (30 por defecto);
+            solo el uso real de la interfaz lo renueva, nunca las
+            peticiones de fondo.
         iniciar_programadores: arrancar el programador de cada cuenta
             al crear su servicio (en copia/restauración por CLI, no).
         max_intentos: fallos de acceso por ventana antes del 429.
         ventana_intentos_segundos: ventana del límite de intentos.
         max_sesiones_por_cuenta: sesiones vivas a la vez por cuenta;
             al entrar de nuevo se cierran las más antiguas.
+        max_pasadas_simultaneas: pasadas programadas a la vez en
+            todo el servidor (G3.1, 2 por defecto); las demás
+            cuentas esperan turno, sin omitirse por esperar.
+        intervalo_vigilancia_segundos: cada cuánto el proceso
+            servidor revisa que toda cuenta activa tenga su
+            programador en marcha (G3.1 corrección 3: reactivar
+            por CLI tras desactivar por panel dejaba la cuenta
+            activa sin servicio en el servidor).
     """
 
     def __init__(
         self,
         raiz: str | Path,
         *,
-        registro_abierto: bool = True,
+        registro_abierto: bool | None = None,
         sesion_horas: int = 24,
+        sesion_inactividad_minutos: float = 30,
         iniciar_programadores: bool = True,
         max_intentos: int = 10,
         ventana_intentos_segundos: int = 15 * 60,
         max_servicios_cache: int = 64,
         max_sesiones_por_cuenta: int = 10,
+        max_pasadas_simultaneas: int = 2,
+        intervalo_vigilancia_segundos: float = 1.0,
     ) -> None:
         self.raiz = Path(raiz).expanduser()
         self.registro_abierto = registro_abierto
         self.sesion_horas = sesion_horas
+        if not (sesion_inactividad_minutos and sesion_inactividad_minutos > 0):
+            raise ValueError(
+                "El cierre de sesión sin uso necesita un tiempo "
+                "mayor que cero.")
+        self.sesion_inactividad_minutos = float(sesion_inactividad_minutos)
         self.iniciar_programadores = iniciar_programadores
         self.max_intentos = max_intentos
         self.ventana_intentos_segundos = ventana_intentos_segundos
@@ -245,6 +374,19 @@ class GestorServidor:
         # una sesión viva hasta su expiración y entrar en bucle
         # hacía crecer la tabla (y los tokens válidos) sin fin.
         self.max_sesiones_por_cuenta = max(1, max_sesiones_por_cuenta)
+        # G3.1: turno global de pasadas. Muchas cuentas a la misma
+        # hora no pican a la vez: como mucho este máximo corre y
+        # las demás esperan en su hilo programador. Acotado a un
+        # rango sano aunque la configuración diga otra cosa.
+        if isinstance(max_pasadas_simultaneas, bool) or not isinstance(
+                max_pasadas_simultaneas, int) or not (
+                1 <= max_pasadas_simultaneas <= 16):
+            raise ValueError(
+                "El máximo de pasadas simultáneas del servidor "
+                "tiene que ser un entero entre 1 y 16.")
+        self.max_pasadas_simultaneas = max_pasadas_simultaneas
+        self._semaforo_pasadas = threading.BoundedSemaphore(
+            max_pasadas_simultaneas)
         self._cerrojo = threading.RLock()
         self._servicios: dict[str, Any] = {}
         # Copia/restauración/borrado por cuenta: las copias pueden ir
@@ -257,6 +399,25 @@ class GestorServidor:
         self._cuentas_en_exclusiva: set[str] = set()
         self._cuentas_en_uso: dict[str, int] = {}
         self._cuentas_desactivando: set[str] = set()
+        # Vigilancia de programadores (G3.1 corrección 3): el hilo
+        # solo nace en ``iniciar_todos_los_programadores`` (proceso
+        # servidor), nunca en la CLI local. ``_cuentas_arrancando``
+        # reclama la cuenta mientras la vigilancia crea su servicio
+        # para que restaurar/borrar/desactivar/copiar esperen a que
+        # termine en vez de pisarse con el arranque.
+        if not (intervalo_vigilancia_segundos
+                and intervalo_vigilancia_segundos > 0):
+            raise ValueError(
+                "La vigilancia de programadores necesita un "
+                "intervalo mayor que cero.")
+        self.intervalo_vigilancia_segundos = float(
+            intervalo_vigilancia_segundos)
+        self._cuentas_arrancando: set[str] = set()
+        self._hilo_vigilancia: threading.Thread | None = None
+        self._detener_vigilancia = threading.Event()
+        # Fallo de registro declarado sin perder lo ya hecho
+        # (F7 G2-14): se enseña al listar el registro.
+        self._fallo_registro_declaracion: str | None = None
         self.raiz.mkdir(parents=True, exist_ok=True)
         self._proteger(self.raiz)
         self._crear_esquema()
@@ -294,7 +455,8 @@ class GestorServidor:
                     huella_token TEXT PRIMARY KEY,
                     cuenta_id TEXT NOT NULL REFERENCES cuentas(id),
                     creada_en TEXT NOT NULL,
-                    expira_en TEXT NOT NULL
+                    expira_en TEXT NOT NULL,
+                    ultima_actividad_en TEXT
                 );
                 CREATE TABLE IF NOT EXISTS intentos (
                     clave TEXT NOT NULL,
@@ -302,6 +464,24 @@ class GestorServidor:
                 );
                 CREATE INDEX IF NOT EXISTS idx_intentos_clave
                     ON intentos(clave, instante);
+                CREATE TABLE IF NOT EXISTS registro (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    fecha TEXT NOT NULL,
+                    actor_tipo TEXT NOT NULL,
+                    actor_cuenta_id TEXT,
+                    actor_correo TEXT,
+                    actor_rol TEXT,
+                    tipo TEXT NOT NULL,
+                    texto TEXT NOT NULL,
+                    objetivo_cuenta_id TEXT,
+                    objetivo_correo TEXT,
+                    resultado TEXT NOT NULL DEFAULT 'hecho',
+                    detalle_json TEXT NOT NULL DEFAULT '{}'
+                );
+                CREATE INDEX IF NOT EXISTS idx_registro_actor
+                    ON registro(actor_cuenta_id);
+                CREATE INDEX IF NOT EXISTS idx_registro_objetivo
+                    ON registro(objetivo_cuenta_id);
                 """
             )
             # Cuentas creadas antes de existir «activa» (0.11.10).
@@ -313,6 +493,21 @@ class GestorServidor:
                 conexion.execute(
                     "ALTER TABLE cuentas ADD COLUMN rol TEXT NOT NULL DEFAULT 'usuario'"
                 )
+            columnas_sesiones = {
+                fila[1] for fila in conexion.execute(
+                    "PRAGMA table_info(sesiones)")}
+            if "ultima_actividad_en" not in columnas_sesiones:
+                conexion.execute(
+                    "ALTER TABLE sesiones ADD COLUMN "
+                    "ultima_actividad_en TEXT")
+                # Sesiones vivas al actualizar: su plazo sin uso
+                # empieza ahora, no se echa a nadie en silencio por
+                # estrenar el cierre; la expiración absoluta manda
+                # igual que antes.
+                conexion.execute(
+                    "UPDATE sesiones SET ultima_actividad_en = ? "
+                    "WHERE ultima_actividad_en IS NULL",
+                    (datetime.now(UTC).isoformat(),))
             if "cuota_mb" not in columnas:
                 conexion.execute(
                     "ALTER TABLE cuentas ADD COLUMN cuota_mb INTEGER NOT NULL DEFAULT 0"
@@ -331,6 +526,211 @@ class GestorServidor:
                     "ORDER BY creado_en LIMIT 1)"
                 )
         self._proteger(self.raiz / "cuentas.db")
+
+    # -- Registro con «quién» (F7 G2, D6 A) ---------------------------
+    # Hechos de cuenta y administración en la base del gestor:
+    # entrar, salir, fallo de acceso, contraseña, copia,
+    # restauración y administración, firmados por la cuenta de
+    # la sesión o por «administración local» (CLI). Sin IP (solo
+    # vive en el freno de intentos y se purga con él), sin
+    # contraseñas ni huellas. Sin clave foránea a cuentas a
+    # propósito: borrar una cuenta borra su registro salvo los
+    # hechos de administración que la nombran (G2-16). Los hechos
+    # de proyecto viven en la base de cada cuenta y viajan en su
+    # copia; estos no retroceden al restaurar una copia, porque
+    # un acceso o una administración ya ocurridos no se borran
+    # restaurando datos.
+
+    def _insertar_hecho_registro(
+        self, conexion, tipo: str, texto: str,
+        actor: ActorRegistro, *, objetivo: Cuenta | None = None,
+        objetivo_correo: str | None = None,
+        resultado: str = "hecho", detalle: dict | None = None,
+        fecha: datetime | None = None,
+    ) -> None:
+        """Inserta un hecho en la conexión dada (puede ser atómico)."""
+        momento = fecha or datetime.now(UTC)
+        if momento.tzinfo is None:
+            momento = momento.replace(tzinfo=UTC)
+        conexion.execute(
+            "INSERT INTO registro (fecha, actor_tipo, "
+            "actor_cuenta_id, actor_correo, actor_rol, tipo, "
+            "texto, objetivo_cuenta_id, objetivo_correo, "
+            "resultado, detalle_json) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                momento.astimezone(UTC).isoformat(),
+                actor.tipo, actor.cuenta_id, actor.correo,
+                actor.rol, tipo, limpiar_texto_registro(texto),
+                objetivo.id if objetivo else None,
+                limpiar_texto_registro(
+                    objetivo.correo if objetivo
+                    else objetivo_correo or "", 320) or None,
+                resultado,
+                json.dumps(
+                    limpiar_detalle_registro(detalle),
+                    ensure_ascii=False),
+            ),
+        )
+        # Poda D6 también al registrar: 12 meses, declarada al
+        # listar. Las fechas guardadas son ISO UTC comparables.
+        conexion.execute(
+            "DELETE FROM registro WHERE fecha < ?",
+            (corte_retencion_registro(
+                datetime.now(UTC)).isoformat(),),
+        )
+
+    def _registrar_hecho(
+        self, tipo: str, texto: str, actor: ActorRegistro,
+        **kwargs: Any,
+    ) -> None:
+        """Apunta un hecho en su propia transacción."""
+        with self._cerrojo, self._conectar() as conexion:
+            self._insertar_hecho_registro(
+                conexion, tipo, texto, actor, **kwargs)
+
+    def _hecho_registro_seguro(
+        self, tipo: str, texto: str, actor: ActorRegistro,
+        **kwargs: Any,
+    ) -> None:
+        """Hecho sin tumbar lo ya hecho; el fallo se declara (G2-14)."""
+        try:
+            self._registrar_hecho(tipo, texto, actor, **kwargs)
+        except Exception:
+            self._fallo_registro_declaracion = (
+                "Un hecho no se pudo guardar en el registro; lo "
+                "ya hecho no se ha perdido por eso. Revisa el "
+                "espacio en disco: el registro volverá a guardar "
+                "cuando pueda.")
+
+    @staticmethod
+    def _hecho_registro_de_fila(fila) -> dict:
+        """Fila del registro central a dict del payload común.
+
+        Detalle que no es JSON objeto se marca corrupto (G2-15):
+        el payload lo enseña como aviso en su hueco, sin texto
+        crudo, y el resto de la lista se lee entero.
+        """
+        detalle, detalle_corrupto = detalle_registro_de_json(
+            fila["detalle_json"])
+        try:
+            fecha = datetime.fromisoformat(fila["fecha"])
+            if fecha.tzinfo is None:
+                fecha = fecha.replace(tzinfo=UTC)
+            fecha = fecha.astimezone(UTC)
+        except (ValueError, TypeError):
+            fecha = None
+        return {
+            "id": f"cuenta-{fila['id']}",
+            "fecha": fecha,
+            "actor_tipo": fila["actor_tipo"],
+            "actor_cuenta_id": fila["actor_cuenta_id"],
+            "actor_correo": fila["actor_correo"],
+            "actor_rol": fila["actor_rol"],
+            "tipo": fila["tipo"],
+            "texto": fila["texto"],
+            "proyecto_id": None,
+            "panel_id": None,
+            "objetivo_correo": fila["objetivo_correo"],
+            "resultado": fila["resultado"],
+            "detalle": detalle,
+            "detalle_corrupto": detalle_corrupto,
+        }
+
+    def _listar_registro_central(
+        self, donde: str, parametros: tuple,
+        limite: int, desplazamiento: int,
+    ) -> dict:
+        """Lista acotada del registro central, último primero."""
+        if (not isinstance(limite, int) or isinstance(limite, bool)
+                or not 1 <= limite <= 100_000):
+            raise ErrorServidor(
+                "El registro se lee de "
+                f"1 a {MAX_LIMITE_LECTURA_REGISTRO} hechos por "
+                "página cada "
+                "vez: pide una cantidad en ese rango.", 422)
+        if (not isinstance(desplazamiento, int)
+                or isinstance(desplazamiento, bool)
+                or desplazamiento < 0):
+            raise ErrorServidor(
+                "El desplazamiento del registro no puede ser "
+                "negativo.", 422)
+        purgados = 0
+        with self._cerrojo, self._conectar() as conexion:
+            cursor = conexion.execute(
+                "DELETE FROM registro WHERE fecha < ?",
+                (corte_retencion_registro(
+                    datetime.now(UTC)).isoformat(),))
+            purgados = int(cursor.rowcount or 0)
+            total = conexion.execute(
+                f"SELECT COUNT(*) FROM registro WHERE {donde}",
+                parametros).fetchone()[0]
+            filas = conexion.execute(
+                f"SELECT * FROM registro WHERE {donde} "
+                "ORDER BY id DESC LIMIT ? OFFSET ?",
+                (*parametros, limite, desplazamiento)).fetchall()
+            antigua = conexion.execute(
+                f"SELECT MIN(fecha) FROM registro WHERE {donde}",
+                parametros).fetchone()[0]
+        desde = None
+        if antigua:
+            try:
+                desde = datetime.fromisoformat(antigua)
+            except ValueError:
+                desde = None
+        hechos = [
+            payload_hecho_registro(
+                self._hecho_registro_de_fila(fila))
+            for fila in filas]
+        return {
+            "hechos": hechos,
+            "total": int(total),
+            "ensenados": len(hechos),
+            "limite": limite,
+            "desplazamiento": desplazamiento,
+            "hay_mas": desplazamiento + len(hechos) < int(total),
+            "desde": desde.isoformat() if desde else None,
+            "retencion_meses": 12,
+            "purgados": purgados,
+            "declaracion": declaracion_retencion_registro(
+                desde, purgados),
+            "fallo_registro": self._fallo_registro_declaracion,
+        }
+
+    def listar_registro_admin(
+        self, actor: Cuenta,
+        limite: int = LIMITE_LECTURA_REGISTRO,
+        desplazamiento: int = 0,
+    ) -> dict:
+        """Lo suyo y, de las demás, accesos y administración.
+
+        D6 A (G2-10): administración no sigue cuándo otra cuenta
+        hace copias, las prueba, restaura o cambia su contraseña;
+        eso queda solo en el registro de su dueña. El filtro va
+        en el WHERE para que total, desde y paginación también
+        sean los de lo visible, no los del registro entero.
+        """
+        self._exigir_admin(actor)
+        tipos = sorted(TIPOS_HECHO_VISIBLES_ADMINISTRACION_AJENA)
+        marcas = ", ".join("?" for _ in tipos)
+        return self._listar_registro_central(
+            f"actor_cuenta_id = ? OR tipo IN ({marcas})",
+            (actor.id, *tipos), limite, desplazamiento)
+
+    def listar_registro_cuenta(
+        self, cuenta: Cuenta,
+        limite: int = LIMITE_LECTURA_REGISTRO,
+        desplazamiento: int = 0,
+    ) -> dict:
+        """Hechos propios de cuenta: los suyos y los que la nombran.
+
+        Los fallos de acceso no van aquí: quedan en el registro
+        de administración (G2-5). Hechos de otras cuentas, nunca.
+        """
+        return self._listar_registro_central(
+            "(actor_cuenta_id = ? OR objetivo_cuenta_id = ?) "
+            "AND tipo != 'acceso_fallo'",
+            (cuenta.id, cuenta.id), limite, desplazamiento)
 
     def carpeta_cuenta(self, cuenta_id: str) -> Path:
         """Carpeta privada de una cuenta (id validado, sin rutas)."""
@@ -376,6 +776,25 @@ class GestorServidor:
                 422,
             )
 
+    def estado_registro(self) -> dict:
+        """Registro público tal como está ahora, en llano (D2).
+
+        Sin apertura expresa solo cabe la primera cuenta; creada,
+        el registro se cierra y las demás las crea administración.
+        """
+        with self._conectar() as conexion:
+            total = conexion.execute(
+                "SELECT COUNT(*) FROM cuentas").fetchone()[0]
+        primera_pendiente = total == 0
+        abierto = self.registro_abierto is True or (
+            self.registro_abierto is None and primera_pendiente)
+        return {
+            "registro_abierto": abierto,
+            "primera_cuenta_pendiente": primera_pendiente,
+            "registro_expreso": self.registro_abierto is True,
+            "registro_cerrado_expreso": self.registro_abierto is False,
+        }
+
     def registrar(self, correo: str, contrasena: str, ip: str = "") -> tuple[Cuenta, str]:
         """Crea una cuenta y su primera sesión.
 
@@ -384,10 +803,10 @@ class GestorServidor:
                 contraseña corta o cuenta no creada (sin decir si el
                 correo ya existía).
         """
-        if not self.registro_abierto:
+        if self.registro_abierto is False:
             raise ErrorServidor(
                 "El registro de cuentas nuevas está cerrado. "
-                "Pide a quien administra el servidor que te cree una.",
+                "Pide a quien administra el servidor que te cree una cuenta.",
                 403,
             )
         # El límite se reserva de forma atómica antes de validar: los
@@ -403,6 +822,19 @@ class GestorServidor:
                 with self._conectar() as conexion:
                     conexion.execute("BEGIN IMMEDIATE")
                     total = conexion.execute("SELECT COUNT(*) FROM cuentas").fetchone()[0]
+                    # D2 dentro de la transacción: dos registros a
+                    # la vez con cero cuentas no crean dos primeras;
+                    # sin apertura expresa, tras la primera el
+                    # registro público queda cerrado.
+                    if self.registro_abierto is None and total > 0:
+                        conexion.rollback()
+                        raise ErrorServidor(
+                            "El registro de cuentas nuevas está "
+                            "cerrado: ya existe la primera cuenta. "
+                            "Pide a quien administra que te cree una "
+                            "cuenta.",
+                            403,
+                        )
                     rol = "admin" if total == 0 else "usuario"
                     cuenta = Cuenta(id=uuid.uuid4().hex, correo=correo, rol=rol)
                     conexion.execute(
@@ -429,7 +861,13 @@ class GestorServidor:
         # Crear el servicio ya deja la base de la cuenta migrada y su
         # programador en marcha, sin esperar al primer proyecto.
         self.servicio_de(cuenta)
-        return cuenta, self._crear_sesion(cuenta.id)
+        token = self._crear_sesion(cuenta.id)
+        self._hecho_registro_seguro(
+            "cuenta_creada",
+            "Cuenta creada y primera sesión abierta.",
+            actor_cuenta(cuenta.id, cuenta.correo, cuenta.rol),
+            objetivo=cuenta)
+        return cuenta, token
 
     def iniciar_sesion(self, correo: str, contrasena: str, ip: str = "") -> tuple[Cuenta, str]:
         """Comprueba credenciales y crea sesión, sin filtrar existencia."""
@@ -469,6 +907,20 @@ class GestorServidor:
             or fila is None
             or not fila["activa"]
         ):
+            # F7 G2-5: fallo contado con fecha y cuenta intentada
+            # en el registro de administración, sin decir en
+            # pantalla si la cuenta existe, sin guardar la
+            # contraseña probada ni su huella y sin IP.
+            self._hecho_registro_seguro(
+                "acceso_fallo",
+                "Intento de acceso fallido para la cuenta "
+                f"«{correo_limpio[:320]}».",
+                ACTOR_SIN_REGISTRAR_OBJ,
+                objetivo=(
+                    Cuenta(id=fila["id"], correo=fila["correo"])
+                    if fila else None),
+                objetivo_correo=correo_limpio[:320],
+                resultado="fallo")
             raise ErrorServidor(MENSAJE_ACCESO, 401)
         self._liberar_reservas(reservas)
         cuenta = Cuenta(
@@ -481,7 +933,12 @@ class GestorServidor:
             # copia. Sin esto ni entrar se podía.
             with contextlib.suppress(Exception):
                 self.servicio_de(cuenta)
-            return cuenta, self._crear_sesion(cuenta.id)
+            token = self._crear_sesion(cuenta.id)
+            self._hecho_registro_seguro(
+                "acceso_entrada", "Sesión abierta.",
+                actor_cuenta(cuenta.id, cuenta.correo, cuenta.rol),
+                objetivo=cuenta)
+            return cuenta, token
 
     def _crear_sesion(self, cuenta_id: str) -> str:
         token = secrets.token_urlsafe(32)
@@ -491,14 +948,23 @@ class GestorServidor:
             # dos accesos a la vez vengan de procesos distintos.
             conexion.execute("BEGIN IMMEDIATE")
             conexion.execute("DELETE FROM sesiones WHERE expira_en <= ?", (ahora.isoformat(),))
+            corte_sin_uso = (
+                ahora - timedelta(
+                    minutes=self.sesion_inactividad_minutos)).isoformat()
             conexion.execute(
-                "INSERT INTO sesiones (huella_token, cuenta_id, creada_en, expira_en) "
-                "VALUES (?, ?, ?, ?)",
+                "DELETE FROM sesiones WHERE "
+                "COALESCE(ultima_actividad_en, creada_en) <= ?",
+                (corte_sin_uso,))
+            conexion.execute(
+                "INSERT INTO sesiones (huella_token, cuenta_id, "
+                "creada_en, expira_en, ultima_actividad_en) "
+                "VALUES (?, ?, ?, ?, ?)",
                 (
                     hashlib.sha256(token.encode()).hexdigest(),
                     cuenta_id,
                     ahora.isoformat(),
                     (ahora + timedelta(hours=self.sesion_horas)).isoformat(),
+                    ahora.isoformat(),
                 ),
             )
             # Cota por cuenta: se quedan las más recientes y se
@@ -528,22 +994,60 @@ class GestorServidor:
             ).fetchone()
         return bool(fila and fila["activa"])
 
-    def cuenta_de_sesion(self, token: str) -> Cuenta | None:
-        """Cuenta de una sesión vigente, o None si no vale o expiró."""
+    def _fila_sesion_vigente(self, token: str):
+        """Fila de sesión viva o None, cerrándola si caducó.
+
+        Caducan dos plazos, el que llegue antes: la expiración
+        absoluta y el cierre sin uso (30 min, D2). Comprobar la
+        sesión NO renueva el plazo sin uso: las peticiones de
+        fondo de una pestaña abierta no son uso de la persona.
+        Solo ``renovar_sesion`` (uso real de la interfaz o «seguir
+        dentro») mueve la última actividad.
+        """
         if not token or not isinstance(token, str):
             return None
         huella = hashlib.sha256(token.encode()).hexdigest()
-        ahora = datetime.now(UTC).isoformat()
-        with self._conectar() as conexion:
+        ahora = datetime.now(UTC)
+        with self._cerrojo, self._conectar() as conexion:
             fila = conexion.execute(
-                "SELECT c.id, c.correo, c.rol, c.activa, c.cuota_mb "
+                "SELECT c.id, c.correo, c.rol, c.activa, c.cuota_mb, "
+                "s.creada_en, s.expira_en, s.ultima_actividad_en "
                 "FROM sesiones s JOIN cuentas c ON c.id = s.cuenta_id "
-                "WHERE s.huella_token = ? AND s.expira_en > ? AND c.activa = 1",
-                (huella, ahora),
+                "WHERE s.huella_token = ? AND c.activa = 1",
+                (huella,),
             ).fetchone()
             if fila is None:
-                conexion.execute("DELETE FROM sesiones WHERE huella_token = ?", (huella,))
+                conexion.execute(
+                    "DELETE FROM sesiones WHERE huella_token = ?",
+                    (huella,))
                 return None
+            try:
+                expira = datetime.fromisoformat(fila["expira_en"])
+                actividad = datetime.fromisoformat(
+                    fila["ultima_actividad_en"] or fila["creada_en"])
+            except (TypeError, ValueError):
+                expira = actividad = ahora
+            if expira.tzinfo is None:
+                expira = expira.replace(tzinfo=UTC)
+            if actividad.tzinfo is None:
+                actividad = actividad.replace(tzinfo=UTC)
+            cierre_sin_uso = actividad + timedelta(
+                minutes=self.sesion_inactividad_minutos)
+            if ahora >= expira or ahora >= cierre_sin_uso:
+                conexion.execute(
+                    "DELETE FROM sesiones WHERE huella_token = ?",
+                    (huella,))
+                return None
+            return fila
+
+    def cuenta_de_sesion(self, token: str) -> Cuenta | None:
+        """Cuenta de una sesión vigente, o None si no vale o caducó.
+
+        No renueva el plazo sin uso (ver ``_fila_sesion_vigente``).
+        """
+        fila = self._fila_sesion_vigente(token)
+        if fila is None:
+            return None
         return Cuenta(
             id=fila["id"],
             correo=fila["correo"],
@@ -552,15 +1056,69 @@ class GestorServidor:
             cuota_mb=fila["cuota_mb"],
         )
 
+    def info_sesion(self, token: str) -> dict | None:
+        """Plazos de la sesión para avisar antes de cerrar (D2)."""
+        fila = self._fila_sesion_vigente(token)
+        if fila is None:
+            return None
+        actividad = datetime.fromisoformat(
+            fila["ultima_actividad_en"] or fila["creada_en"])
+        if actividad.tzinfo is None:
+            actividad = actividad.replace(tzinfo=UTC)
+        expira = datetime.fromisoformat(fila["expira_en"])
+        if expira.tzinfo is None:
+            expira = expira.replace(tzinfo=UTC)
+        cierre_sin_uso = actividad + timedelta(
+            minutes=self.sesion_inactividad_minutos)
+        cierre = min(cierre_sin_uso, expira)
+        # Aviso 2 minutos antes; con un plazo acortado de siembra
+        # menor, a mitad de camino, para que siga habiendo aviso.
+        aviso_antes = min(
+            120.0, self.sesion_inactividad_minutos * 60 / 2)
+        return {
+            "inactividad_minutos": self.sesion_inactividad_minutos,
+            "ultima_actividad_en": actividad.isoformat(),
+            "cierra_sin_uso_en": cierre_sin_uso.isoformat(),
+            "expira_en": expira.isoformat(),
+            "cierra_en": cierre.isoformat(),
+            "aviso_en": (
+                cierre - timedelta(seconds=aviso_antes)).isoformat(),
+            "aviso_segundos_antes": aviso_antes,
+            "ahora_servidor": datetime.now(UTC).isoformat(),
+        }
+
+    def renovar_sesion(self, token: str) -> dict | None:
+        """Uso real: mueve la última actividad y devuelve plazos.
+
+        Si ya caducó (sin uso o absoluta) no resucita: devuelve
+        None y la sesión queda cerrada en el servidor.
+        """
+        fila = self._fila_sesion_vigente(token)
+        if fila is None:
+            return None
+        huella = hashlib.sha256(token.encode()).hexdigest()
+        with self._cerrojo, self._conectar() as conexion:
+            conexion.execute(
+                "UPDATE sesiones SET ultima_actividad_en = ? "
+                "WHERE huella_token = ?",
+                (datetime.now(UTC).isoformat(), huella))
+        return self.info_sesion(token)
+
     def cerrar_sesion(self, token: str) -> None:
         """Invalida la sesión en el servidor, no solo la cookie."""
         if not token or not isinstance(token, str):
             return
+        cuenta = self.cuenta_de_sesion(token)
         with self._cerrojo, self._conectar() as conexion:
             conexion.execute(
                 "DELETE FROM sesiones WHERE huella_token = ?",
                 (hashlib.sha256(token.encode()).hexdigest(),),
             )
+        if cuenta is not None:
+            self._hecho_registro_seguro(
+                "acceso_salida", "Sesión cerrada.",
+                actor_cuenta(cuenta.id, cuenta.correo, cuenta.rol),
+                objetivo=cuenta)
 
     def cuenta_por_correo(self, correo: str) -> Cuenta | None:
         """Cuenta por correo para la CLI de administración local."""
@@ -649,6 +1207,78 @@ class GestorServidor:
             )
             conexion.commit()
         self._liberar_reservas(reservas)
+        self._hecho_registro_seguro(
+            "contrasena_cambiada",
+            "Contraseña cambiada; las demás sesiones se han "
+            "cerrado.",
+            actor_cuenta(cuenta.id, cuenta.correo, cuenta.rol),
+            objetivo=cuenta)
+
+    def restablecer_contrasena_admin(
+        self, actor: Cuenta, correo: str, nueva: str,
+    ) -> dict:
+        """Administración restablece la contraseña de una cuenta.
+
+        Camino mínimo D3 que la matriz G2-6 exige registrar: solo
+        admin activo (reverificado en la transacción), sesiones de
+        la cuenta cerradas y hecho firmado en la misma transacción.
+        La pantalla que lo explica y el botón del panel son G3.
+        """
+        self._exigir_admin(actor)
+        return self._restablecer_contrasena(
+            correo, nueva,
+            actor_cuenta(actor.id, actor.correo, actor.rol),
+            actor_admin=actor)
+
+    def restablecer_contrasena_local(
+        self, correo: str, nueva: str,
+    ) -> dict:
+        """Restablecer desde la CLI local, vía de rescate D3.
+
+        Quien tiene acceso al equipo del servidor ya manda sobre la
+        carpeta de cuentas; firma «administración local».
+        """
+        return self._restablecer_contrasena(
+            correo, nueva, ACTOR_ADMINISTRACION_LOCAL_OBJ)
+
+    def _restablecer_contrasena(
+        self, correo: str, nueva: str, firmante: ActorRegistro,
+        actor_admin: Cuenta | None = None,
+    ) -> dict:
+        self._validar_contrasena(nueva)
+        objetivo = self.cuenta_por_correo(correo)
+        if objetivo is None:
+            raise ErrorServidor(
+                "No hay ninguna cuenta con ese correo.", 404)
+        with self._cerrojo, self._conectar() as conexion:
+            if actor_admin is not None:
+                self._reverificar_admin_en(conexion, actor_admin)
+            fila = conexion.execute(
+                "SELECT id FROM cuentas WHERE id = ?",
+                (objetivo.id,)).fetchone()
+            if fila is None:
+                raise ErrorServidor(
+                    "No hay ninguna cuenta con ese correo.", 404)
+            conexion.execute(
+                "UPDATE cuentas SET huella = ? WHERE id = ?",
+                (_huella_contrasena(nueva), objetivo.id))
+            conexion.execute(
+                "DELETE FROM sesiones WHERE cuenta_id = ?",
+                (objetivo.id,))
+            # G2-6: sin rastro no se aplica; ni la contraseña ni
+            # su huella entran en el registro.
+            self._insertar_hecho_registro(
+                conexion, "contrasena_restablecida",
+                "Contraseña restablecida por administración: "
+                f"«{objetivo.correo}». Sus sesiones se han cerrado.",
+                firmante, objetivo=objetivo)
+        return {
+            "restablecida": True, "correo": objetivo.correo,
+            "mensaje": (
+                "Contraseña restablecida. Las sesiones de esa "
+                "cuenta se han cerrado; dile la nueva por un "
+                "camino seguro."),
+        }
 
     def _exigir_sin_ejecucion(self, cuenta_id: str) -> None:
         """Desactivar a mitad de ejecución deja el trabajo huérfano."""
@@ -719,6 +1349,25 @@ class GestorServidor:
                 with cerrojo:
                     servicio.suspendido = False
 
+    def _esperar_arranque_programador(
+            self, cuenta_id: str, timeout: float = 30.0) -> bool:
+        """Espera a que la vigilancia termine de arrancar la cuenta.
+
+        Restaurar, borrar, desactivar o copiar mientras la
+        vigilancia crea el servicio se pisaban con el arranque;
+        esperar a que acabe (crear el servicio es breve) deja la
+        operación sobre un estado quieto. Devuelve False si sigue
+        arrancando tras el tope, para rechazar en llano.
+        """
+        limite = time.monotonic() + timeout
+        while True:
+            with self._cerrojo_cuentas:
+                if cuenta_id not in self._cuentas_arrancando:
+                    return True
+            if time.monotonic() >= limite:
+                return False
+            time.sleep(0.02)
+
     def _reservar_desactivacion(self, cuenta_id: str) -> None:
         """Reserva desactivar o 409 si la cuenta está en uso/copia.
 
@@ -727,12 +1376,20 @@ class GestorServidor:
         sobre una cuenta ya desactivada (y la copia resucitaba su
         programador).
         """
+        if not self._esperar_arranque_programador(cuenta_id):
+            raise ErrorServidor(
+                "Se está arrancando el programador de esa cuenta: "
+                "espera a que termine para desactivarla. "
+                "No se ha tocado nada.",
+                409,
+            )
         with self._cerrojo_cuentas:
             if (
                 self._cuentas_en_uso.get(cuenta_id)
                 or self._copias_activas.get(cuenta_id)
                 or cuenta_id in self._cuentas_en_exclusiva
                 or cuenta_id in self._cuentas_desactivando
+                or cuenta_id in self._cuentas_arrancando
             ):
                 raise ErrorServidor(
                     "Esa cuenta está en uso o se está haciendo una copia "
@@ -746,19 +1403,24 @@ class GestorServidor:
         with self._cerrojo_cuentas:
             self._cuentas_desactivando.discard(cuenta_id)
 
-    def fijar_cuenta_activa(self, cuenta: Cuenta, activa: bool) -> None:
+    def fijar_cuenta_activa(
+        self, cuenta: Cuenta, activa: bool,
+        actor: ActorRegistro | None = None,
+    ) -> None:
         """Desactiva o reactiva una cuenta (administración por CLI).
 
         Desactivar cierra sus sesiones, para su programador y deja
-        sus datos intactos; reactivar la devuelve tal cual. Lo usa
-        la CLI local y el panel de administración (rol admin).
+        sus datos intactos; reactivar la devuelve tal cual y
+        arranca su programador en el acto, sin esperar a que entre
+        ni a reiniciar el servidor (G3.1 corrección). Lo usa la
+        CLI local y el panel de administración (rol admin).
         """
         if not activa:
             self._reservar_desactivacion(cuenta.id)
         servicio_suspendido = None
         try:
             servicio_suspendido = self._suspender_para_desactivar(cuenta.id) if not activa else None
-            self._fijar_cuenta_activa_reservada(cuenta, activa)
+            self._fijar_cuenta_activa_reservada(cuenta, activa, actor)
         except Exception:
             self._desuspender(servicio_suspendido)
             raise
@@ -766,7 +1428,10 @@ class GestorServidor:
             if not activa:
                 self._liberar_desactivacion(cuenta.id)
 
-    def _fijar_cuenta_activa_reservada(self, cuenta: Cuenta, activa: bool) -> None:
+    def _fijar_cuenta_activa_reservada(
+        self, cuenta: Cuenta, activa: bool,
+        actor: ActorRegistro | None = None,
+    ) -> None:
         with self._cerrojo, self._conectar() as conexion:
             if not activa:
                 fila = conexion.execute(
@@ -789,8 +1454,61 @@ class GestorServidor:
             )
             if not activa:
                 conexion.execute("DELETE FROM sesiones WHERE cuenta_id = ?", (cuenta.id,))
+            # F7 G2-6: administración firmada en la misma
+            # transacción; sin rastro no se aplica el cambio.
+            self._insertar_hecho_registro(
+                conexion, "administracion_cuenta",
+                ("Cuenta reactivada: " if activa else
+                 "Cuenta desactivada y sesiones cerradas: ")
+                + f"«{cuenta.correo}».",
+                actor or ACTOR_ADMINISTRACION_LOCAL_OBJ,
+                objetivo=cuenta, detalle={"activa": activa})
         if not activa:
             self._descartar_servicio(cuenta.id)
+        else:
+            self._arrancar_programador_tras_reactivar(cuenta)
+
+    def _arrancar_programador_tras_reactivar(self, cuenta: Cuenta) -> None:
+        """Reactivada = programador corriendo, sin login (G3.1).
+
+        Desactivar descartó el servicio; si al reactivar nadie lo
+        recrea, las veces que toquen hasta que la persona entre o
+        el servidor reinicie no corren ni constan omitidas. Crear
+        el servicio ya arranca su programador (``servicio_de``).
+        Sin programadores en este proceso (CLI local) no se crea
+        nada: la CLI no es el servidor que debe correr las
+        pasadas. Una base dañada no deshace la reactivación ya
+        guardada ni bloquea a las demás cuentas, igual que al
+        arrancar todos: se salta y al entrar se dirá en llano.
+        En exclusiva (restaurar/borrar), desactivándose o ya
+        arrancando por la vigilancia no se crea nada, igual que
+        la vigilancia (G3.1 corrección 4): crear el servicio
+        abriría la base que la exclusiva está cambiando. La
+        reactivación ya quedó guardada y la vigilancia arranca
+        el programador al terminar la exclusiva. Reclamar
+        ``_cuentas_arrancando`` antes de crear hace que una
+        exclusiva que llegue en medio espere al arranque en vez
+        de pisarse con él.
+        """
+        if not self.iniciar_programadores:
+            return
+        actual = self.cuenta_por_correo(cuenta.correo)
+        if actual is None or actual.id != cuenta.id or not actual.activa:
+            return
+        with self._cerrojo_cuentas:
+            if (
+                actual.id in self._cuentas_en_exclusiva
+                or actual.id in self._cuentas_desactivando
+                or actual.id in self._cuentas_arrancando
+            ):
+                return
+            self._cuentas_arrancando.add(actual.id)
+        try:
+            with contextlib.suppress(Exception):
+                self.servicio_de(actual)
+        finally:
+            with self._cerrojo_cuentas:
+                self._cuentas_arrancando.discard(actual.id)
 
     # -- Administración (roles) ----------------------------------------------
 
@@ -816,11 +1534,20 @@ class GestorServidor:
     def _uso_bytes(self, cuenta_id: str) -> int:
         carpeta = self.carpeta_cuenta(cuenta_id)
         total = 0
+        # G3.1 corrección 3 (p3): un enlace duro propio tiene dos
+        # nombres y un solo inode; contar por nombre duplicaba su
+        # tamaño y la cuota bloqueaba antes de lo que la cuenta
+        # ocupa de verdad. Se cuenta cada inode una vez.
+        vistos: set[tuple[int, int]] = set()
         if carpeta.is_dir() and not carpeta.is_symlink():
             for ruta in carpeta.rglob("*"):
                 if ruta.is_file() and not ruta.is_symlink():
                     with contextlib.suppress(OSError):
-                        total += ruta.stat().st_size
+                        info = ruta.stat()
+                        clave = (info.st_dev, info.st_ino)
+                        if clave not in vistos:
+                            vistos.add(clave)
+                            total += info.st_size
         return total
 
     def listar_cuentas_admin(self, actor: Cuenta) -> list[dict]:
@@ -876,6 +1603,13 @@ class GestorServidor:
                             rol,
                         ),
                     )
+                    self._insertar_hecho_registro(
+                        conexion, "administracion_cuenta",
+                        f"Cuenta creada por administración: "
+                        f"«{correo}» con rol «{rol}».",
+                        actor_cuenta(
+                            actor.id, actor.correo, actor.rol),
+                        objetivo=cuenta, detalle={"rol": rol})
             except sqlite3.IntegrityError:
                 raise ErrorServidor(
                     "Ya hay una cuenta con ese correo en este servidor.", 409
@@ -919,6 +1653,11 @@ class GestorServidor:
                     409,
                 )
             conexion.execute("UPDATE cuentas SET rol = ? WHERE id = ?", (rol, objetivo.id))
+            self._insertar_hecho_registro(
+                conexion, "administracion_cuenta",
+                f"Rol cambiado a «{rol}»: «{objetivo.correo}».",
+                actor_cuenta(actor.id, actor.correo, actor.rol),
+                objetivo=objetivo, detalle={"rol": rol})
 
     def fijar_activa_admin(self, actor: Cuenta, correo: str, activa: bool) -> None:
         """Desactiva/reactiva desde el panel, sin dejar el servidor sin admin."""
@@ -944,7 +1683,9 @@ class GestorServidor:
                 raise ErrorServidor(
                     "Es la única cuenta administradora activa y no se puede desactivar.", 409
                 )
-        self.fijar_cuenta_activa(objetivo, activa)
+        self.fijar_cuenta_activa(
+            objetivo, activa,
+            actor_cuenta(actor.id, actor.correo, actor.rol))
 
     def fijar_cuota_admin(self, actor: Cuenta, correo: str, cuota_mb: int) -> None:
         """Cuota de espacio en MB (0 = sin límite) para subidas/restaurar."""
@@ -963,6 +1704,13 @@ class GestorServidor:
             conexion.execute(
                 "UPDATE cuentas SET cuota_mb = ? WHERE id = ?", (cuota_mb, objetivo.id)
             )
+            self._insertar_hecho_registro(
+                conexion, "administracion_cuenta",
+                "Cuota cambiada a "
+                + (f"{cuota_mb} MB" if cuota_mb else "sin límite")
+                + f": «{objetivo.correo}».",
+                actor_cuenta(actor.id, actor.correo, actor.rol),
+                objetivo=objetivo, detalle={"cuota_mb": cuota_mb})
 
     def borrar_cuenta_admin(self, actor: Cuenta, correo: str) -> None:
         """Borra una cuenta y su carpeta; nunca la propia ni el último admin."""
@@ -991,7 +1739,33 @@ class GestorServidor:
                             409,
                         )
                     conexion.execute("DELETE FROM sesiones WHERE cuenta_id = ?", (objetivo.id,))
+                    # F7 G2-16: borrar la cuenta borra su registro
+                    # salvo los hechos de administración que la
+                    # nombran (administracion_cuenta y también
+                    # contrasena_restablecida, G2-6), firmados por
+                    # quien administró y sin más datos que el
+                    # correo que ya constaba. La lista de tipos es
+                    # el conjunto cerrado de registro.py: un tipo
+                    # de administración nuevo se declara allí.
+                    tipos_admin = sorted(
+                        TIPOS_HECHO_ADMINISTRACION_CUENTA)
+                    conexion.execute(
+                        "DELETE FROM registro WHERE "
+                        "(actor_cuenta_id = ? OR "
+                        "objetivo_cuenta_id = ?) AND "
+                        "tipo NOT IN ("
+                        + ", ".join("?" * len(tipos_admin)) + ")",
+                        (objetivo.id, objetivo.id, *tipos_admin))
                     conexion.execute("DELETE FROM cuentas WHERE id = ?", (objetivo.id,))
+                    self._insertar_hecho_registro(
+                        conexion, "administracion_cuenta",
+                        f"Cuenta borrada: «{objetivo.correo}». Su "
+                        "registro se ha borrado con ella; quedan "
+                        "los hechos de administración que la "
+                        "nombran.",
+                        actor_cuenta(
+                            actor.id, actor.correo, actor.rol),
+                        objetivo=objetivo)
                 self._descartar_servicio(objetivo.id)
                 carpeta = self.carpeta_cuenta(objetivo.id)
                 if carpeta.is_dir() and not carpeta.is_symlink():
@@ -1085,6 +1859,29 @@ class GestorServidor:
                 )
                 if activa is False:
                     conexion.execute("DELETE FROM sesiones WHERE cuenta_id = ?", (objetivo.id,))
+                cambios = []
+                if rol:
+                    cambios.append(f"rol «{rol}»")
+                if activa is not None:
+                    cambios.append(
+                        "reactivada" if activa else
+                        "desactivada y sesiones cerradas")
+                if cuota_mb is not None:
+                    cambios.append(
+                        f"cuota {cuota_mb} MB" if cuota_mb
+                        else "cuota sin límite")
+                self._insertar_hecho_registro(
+                    conexion, "administracion_cuenta",
+                    "Administración de cuenta ("
+                    + ", ".join(cambios)
+                    + f"): «{objetivo.correo}».",
+                    actor_cuenta(actor.id, actor.correo, actor.rol),
+                    objetivo=objetivo,
+                    detalle={
+                        "rol": rol or None,
+                        "activa": activa,
+                        "cuota_mb": cuota_mb,
+                    })
         except Exception:
             self._desuspender(servicio_suspendido)
             raise
@@ -1093,6 +1890,10 @@ class GestorServidor:
                 self._liberar_desactivacion(objetivo.id)
         if activa is False:
             self._descartar_servicio(objetivo.id)
+        elif activa is True:
+            # Misma puerta que fijar_cuenta_activa: reactivar desde
+            # el panel arranca el programador sin esperar login.
+            self._arrancar_programador_tras_reactivar(objetivo)
         return {"hecho": True, "correo": correo}
 
     def fijar_rol_local(self, correo: str, rol: str) -> None:
@@ -1121,23 +1922,72 @@ class GestorServidor:
                     409,
                 )
             conexion.execute("UPDATE cuentas SET rol = ? WHERE id = ?", (rol, objetivo.id))
+            self._insertar_hecho_registro(
+                conexion, "administracion_cuenta",
+                f"Rol cambiado a «{rol}» desde la administración "
+                f"local: «{objetivo.correo}».",
+                ACTOR_ADMINISTRACION_LOCAL_OBJ,
+                objetivo=objetivo, detalle={"rol": rol})
 
-    def comprobar_cuota(self, cuenta: Cuenta, bytes_extra: int) -> None:
-        """Rechaza en llano si la subida supera la cuota de la cuenta."""
-        actual = self.cuenta_por_correo(cuenta.correo) or cuenta
+    def comprobar_cuota(
+            self, cuenta: Cuenta, bytes_extra: int,
+            contexto: str = "subida") -> None:
+        """Rechaza en llano si algo supera la cuota de la cuenta.
+
+        ``contexto`` dice qué no se ha hecho (G3.1): «subida» como
+        siempre, «pasada» antes de traer, «carga» antes de
+        registrar lo traído y «destino» antes de dejar el archivo
+        fechado. La cuota se relee de la base en cada comprobación:
+        bajarla o subirla desde administración manda en la
+        siguiente pasada sin reiniciar el servidor.
+        """
+        actual = self._cuenta_para_cuota(cuenta)
         if (
             actual.cuota_mb
             and self._uso_bytes(actual.id) + max(0, bytes_extra) > actual.cuota_mb * 1024 * 1024
         ):
+            que_no = {
+                "pasada": (
+                    "La pasada programada no se ha ejecutado y no "
+                    "se ha traído ni pisado nada"),
+                "carga": (
+                    "La pasada programada no ha registrado las "
+                    "cargas traídas ni ha pisado las últimas "
+                    "cifras"),
+                "destino": (
+                    "El archivo de la carpeta destino no se ha "
+                    "dejado; las cifras nuevas sí quedan "
+                    "guardadas"),
+            }.get(contexto, "No se ha subido nada")
             raise ErrorServidor(
                 f"Tu cuenta ha llegado a su cuota de {actual.cuota_mb} MB. "
                 "Borra proyectos o pide a quien administra el servidor "
-                "que la amplíe; no se ha subido nada.",
+                f"que la amplíe. {que_no}.",
                 413,
             )
 
-    def cuota_superada(self, cuenta: Cuenta) -> bool:
+    @contextlib.contextmanager
+    def turno_pasada(self):
+        """Turno global de pasada programada en el servidor (G3.1)."""
+        with self._semaforo_pasadas:
+            yield
+
+    def _cuenta_para_cuota(self, cuenta: Cuenta) -> Cuenta:
+        """Cuenta cuya cuota y uso mandan, releyendo la guardada.
+
+        La cuenta de la sesión puede ser una recreada con el
+        mismo correo: su cuota es la de su id, no la de otra
+        (G3.1 corrección 4: ``cuota_superada`` heredaba la cuota
+        de quien hoy tuviera el correo; la misma guarda para
+        las dos comprobaciones de cuota).
+        """
         actual = self.cuenta_por_correo(cuenta.correo) or cuenta
+        if actual.id != cuenta.id:
+            actual = cuenta
+        return actual
+
+    def cuota_superada(self, cuenta: Cuenta) -> bool:
+        actual = self._cuenta_para_cuota(cuenta)
         return bool(actual.cuota_mb and self._uso_bytes(actual.id) > actual.cuota_mb * 1024 * 1024)
 
     @contextlib.contextmanager
@@ -1186,10 +2036,25 @@ class GestorServidor:
                         (clave, ahora - ventana),
                     ).fetchone()[0]
                     if total >= maximo:
+                        antiguo = conexion.execute(
+                            "SELECT MIN(instante) FROM intentos "
+                            "WHERE clave = ? AND instante >= ?",
+                            (clave, ahora - ventana),
+                        ).fetchone()[0]
                         conexion.rollback()
+                        espera = max(
+                            1, int((antiguo or ahora) + ventana - ahora) + 1)
+                        if espera >= 120:
+                            cuando = (
+                                f"unos {round(espera / 60)} minutos")
+                        elif espera >= 60:
+                            cuando = "un minuto"
+                        else:
+                            cuando = f"{espera} segundos"
                         raise ErrorServidor(
-                            "Demasiados intentos seguidos. Espera unos minutos "
-                            "e inténtalo de nuevo.",
+                            "Demasiados intentos seguidos. Espera "
+                            f"{cuando} e inténtalo de nuevo. No se "
+                            "dice si la cuenta existe, por seguridad.",
                             429,
                         )
                 reservas = []
@@ -1203,6 +2068,37 @@ class GestorServidor:
                 return reservas
             finally:
                 conexion.close()
+
+    def estado_intentos_cuenta(self, correo: str) -> dict:
+        """Intentos fallidos recientes de la propia cuenta (G6 P9).
+
+        Solo cuenta y fecha del último fallo en la ventana del
+        freno, para la tarjeta Acceso de quien ya entró: sin
+        direcciones de red, sin contraseñas probadas y sin decir
+        nada de otras cuentas.
+        """
+        correo_limpio = self._limpiar_correo(correo)
+        huella = hashlib.sha256(
+            correo_limpio.encode()).hexdigest()[:16]
+        clave = f"acceso-cuenta:{huella}"
+        ahora = time.time()
+        with self._conectar() as conexion:
+            fila = conexion.execute(
+                "SELECT COUNT(*), MAX(instante) FROM intentos "
+                "WHERE clave = ? AND instante >= ?",
+                (clave, ahora - self.ventana_intentos_segundos),
+            ).fetchone()
+        ultimo = fila[1] if fila else None
+        return {
+            "fallos_recientes": int(fila[0]) if fila else 0,
+            "ultimo_fallo_en": (
+                datetime.fromtimestamp(
+                    ultimo, tz=UTC).isoformat()
+                if ultimo else None),
+            "ventana_minutos": max(
+                1, round(self.ventana_intentos_segundos / 60)),
+            "comprobado_en": datetime.now(UTC).isoformat(),
+        }
 
     def _liberar_reservas(self, reservas: list[int]) -> None:
         """Borra las reservas de una operación que salió bien."""
@@ -1238,7 +2134,16 @@ class GestorServidor:
             servicio = self._servicios.pop(cuenta.id, None)
             if servicio is not None:
                 self._servicios[cuenta.id] = servicio  # LRU: al final
+                servicio.cuenta_duena = actor_cuenta(
+                    cuenta.id, cuenta.correo,
+                    (actual.rol if actual else cuenta.rol))
                 servicio.comprobar_cuota_carga = lambda n, c=cuenta: self.comprobar_cuota(c, n)
+                servicio.comprobar_cuota_pasada = (
+                    lambda n, contexto, c=cuenta:
+                    self.comprobar_cuota(c, n, contexto))
+                servicio.turno_pasada_servidor = self.turno_pasada
+                servicio.max_pasadas_simultaneas_servidor = (
+                    self.max_pasadas_simultaneas)
                 servicio.comprobar_cuenta_activa = lambda cuenta_id=cuenta.id: (
                     self.cuenta_activa_por_id(cuenta_id)
                 )
@@ -1255,7 +2160,9 @@ class GestorServidor:
             self._proteger(datos)
             try:
                 repo = crear_repositorio(f"sqlite:///{carpeta / 'etlmaster.db'}")
-                servicio = Servicio(repo, datos_dir=datos, modo_servidor=True)
+                servicio = Servicio(
+                    repo, datos_dir=datos, modo_servidor=True,
+                    cuenta_id=cuenta.id)
             except Exception:
                 raise ErrorServidor(
                     "La base de datos de tu cuenta está dañada y no se "
@@ -1265,7 +2172,16 @@ class GestorServidor:
                     500,
                 ) from None
             self._proteger(carpeta / "etlmaster.db")
+            servicio.cuenta_duena = actor_cuenta(
+                cuenta.id, cuenta.correo,
+                (actual.rol if actual else cuenta.rol))
             servicio.comprobar_cuota_carga = lambda n, c=cuenta: self.comprobar_cuota(c, n)
+            servicio.comprobar_cuota_pasada = (
+                lambda n, contexto, c=cuenta:
+                self.comprobar_cuota(c, n, contexto))
+            servicio.turno_pasada_servidor = self.turno_pasada
+            servicio.max_pasadas_simultaneas_servidor = (
+                self.max_pasadas_simultaneas)
             servicio.comprobar_cuenta_activa = lambda cuenta_id=cuenta.id: (
                 self.cuenta_activa_por_id(cuenta_id)
             )
@@ -1282,12 +2198,20 @@ class GestorServidor:
                 for otro_id, otro in self._servicios.items():
                     if otro_id == cuenta.id:
                         continue
+                    hilo = getattr(otro, "_hilo_programador", None)
                     if (
                         self._cuentas_en_uso.get(otro_id)
                         or self._copias_activas.get(otro_id)
                         or otro_id in self._cuentas_en_exclusiva
                         or getattr(otro, "_ejecuciones_en_curso", None)
                         or getattr(otro, "_programador_revisando", False)
+                        # G3.1: desalojar paraba el programador de
+                        # una cuenta activa y sus pasadas dejaban
+                        # de correr sin ventana en silencio. La
+                        # cota de caché cede ante un programador
+                        # vivo: la caché puede crecer hasta las
+                        # cuentas activas, declarado en config.
+                        or (hilo is not None and hilo.is_alive())
                     ):
                         continue
                     candidato = otro_id
@@ -1302,7 +2226,20 @@ class GestorServidor:
         return servicio
 
     def iniciar_todos_los_programadores(self) -> int:
-        """Crea el servicio de cada cuenta para que programe sin login."""
+        """Arranca el programador de cada cuenta activa, sin login.
+
+        Una cuenta con la base dañada no bloquea a las demás: se
+        salta y no cuenta como arrancada. Cuenta desactivada no
+        entra (``todas_las_cuentas`` solo trae activas) y su
+        programador no corre; si se desactiva después, la
+        revalidación por pasada lo para antes de ejecutar.
+
+        Además deja en marcha la vigilancia periódica del proceso
+        servidor (G3.1 corrección 3): desactivar por panel descarta
+        el servicio y reactivar por CLI solo toca la base, así que
+        sin vigilancia la cuenta quedaba activa sin programador
+        hasta que entrara la persona o reiniciara el servidor.
+        """
         cuentas = self.todas_las_cuentas()
         arrancados = 0
         for cuenta in cuentas:
@@ -1311,7 +2248,159 @@ class GestorServidor:
                 arrancados += 1
             except Exception:
                 continue
+        self._arrancar_vigilancia_programadores()
         return arrancados
+
+    def revisar_programadores(self) -> int:
+        """Reconcilia programadores con el estado guardado de cuentas.
+
+        Toda cuenta activa sin servicio (o con el hilo parado) en
+        este proceso arranca; toda cuenta desactivada con servicio
+        ocioso lo pierde, y también el servicio ocioso de una
+        cuenta que ya no consta (borrada fuera de este proceso:
+        sin esto su hilo y su base quedaban vivos para siempre,
+        G3.1 corrección 4). Así la vía cruzada panel→CLI y CLI→panel
+        converge sola: reactivar por CLI tras desactivar por panel
+        vuelve a correr sin login ni reinicio, y desactivar por
+        CLI para el programador del servidor. No toca cuentas en
+        exclusiva (restaurar/borrar), desactivándose, en uso, en
+        copia ni ejecutando: la siguiente revisión lo recoge. Una
+        base dañada se salta sin bloquear a las demás, igual que
+        al arrancar todos. Sin programadores en este proceso
+        (CLI local) no hace nada: la CLI no es el servidor.
+
+        Returns:
+            Cuentas activas cuyo programador se ha arrancado ahora.
+        """
+        if not self.iniciar_programadores:
+            return 0
+        with self._conectar() as conexion:
+            filas = conexion.execute(
+                "SELECT id, correo, rol, activa, cuota_mb "
+                "FROM cuentas ORDER BY creado_en"
+            ).fetchall()
+        arrancados = 0
+        for fila in filas:
+            cuenta = Cuenta(
+                id=fila["id"], correo=fila["correo"],
+                rol=fila["rol"], activa=bool(fila["activa"]),
+                cuota_mb=fila["cuota_mb"])
+            servicio = self._servicios.get(cuenta.id)
+            hilo = getattr(servicio, "_hilo_programador", None)
+            if cuenta.activa:
+                if hilo is not None and hilo.is_alive():
+                    continue
+                with self._cerrojo_cuentas:
+                    if (
+                        cuenta.id in self._cuentas_en_exclusiva
+                        or cuenta.id in self._cuentas_desactivando
+                        or cuenta.id in self._cuentas_arrancando
+                    ):
+                        continue
+                    self._cuentas_arrancando.add(cuenta.id)
+                try:
+                    self.servicio_de(cuenta)
+                    arrancados += 1
+                except Exception:
+                    continue
+                finally:
+                    with self._cerrojo_cuentas:
+                        self._cuentas_arrancando.discard(cuenta.id)
+            elif servicio is not None:
+                # Releer antes de descartar: si se reactivó entre
+                # la foto y aquí, manda lo guardado ahora. Si la
+                # cuenta ya no consta o el correo es de otra
+                # recreada, la siguiente revisión lo recoge en el
+                # barrido de ausentes por id.
+                actual = self.cuenta_por_correo(cuenta.correo)
+                if actual is not None and actual.id == cuenta.id \
+                        and actual.activa:
+                    continue
+                if actual is not None and actual.id == cuenta.id:
+                    self._descartar_servicio_ocioso(
+                        cuenta.id, servicio)
+        # Servicios de cuentas que ya no constan: borrada la fila
+        # fuera de este proceso (otro proceso con la misma raíz o
+        # la base tocada a mano), iterar solo las cuentas que
+        # constan dejaba su hilo, su base abierta y su hueco de
+        # caché vivos para siempre. No ejecutaba (la revalidación
+        # por id lo para), pero tampoco se reconciliaba.
+        conocidos = {fila["id"] for fila in filas}
+        for cuenta_id, servicio in list(self._servicios.items()):
+            if cuenta_id in conocidos:
+                continue
+            # Releer por id antes de descartar: una cuenta
+            # registrada tras la foto de arriba no consta en ella
+            # y su servicio es legítimo.
+            with self._conectar() as conexion:
+                fila = conexion.execute(
+                    "SELECT id FROM cuentas WHERE id = ?",
+                    (cuenta_id,)).fetchone()
+            if fila is not None:
+                continue
+            self._descartar_servicio_ocioso(cuenta_id, servicio)
+        return arrancados
+
+    def _descartar_servicio_ocioso(
+            self, cuenta_id: str, servicio) -> None:
+        """Descarta el servicio si la cuenta está ociosa de verdad.
+
+        En uso, en copia, en exclusiva, desactivándose, arrancando
+        o ejecutando no se toca: la siguiente revisión lo recoge.
+        Solo se descarta el servicio comprobado; si otro lo ha
+        sustituido en la caché, ese no es el que sobraba.
+        """
+        with self._cerrojo_cuentas:
+            ocupada = (
+                self._cuentas_en_uso.get(cuenta_id)
+                or self._copias_activas.get(cuenta_id)
+                or cuenta_id in self._cuentas_en_exclusiva
+                or cuenta_id in self._cuentas_desactivando
+                or cuenta_id in self._cuentas_arrancando)
+        if ocupada or getattr(
+                servicio, "_ejecuciones_en_curso", None) \
+                or getattr(servicio, "_programador_revisando", False):
+            return
+        with self._cerrojo:
+            if self._servicios.get(cuenta_id) is not servicio:
+                return
+            self._servicios.pop(cuenta_id, None)
+        with contextlib.suppress(Exception):
+            servicio.detener_programador()
+            servicio.repo.cerrar()
+
+    def _arrancar_vigilancia_programadores(self) -> None:
+        """Hilo del servidor que revisa programadores periódicamente."""
+        if not self.iniciar_programadores:
+            return
+        if self._hilo_vigilancia is not None \
+                and self._hilo_vigilancia.is_alive():
+            return
+        self._detener_vigilancia.clear()
+
+        def bucle() -> None:
+            while not self._detener_vigilancia.wait(
+                    self.intervalo_vigilancia_segundos):
+                # Raíz desaparecida (datos borrados): no recrear
+                # nada ni seguir sondeando un servidor que ya no
+                # existe.
+                if not self.raiz.is_dir():
+                    return
+                with contextlib.suppress(Exception):
+                    self.revisar_programadores()
+
+        self._hilo_vigilancia = threading.Thread(
+            target=bucle, name="vigilancia-programadores-etlmaster",
+            daemon=True)
+        self._hilo_vigilancia.start()
+
+    def detener_vigilancia_programadores(self) -> None:
+        """Para la vigilancia periódica (cierre ordenado y tests)."""
+        self._detener_vigilancia.set()
+        hilo = self._hilo_vigilancia
+        if hilo is not None and hilo.is_alive() \
+                and hilo is not threading.current_thread():
+            hilo.join(timeout=5)
 
     def _descartar_servicio(self, cuenta_id: str) -> None:
         """Para el programador y cierra la base de una cuenta."""
@@ -1324,8 +2413,15 @@ class GestorServidor:
     @contextlib.contextmanager
     def _cuenta_para_copia(self, cuenta: Cuenta):
         """Reserva la cuenta para copiarla (varias copias a la vez valen)."""
+        if not self._esperar_arranque_programador(cuenta.id):
+            raise ErrorServidor(
+                "Se está arrancando el programador de tu cuenta: "
+                "espera a que termine y vuelve a pedir la copia. "
+                "No se ha tocado nada.",
+                409,
+            )
         with self._cerrojo_cuentas:
-            if cuenta.id in self._cuentas_en_exclusiva or cuenta.id in self._cuentas_desactivando:
+            if cuenta.id in self._cuentas_en_exclusiva or cuenta.id in self._cuentas_desactivando or cuenta.id in self._cuentas_arrancando:
                 raise ErrorServidor(
                     "Se está restaurando, borrando o desactivando tu cuenta: "
                     "espera a que termine y vuelve a pedir la copia. "
@@ -1355,7 +2451,21 @@ class GestorServidor:
         ``que`` es «restaurar» o «borrar», para el mensaje en llano si
         ya hay una copia, una restauración o un borrado en curso.
         """
+        if not self._esperar_arranque_programador(cuenta.id):
+            raise ErrorServidor(
+                "Se está arrancando el programador de esa cuenta: "
+                f"espera a que termine para {que}la. "
+                "No se ha tocado nada.",
+                409,
+            )
         with self._cerrojo_cuentas:
+            if cuenta.id in self._cuentas_arrancando:
+                raise ErrorServidor(
+                    "Se está arrancando el programador de esa "
+                    f"cuenta: espera a que termine para {que}la. "
+                    "No se ha tocado nada.",
+                    409,
+                )
             if cuenta.id in self._cuentas_en_exclusiva:
                 raise ErrorServidor(
                     "Ya se está restaurando o borrando esa cuenta: espera a "
@@ -1408,10 +2518,99 @@ class GestorServidor:
 
     # -- Copia de seguridad por cuenta -----------------------------------------
 
-    def copia_cuenta(self, cuenta: Cuenta) -> bytes:
-        """Copia de la cuenta, sin mezclarse con restaurar/borrarla."""
-        with self._cuenta_para_copia(cuenta):
-            return self._copia_cuenta_reservada(cuenta)
+    def _carpeta_copias_cuenta(self, cuenta: Cuenta) -> Path:
+        """Carpeta de automáticas/estado de la cuenta, fuera de la copia."""
+        carpeta = self.carpeta_cuenta(cuenta.id) / "copias"
+        copias_mod.asegurar_carpeta_copias(carpeta)
+        return carpeta
+
+    def estado_copia_cuenta(
+        self, cuenta: Cuenta, *, automatica_si_toca: bool = True,
+    ) -> dict:
+        """Estado verdadero de la copia para Ajustes (G5-5/6/10).
+
+        Al abrir la app la interfaz pide este estado y, si la
+        última automática supera 24 h, se hace aquí sin bloquear
+        el trabajo (la interfaz no espera a esta respuesta para
+        seguir); con la aplicación cerrada no se promete nada.
+        """
+        if automatica_si_toca:
+            self.copia_automatica_cuenta_si_toca(cuenta)
+        return copias_mod.payload_estado(
+            self._carpeta_copias_cuenta(cuenta),
+            donde="en la carpeta de copias de tu cuenta, en el servidor")
+
+    def copia_automatica_cuenta_si_toca(
+        self, cuenta: Cuenta, ahora: datetime | None = None,
+    ) -> dict:
+        """Automática perezosa D7 de la cuenta, firmada en el registro."""
+        momento = ahora or datetime.now(UTC)
+        carpeta = self._carpeta_copias_cuenta(cuenta)
+        if not copias_mod.toca_automatica(
+                copias_mod.leer_estado(carpeta), momento):
+            return {"hecha": False, "tocaba": False}
+
+        def construir() -> bytes:
+            with self._cuenta_para_copia(cuenta):
+                return self._copia_cuenta_reservada(cuenta)
+
+        def registrar(bien: bool, motivo: str) -> None:
+            firmante = actor_cuenta(cuenta.id, cuenta.correo, cuenta.rol)
+            if bien:
+                self._hecho_registro_seguro(
+                    "copia_hecha",
+                    "Copia de seguridad automática hecha al abrir "
+                    "ETLMaster (la anterior tenía más de 24 horas).",
+                    firmante, objetivo=cuenta,
+                    detalle={"automatica": True})
+            else:
+                self._hecho_registro_seguro(
+                    "copia_hecha",
+                    "La copia automática no se pudo hacer: " + motivo,
+                    firmante, objetivo=cuenta, resultado="fallo",
+                    detalle={"automatica": True, "motivo": motivo})
+
+        return copias_mod.hacer_automatica_si_toca(
+            carpeta, construir, momento, registrar=registrar)
+
+    def copia_cuenta(
+        self, cuenta: Cuenta,
+        actor: ActorRegistro | None = None,
+        descargada: bool = True,
+    ) -> bytes:
+        """Copia de la cuenta, sin mezclarse con restaurar/borrarla.
+
+        F7 G2-7: hecha/descargada queda firmada en el registro;
+        si la copia falla, queda el fallo y no un éxito fingido;
+        si el registro falla tras hacerla, la copia no se pierde
+        y el fallo se declara al listar el registro (G2-14).
+        """
+        firmante = actor or actor_cuenta(
+            cuenta.id, cuenta.correo, cuenta.rol)
+        try:
+            with self._cuenta_para_copia(cuenta):
+                datos = self._copia_cuenta_reservada(cuenta)
+        except Exception as error:
+            self._hecho_registro_seguro(
+                "copia_descargada" if descargada else "copia_hecha",
+                "La copia de seguridad no se pudo hacer: "
+                + copias_mod.motivo_llano(error),
+                firmante, objetivo=cuenta, resultado="fallo",
+                detalle={"motivo": limpiar_texto_registro(
+                    str(error), 300)})
+            raise
+        self._hecho_registro_seguro(
+            "copia_descargada" if descargada else "copia_hecha",
+            "Copia de seguridad hecha y descargada."
+            if descargada else "Copia de seguridad hecha.",
+            firmante, objetivo=cuenta)
+        # Fecha verdadera para la tarjeta (G5-10), fuera de la
+        # copia: restaurar una antigua no la hace retroceder.
+        with contextlib.suppress(Exception):
+            copias_mod.guardar_estado(
+                self._carpeta_copias_cuenta(cuenta),
+                {"ultima_manual": datetime.now(UTC).isoformat()})
+        return datos
 
     def _copia_cuenta_reservada(self, cuenta: Cuenta) -> bytes:
         """ZIP consistente de la cuenta: base SQLite y datos propios.
@@ -1430,43 +2629,40 @@ class GestorServidor:
             "cuenta_id": cuenta.id,
             "correo": cuenta.correo,
             "creada_en": datetime.now(UTC).isoformat(),
+            # F6 G6: la copia es de la propia cuenta y lleva su
+            # base entera, avisos incluidos (reglas, episodios,
+            # registro y resúmenes de sus proyectos); restaurar
+            # solo puede hacerlo la misma cuenta.
+            # F7 G2: la copia lleva la base entera, registro de
+            # proyectos incluido; accesos y administración viven
+            # en el gestor y no retroceden al restaurar.
+            "registro": {
+                "viaja": True,
+                "declaracion": (
+                    "El registro de tus proyectos viaja en esta "
+                    "copia y vuelve tal cual al restaurarla; los "
+                    "accesos y la administración no retroceden."),
+            },
+            "avisos": {
+                "viajan": True,
+                "declaracion": (
+                    "Los avisos de tus proyectos viajan en esta "
+                    "copia de tu cuenta (reglas, episodios, "
+                    "registro y resúmenes) y solo tu cuenta "
+                    "puede restaurarla."),
+            },
         }
-        bufer = io.BytesIO()
-        with zipfile.ZipFile(bufer, "w", zipfile.ZIP_DEFLATED) as archivo:
-            archivo.writestr(
-                "manifiesto.json", json.dumps(manifiesto, ensure_ascii=False, indent=2)
-            )
-            temporal = carpeta / f".copia-temporal-{uuid.uuid4().hex}.db"
-            try:
-                origen = sqlite3.connect(f"file:{carpeta / 'etlmaster.db'}?mode=ro", uri=True)
-                destino = sqlite3.connect(temporal)
-                try:
-                    origen.backup(destino)
-                finally:
-                    destino.close()
-                    origen.close()
-                archivo.write(temporal, "etlmaster.db")
-            finally:
-                temporal.unlink(missing_ok=True)
-            datos = carpeta / "datos"
-            if datos.is_dir() and not datos.is_symlink():
-                for ruta in sorted(datos.rglob("*")):
-                    # Sin seguir enlaces: un symlink dentro de datos no
-                    # puede arrastrar archivos de fuera a la copia.
-                    if ruta.is_symlink() or not ruta.is_file():
-                        continue
-                    relativa = ruta.relative_to(datos)
-                    if _excluido_de_copia(relativa):
-                        continue
-                    if any(
-                        (datos / Path(*relativa.parts[:i])).is_symlink()
-                        for i in range(1, len(relativa.parts))
-                    ):
-                        continue
-                    archivo.write(ruta, f"datos/{relativa.as_posix()}")
-        return bufer.getvalue()
+        # Un solo camino con la copia local (copias.py): base
+        # consistente, manifiesto con contenido y huellas, y
+        # exclusión de llaves/R/paquetes/copias automáticas.
+        return copias_mod.construir_zip_copia(
+            carpeta / "etlmaster.db", carpeta / "datos",
+            manifiesto, _excluido_de_copia)
 
-    def restaurar_cuenta(self, cuenta: Cuenta, contenido: bytes, *, max_bytes: int) -> dict:
+    def restaurar_cuenta(
+        self, cuenta: Cuenta, contenido: bytes, *, max_bytes: int,
+        actor: ActorRegistro | None = None,
+    ) -> dict:
         """Restaura una copia de la cuenta, una cada vez por cuenta.
 
         Dos restauraciones a la vez sobre la misma cuenta compartían
@@ -1475,22 +2671,111 @@ class GestorServidor:
         una mezcla o un error. La segunda se rechaza en llano sin
         tocar nada; otra cuenta restaura en paralelo sin esperar.
         """
-        with self._cuenta_en_exclusiva(cuenta, "restaurar"):
-            actual = self.cuenta_por_correo(cuenta.correo)
-            if actual is None or actual.id != cuenta.id:
-                # Restaurar sobre una cuenta borrada la recreaba zombi.
-                raise ErrorServidor(MENSAJE_ACCESO, 401)
-            return self._restaurar_cuenta_validada(cuenta, contenido, max_bytes=max_bytes)
+        firmante = actor or actor_cuenta(
+            cuenta.id, cuenta.correo, cuenta.rol)
+        try:
+            with self._cuenta_en_exclusiva(cuenta, "restaurar"):
+                actual = self.cuenta_por_correo(cuenta.correo)
+                if actual is None or actual.id != cuenta.id:
+                    # Restaurar sobre una cuenta borrada la recreaba zombi.
+                    raise ErrorServidor(MENSAJE_ACCESO, 401)
+                resultado = self._restaurar_cuenta_validada(
+                    cuenta, contenido, max_bytes=max_bytes)
+        except Exception as error:
+            # F7 G2-7: restauración rechazada o fallida queda
+            # como fallo con su porqué en llano, nunca como éxito.
+            self._hecho_registro_seguro(
+                "copia_restaurada",
+                "La restauración no se ha hecho: "
+                + copias_mod.motivo_llano(error),
+                firmante, objetivo=cuenta, resultado="fallo",
+                detalle={"motivo": limpiar_texto_registro(
+                    str(error), 300)})
+            raise
+        # F7 G2-17: el hecho de la propia restauración queda al
+        # terminar, en el registro central y dentro de la base
+        # restaurada, sin inventar hechos posteriores a la copia.
+        # Un solo instante y una clave de hecho compartida en las
+        # dos escrituras: la vista de la cuenta lo cuenta una
+        # sola vez, también en destino limpio; otra restauración
+        # lleva otra clave y cuenta como otro hecho.
+        texto = (
+            "Copia de seguridad restaurada"
+            + (f" (copia del {resultado.get('creada_en')})"
+               if resultado.get("creada_en") else "")
+            + f": {resultado.get('proyectos', 0)} proyecto(s).")
+        momento = datetime.now(UTC)
+        detalle = {"hecho_id": uuid.uuid4().hex}
+        self._hecho_registro_seguro(
+            "copia_restaurada", texto, firmante, objetivo=cuenta,
+            fecha=momento, detalle=detalle)
+        with contextlib.suppress(Exception):
+            servicio = self.servicio_de(cuenta)
+            with con_actor_registro(firmante):
+                servicio._hecho_registro_seguro(
+                    "copia_restaurada", texto, fecha=momento,
+                    detalle=detalle)
+        with contextlib.suppress(Exception):
+            copias_mod.guardar_estado(
+                self._carpeta_copias_cuenta(cuenta),
+                {"ultima_restauracion": momento.isoformat()})
+        resultado["reconectar"] = copias_mod.DECLARACION_RECONECTAR
+        resultado["mensaje"] = (
+            "Copia restaurada. " + copias_mod.DECLARACION_RECONECTAR)
+        return resultado
 
-    def _restaurar_cuenta_validada(
-        self, cuenta: Cuenta, contenido: bytes, *, max_bytes: int
+    def probar_restauracion_cuenta(
+        self, cuenta: Cuenta, contenido: bytes, *, max_bytes: int,
+        actor: ActorRegistro | None = None,
     ) -> dict:
-        """Restaura una copia validada, solo de la propia cuenta.
+        """Prueba una copia sin tocar lo vivo y lo registra (G2-1/7).
 
-        Valida manifiesto, cuenta dueña, entradas del ZIP (sin rutas
-        que escapen ni bombas) y la base SQLite (integridad y tablas
-        de ETLMaster) antes de tocar nada. Si algo falla a mitad, se
-        vuelve a la base anterior.
+        Camino mínimo del productor G5: la misma validación que
+        restaurar, base abierta de verdad en temporal limpio con
+        proyectos y paneles contados, temporal borrado. Éxito o
+        fallo quedan firmados; la fecha para la tarjeta es G5.
+        """
+        firmante = actor or actor_cuenta(
+            cuenta.id, cuenta.correo, cuenta.rol)
+        try:
+            resultado = probar_copia_contenido(
+                contenido, max_bytes=max_bytes,
+                correo_esperado=cuenta.correo, cuenta_id=cuenta.id)
+        except Exception as error:
+            self._hecho_registro_seguro(
+                "copia_probada",
+                "La prueba de restauración no ha pasado: "
+                + copias_mod.motivo_llano(error),
+                firmante, objetivo=cuenta, resultado="fallo",
+                detalle={"motivo": limpiar_texto_registro(
+                    str(error), 300)})
+            raise
+        self._hecho_registro_seguro(
+            "copia_probada",
+            "Restauración probada sin tocar lo vivo: la copia"
+            + (f" del {resultado['creada_en']}"
+               if resultado.get("creada_en") else "")
+            + f" se abre con {resultado['proyectos']} "
+            f"proyecto(s) y {resultado['paneles']} panel(es).",
+            firmante, objetivo=cuenta)
+        with contextlib.suppress(Exception):
+            copias_mod.guardar_estado(
+                self._carpeta_copias_cuenta(cuenta),
+                {"ultima_prueba": datetime.now(UTC).isoformat()})
+        return resultado
+
+    @staticmethod
+    def _abrir_copia_validada(
+        contenido: bytes, *, max_bytes: int,
+        correo_esperado: str | None, cuenta_id: str | None = None,
+    ):
+        """Abre y valida manifiesto y entradas, sin tocar nada vivo.
+
+        La misma validación para restaurar y para probar la
+        restauración (G2-1/7): tamaño, ZIP, rutas admitidas,
+        manifiesto sin claves repetidas, formato y versión, y
+        dueña de la copia (la cuenta, o «este equipo» en local).
+        Devuelve (archivo, nombres, manifiesto, cuenta_recreada).
         """
         if len(contenido) > max_bytes:
             raise ErrorServidor("La copia supera el tamaño máximo admitido.", 413)
@@ -1563,6 +2848,15 @@ class GestorServidor:
                 "restaurar; no se ha tocado nada.",
                 422,
             ) from None
+        except TextoNoSanoError as fallo:
+            raise ErrorServidor(
+                f"El manifiesto de la copia trae en «{fallo.ruta}» un "
+                "texto con caracteres que no se pueden guardar (un "
+                "carácter suelto o de control), así que no se puede "
+                "restaurar; vuelve a hacer la copia desde el origen. "
+                "No se ha tocado nada.",
+                422,
+            ) from None
         except (ValueError, UnicodeDecodeError, KeyError, RecursionError):
             raise ErrorServidor("El manifiesto de la copia no se puede leer.", 422) from None
         if not isinstance(manifiesto, dict):
@@ -1589,7 +2883,18 @@ class GestorServidor:
             datetime.fromisoformat(str(creada_en))
         except ValueError:
             raise ErrorServidor("El manifiesto de la copia no se puede leer.", 422) from None
-        if manifiesto.get("correo") != cuenta.correo:
+        if correo_esperado is None:
+            # Copia local: el manifiesto declara «este equipo» y
+            # ninguna cuenta; una copia de cuenta no se prueba ni
+            # se restaura como local.
+            if (manifiesto.get("correo") != "este equipo"
+                    or manifiesto.get("cuenta_id") is not None):
+                raise ErrorServidor(
+                    "Esta copia no es de este equipo (sin cuentas), "
+                    "así que no se puede usar aquí.",
+                    403,
+                )
+        elif manifiesto.get("correo") != correo_esperado:
             raise ErrorServidor(
                 "Esta copia no pertenece a tu cuenta, así que no se puede restaurar aquí.",
                 403,
@@ -1598,7 +2903,30 @@ class GestorServidor:
         # El correo es único, así que es la misma persona recuperando
         # su copia; exigir el id viejo hacía la copia inservible justo
         # en el caso para el que existe.
-        cuenta_recreada = manifiesto.get("cuenta_id") != cuenta.id
+        cuenta_recreada = (
+            cuenta_id is not None
+            and manifiesto.get("cuenta_id") != cuenta_id)
+        # Huellas del manifiesto (G5-2): si viajan, cada archivo
+        # debe cuadrar antes de tocar nada vivo.
+        motivo_huellas = copias_mod.verificar_huellas(archivo, manifiesto)
+        if motivo_huellas:
+            raise ErrorServidor(motivo_huellas, 422)
+        return archivo, nombres, manifiesto, cuenta_recreada
+
+    def _restaurar_cuenta_validada(
+        self, cuenta: Cuenta, contenido: bytes, *, max_bytes: int
+    ) -> dict:
+        """Restaura una copia validada, solo de la propia cuenta.
+
+        Valida manifiesto, cuenta dueña, entradas del ZIP (sin rutas
+        que escapen ni bombas) y la base SQLite (integridad y tablas
+        de ETLMaster) antes de tocar nada. Si algo falla a mitad, se
+        vuelve a la base anterior.
+        """
+        archivo, nombres, manifiesto, cuenta_recreada = (
+            self._abrir_copia_validada(
+                contenido, max_bytes=max_bytes,
+                correo_esperado=cuenta.correo, cuenta_id=cuenta.id))
         carpeta = self.carpeta_cuenta(cuenta.id)
         carpeta.mkdir(parents=True, exist_ok=True)
         # La cuota es de espacio, no del ZIP comprimido: una copia de
@@ -1653,6 +2981,13 @@ class GestorServidor:
         try:
             (staging / "etlmaster.db").write_bytes(archivo.read("etlmaster.db"))
             self._validar_base_copia(staging / "etlmaster.db")
+            # Contenido declarado (G5-11): restaurar valida igual
+            # que probar, entero y antes de tocar nada vivo.
+            motivo = copias_mod.verificar_contenido_declarado(
+                manifiesto, staging / "etlmaster.db",
+                _archivos_datos_admitidos(nombres))
+            if motivo:
+                raise ErrorServidor(motivo, 422)
             datos_nuevos = staging / "datos"
             datos_nuevos.mkdir()
             raiz_datos = datos_nuevos.resolve()
@@ -1861,6 +3196,16 @@ class GestorServidor:
                         f'PRAGMA table_info("{tabla}")'
                     ).fetchall():
                         columna = fila_columna[1]
+                        # Excepción G2-17: el detalle roto de un
+                        # hecho del registro no rechaza la copia.
+                        # Ese hecho ya se lee tolerante y se enseña
+                        # como aviso en su hueco (G2-15); rechazar
+                        # por él dejaba la copia entera inservible
+                        # y el proyecto sin volver. Todo otro JSON
+                        # roto sigue rechazando, como hasta ahora.
+                        if (tabla, columna) == (
+                                "registro", "detalle_json"):
+                            continue
                         if columna.endswith("_json"):
                             rotos = conexion_json.execute(
                                 f'SELECT COUNT(*) FROM "{tabla}" '
@@ -1937,8 +3282,10 @@ def gestor_desde_config() -> GestorServidor:
         raiz,
         registro_abierto=config.registro_abierto,
         sesion_horas=config.sesion_horas,
+        sesion_inactividad_minutos=config.sesion_inactividad_minutos,
         max_servicios_cache=config.servidor_max_servicios,
         max_sesiones_por_cuenta=config.servidor_max_sesiones,
+        max_pasadas_simultaneas=config.servidor_max_pasadas,
     )
 
 

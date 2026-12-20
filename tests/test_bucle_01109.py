@@ -34,6 +34,13 @@ def servicio(tmp_path):
     repo = crear_repositorio(f"sqlite:///{tmp_path}/etlmaster.db")
     servicio = Servicio(repo)
     servicio._proyecto_prueba = servicio.crear_proyecto_ejemplo()["id"]
+    # G1.1 (D4): la pasada trae las fuentes o no ejecuta; el ejemplo
+    # declara su ruta vigilada sobre una copia temporal del CSV.
+    ruta_ejemplo = tmp_path / "ventas_sucias.csv"
+    ruta_ejemplo.write_bytes(
+        (RAIZ / "src/etlmaster/examples/ventas_sucias.csv").read_bytes())
+    fuente_ejemplo = servicio.repo.listar_fuentes(servicio._proyecto_prueba)[0]
+    servicio.declarar_ruta_vigilada(servicio._proyecto_prueba, fuente_ejemplo.id, str(ruta_ejemplo))
     yield servicio
     servicio.detener_programador()
     repo.cerrar()

@@ -379,7 +379,8 @@ def test_r_banco_descriptivos_y_agrupar_con_euro(tmp_path):
 
 
 def _gestor_con_dos_cuentas(tmp_path):
-    gestor = GestorServidor(tmp_path / "servidor", iniciar_programadores=False)
+    gestor = GestorServidor(tmp_path / "servidor", iniciar_programadores=False,
+                       registro_abierto=True)  # apertura expresa
     admin, _ = gestor.registrar("admin@empresa.es", "frase larga segura", "1.1.1.1")
     otra, _ = gestor.registrar("otra@empresa.es", "frase larga segura", "1.1.1.1")
     return gestor, admin, otra

@@ -5,7 +5,7 @@ sabe si debajo hay SQLite o Postgres, ni conoce el runtime de R.
 """
 
 from datetime import datetime
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 from .dominio import (
     CableBanco,
@@ -148,6 +148,12 @@ class Repositorio(Protocol):
         Returns:
             Filas nombre→valor tal cual llegaron.
         """
+        ...
+
+    def filas_de_carga_pagina(
+        self, carga_id: str, limite: int, desde: int
+    ) -> list[dict]:
+        """Solo una página de filas de una carga, en su orden."""
         ...
 
     def ultima_carga(self, fuente_id: str) -> Carga | None:
@@ -295,13 +301,18 @@ class Repositorio(Protocol):
 
     # --- Actividad ---
 
-    def registrar_actividad(self, proyecto_id: str, texto: str, fecha: datetime) -> None:
-        """Registra una actividad del proyecto.
+    def registrar_actividad(
+        self, proyecto_id: str, texto: str, fecha: datetime,
+        actor: Any = None,
+    ) -> None:
+        """Registra una actividad del proyecto, firmada (F7 G2).
 
         Args:
             proyecto_id: identificador del proyecto.
             texto: qué ha pasado, en lenguaje llano.
             fecha: cuándo pasó (UTC).
+            actor: quién lo hizo; sin actor queda «sin registrar
+                quién», como las líneas anteriores a F7.
         """
         ...
 
@@ -313,8 +324,40 @@ class Repositorio(Protocol):
             limite: cuántas actividades como máximo.
 
         Returns:
-            Lista de ``{"fecha": ..., "texto": ...}``, de reciente a antigua.
+            Lista de ``{"fecha": ..., "texto": ..., actor...}``,
+            de reciente a antigua.
         """
+        ...
+
+    # --- Registro con «quién» (F7 G2) ---
+
+    def guardar_hecho_registro(self, hecho: dict) -> dict:
+        """Apunta un hecho estructurado del registro y lo devuelve."""
+        ...
+
+    def listar_registro(
+        self, proyecto_id: str | None = None,
+        limite: int | None = None, desplazamiento: int = 0,
+    ) -> list[dict]:
+        """Hechos del registro, el último primero."""
+        ...
+
+    def contar_registro(self, proyecto_id: str | None = None) -> int:
+        """Cuántos hechos hay en el registro (o en el proyecto)."""
+        ...
+
+    def fecha_mas_antigua_registro(
+        self, proyecto_id: str | None = None,
+    ) -> datetime | None:
+        """Desde cuándo hay registro, o ``None`` si no hay hechos."""
+        ...
+
+    def purgar_registro(self, corte: datetime) -> int:
+        """Poda hechos anteriores al corte y devuelve cuántos."""
+        ...
+
+    def borrar_hecho_registro(self, hecho_id: int) -> None:
+        """Retira un hecho recién guardado (compensación)."""
         ...
 
     # --- Ejecuciones y resultados ---
@@ -344,6 +387,27 @@ class Repositorio(Protocol):
 
         Sin ``incluir_filas`` solo trae metadatos y conteos exactos.
         """
+        ...
+
+    def filas_de_resultado_pagina(
+        self, resultado_id: str, limite: int
+    ) -> list[dict]:
+        """Solo las primeras filas buenas guardadas de un resultado.
+
+        Para muestras acotadas (p. ej. candidatas a personal por
+        forma, F8 G2): leer la muestra como muestra, sin cargar el
+        resultado entero de 100.000 filas para mirar 200 valores.
+        """
+        ...
+
+    def filas_de_resultado_muestra(
+        self, resultado_id: str, indices: list[int]
+    ) -> list[dict]:
+        """Solo las filas buenas guardadas en esos índices (muestra G3)."""
+        ...
+
+    def iterar_filas_de_resultado(self, resultado_id: str):
+        """Filas buenas guardadas en flujo, una a una (agregar G3)."""
         ...
 
     # --- Banco de construcción de resultados ---
@@ -382,8 +446,15 @@ class Repositorio(Protocol):
         """Bytes libres en el disco del almacén local, o ``None``."""
         ...
 
-    def cerrar_ejecuciones_interrumpidas(self, fecha: datetime) -> None:
-        """Marca detenidas las ejecuciones que quedaron «ejecutando»."""
+    def cerrar_ejecuciones_interrumpidas(
+        self, fecha: datetime, excluir_ids: tuple[str, ...] = ()
+    ) -> None:
+        """Marca detenidas las ejecuciones que quedaron «ejecutando».
+
+        Sin tocar las ejecuciones concretas (por su id) que este
+        proceso está ejecutando ahora; una huérfana del mismo
+        proyecto que una propia en curso sí se cierra.
+        """
         ...
 
     def liberar_resultados(self, proyecto_id: str) -> int:
@@ -398,6 +469,11 @@ class Repositorio(Protocol):
 
     def listar_programaciones(self, proyecto_id: str) -> list[Programacion]:
         """Programaciones de un proyecto, en orden de creación."""
+        ...
+
+    def listar_programaciones_ilegibles(
+            self, proyecto_id: str) -> list[dict]:
+        """Filas ilegibles de un proyecto, declaradas para borrarlas."""
         ...
 
     def listar_programaciones_activas(self) -> list[Programacion]:
@@ -418,8 +494,56 @@ class Repositorio(Protocol):
         """Historial de una programación, de lo más reciente a lo antiguo."""
         ...
 
-    def cerrar_ejecuciones_programadas_interrumpidas(self, fecha: datetime) -> None:
-        """Cierra en llano las veces que quedaron «en curso» al cerrar."""
+    # --- Marca persistente de personales (F7 G1, D1 A) ---
+
+    def listar_marcas_personales_dashboard(
+        self, proyecto_id: str,
+    ) -> list[dict]:
+        """Marcas de personales del proyecto, solo las suyas."""
+        ...
+
+    def guardar_marcas_personales_dashboard(
+        self, proyecto_id: str, marcas: list[dict],
+    ) -> list[dict]:
+        """Guarda el lote de marcas entero, todo o nada."""
+        ...
+
+    # --- Asistente de protección por proyecto (F7 G6, D9 A) ---
+
+    def obtener_proteccion_proyecto_dashboard(
+        self, proyecto_id: str,
+    ) -> dict | None:
+        """Estado del asistente del proyecto, o None si no saltó."""
+        ...
+
+    def guardar_proteccion_proyecto_dashboard(
+        self, proyecto_id: str, resultado: str,
+        pasos_saltados: list[str], fecha: Any,
+    ) -> dict:
+        """Guarda terminado/saltado del asistente, una fila."""
+        ...
+
+    # --- Visita guiada por proyecto (F8 G5 correccion 2, P4) ---
+
+    def obtener_guia_proyecto_dashboard(
+        self, proyecto_id: str,
+    ) -> dict | None:
+        """Estado de la visita guiada del proyecto, o None si no saltó."""
+        ...
+
+    def guardar_guia_proyecto_dashboard(
+        self, proyecto_id: str, resultado: str, fecha: Any,
+    ) -> dict:
+        """Guarda minimizada/terminada de la guía, una fila."""
+        ...
+
+    def cerrar_ejecuciones_programadas_interrumpidas(
+        self, fecha: datetime, excluir_ids: tuple[str, ...] = ()
+    ) -> None:
+        """Cierra en llano las veces que quedaron «en curso» al cerrar.
+
+        Sin tocar las veces que este proceso está ejecutando ahora.
+        """
         ...
 
 

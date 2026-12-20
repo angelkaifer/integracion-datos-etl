@@ -634,4 +634,4 @@ def test_informe_sumar_grupo_desbordado_total_no_es_parcial():
 
 
 def test_version_01124():
-    assert __version__ == "0.11.122"
+    assert __version__ == "0.11.263"

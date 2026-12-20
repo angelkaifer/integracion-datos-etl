@@ -412,7 +412,8 @@ def test_fase2_parametros_enteros_rechazan_fraccion(tipo, parametros):
 
 
 def test_accion_admin_desactivar_respeta_en_uso_y_copia(tmp_path):
-    gestor = GestorServidor(tmp_path / "servidor", iniciar_programadores=False)
+    gestor = GestorServidor(tmp_path / "servidor", iniciar_programadores=False,
+                       registro_abierto=True)  # apertura expresa
     admin, _token = gestor.registrar("ana@ejemplo.es", "frase larga segura", "127.0.0.1")
     otra, _token2 = gestor.registrar("luis@ejemplo.es", "frase larga segura", "127.0.0.1")
     with gestor.cuenta_en_uso(otra), pytest.raises(ErrorServidor) as fallo:
