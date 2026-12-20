@@ -5,6 +5,1015 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.214] - 2026-12-19
+
+### Corregido
+
+- Corrección 2 de F8 Grupo 4 tras la re-QA ciega entera de
+  0.11.213 (9 cumple, 10 parcial, 1 defecto; sin declarar 0/0/0
+  y con NVDA en Windows aún pendiente): el recorrido sigue la
+  pantalla (centro de avisos sin salto y piezas del grid fila a
+  fila), el foco vuelve visible al terminar o minimizar la guía
+  y tras cruzar, la trampa de protección ya no pasa por BODY,
+  la barra de guía minimizada va en el flujo con su espacio y
+  no tapa contenido ni foco a 320 px ni al 200 %, el aviso «De
+  la vez anterior» tampoco tapa el detalle, el chip de avisos
+  envuelve entero a 320 px sin cortarse, el HTML congelado dice
+  lo mismo que la app en dispersión (1.000 puntos y medias
+  exactas en resumen, texto alternativo y tabla) y en el mapa
+  según su nivel real, en la pieza estrecha de 197 px las
+  acciones envuelven enteras y el título se lee sin truncar, el
+  error de umbral de aviso va en llano sin «se ha recibido
+  None», y la declaración de accesibilidad dice la verdad del
+  alcance con sus huecos (NVDA y fuente tarde vencida sin
+  ejercer).
+
+## [0.11.213] - 2026-12-19
+
+### Corregido
+
+- Corrección 1 de F8 Grupo 4 tras la QA ciega de 0.11.212
+  (8 cumple, 11 parcial, 1 defecto; sin declarar 0/0/0 y con
+  NVDA en Windows aún pendiente): Enter activa los botones
+  igual que Espacio, la pieza estrecha refluye sin cortar
+  cifra ni buscador, sin paradas de foco invisibles ni en
+  BODY (protección, Exportar, pantalla completa), Propuestas
+  atrapa el foco y Escape devuelve al botón, nombres con
+  contexto de pieza/propuesta/vista, resúmenes con empates
+  completos y dispersión en llano, zoom 200 % y 320 px sin
+  avisos tapando contenido ni etapas con scroll encubierto,
+  objetivos de 24 px y principales de 44 px, error de rango
+  visible/asociado/anunciado una sola vez con foco al error,
+  anuncios sin goteo ni duplicados, Proyectos con H1 antes
+  que H2 y ejemplos con contexto, y declaración de
+  accesibilidad en el producto enlazada desde el Dashboard
+  con alcance y huecos escritos.
+
+## [0.11.212] - 2026-12-19
+
+### Corregido
+
+- F8 Grupo 4 (WCAG 2.2 AA recorrida: Dashboard, camino de
+  entrada Proyectos→Dashboard y HTML congelado; NVDA en Windows
+  queda como destino pendiente, sin declarar 0/0/0): nombres
+  accesibles que coinciden con el texto visible y distinguen
+  cada pieza («Ver filas detrás de «…»», «Abrir proyecto …»,
+  comillas cerradas en «Avisarme cuando…»), regiones con nombre
+  para la cabecera del panel y los filtros, tabla exacta con
+  título, casillas y radios de 24 px y botones de la guía de
+  44 px. Escape cierra menús y filtros de categoría y devuelve
+  el foco aunque la guía esté minimizada, y tabular fuera de un
+  menú abierto lo cierra sin que el foco quede tapado; la
+  ventana «De dónde sale» nace bajo la cabecera fija y la tira
+  de categorías del gráfico se recorta a su pieza. Exportar el
+  panel de arranque «Resumen» sin guardar ya no falla con «Ese
+  panel no existe en este proyecto» (se compone desde la
+  definición viva sin persistirlo en silencio), abrir Exportar
+  mientras el panel de otro proyecto carga se dice en llano sin
+  preparar nada con el panel viejo, y el error de preparación
+  recibe el foco. A 320/720 px el chip de alerta, «Avisarme
+  cuando…» y los botones del mapa envuelven dentro de su hueco
+  sin texto cortado. El HTML congelado lleva las piezas en H2
+  tras el H1, la conclusión de cada gráfico como texto y en el
+  texto alternativo de su imagen. Entrar a editar con la tecla
+  E ya no deja el foco en el título de la guía minimizada.
+
+## [0.11.211] - 2026-12-19
+
+### Corregido
+
+- Corrección 6 F8 Grupo 3 tras re-QA ciega 0.11.210 (16 cumple,
+  2 parcial, 0 defecto), sin tocar Programar y sin declarar
+  0/0/0: la casa «Qué promete ETLMaster» ya se enlaza desde
+  cada aviso de límite en pantalla, no solo se menciona. La
+  ventana de exportar (datos con su corte de 100.000 y detalle
+  de PDF/imagen/HTML) lleva botón dentro; pulsarlo la cierra
+  sin exportar, llega a la casa con el foco en su resumen y al
+  volver al mismo panel «Exportar» conserva formato y título.
+  Los rechazos de la pieza 61 y el panel 21, los del servidor
+  que mencionan la casa, el histórico sin guardar y el anuncio
+  de foto retirada también la enlazan en el propio aviso. Y
+  una foto manual antigua ya no se etiqueta «foto manual, de
+  hoy» junto a su fecha vieja: «de hoy» solo si la foto es de
+  hoy por fecha de negocio Europe/Madrid; antigua, «foto
+  manual · tomada el …».
+
+## [0.11.210] - 2026-12-19
+
+### Corregido
+
+- Corrección 5 F8 Grupo 3 tras re-QA ciega 0.11.209 (17 cumple,
+  1 parcial, 0 defecto), sin tocar Programar y sin declarar
+  0/0/0: el panel de 60 piezas sobre 100.000 filas ya no queda
+  en esqueleto al abrirlo desde su pestaña. El armazón sin
+  cifras marca calculando las piezas de todos los paneles y
+  solo se pedían las del panel activo al abrir; al cambiar de
+  panel nadie pedía las cifras del nuevo y la espera no tenía
+  petición, ni aviso de espera larga, ni aterrizaje. Ahora todo
+  panel que se pinta calculando pide sus cifras (con guardia
+  por panel para no duplicar la carga), el umbral
+  anti-parpadeo de 400 ms también corre al cambiar de panel, y
+  el esqueleto solo dice «El resto del panel ya está listo»
+  cuando es verdad; si quedan piezas calculando dice «Cada
+  pieza aparecerá en su hueco en cuanto esté calculada».
+
+## [0.11.209] - 2026-12-19
+
+### Corregido
+
+- Corrección 4 F8 Grupo 3 tras re-QA ciega 0.11.208 (14 cumple,
+  2 parcial, 2 defecto), sin tocar Programar y sin declarar
+  0/0/0: «Agregar antes de pintar» con 1.000.001 filas aterriza
+  en todas las piezas con el total conservado (5.500.001 € en la
+  siembra) porque la salida se recorre en flujo una sola vez por
+  resultado guardado y el agregado se comparte entre piezas,
+  detalle y recargas, en vez de recorrer el millón por pieza sin
+  llegar nunca; al volver dentro del límite (200.000 exactas) la
+  elección hecha en la banda de límite caduca y las cifras
+  enteras se restauran sin chip de volumen ni muestra atrapada,
+  y la muestra elegida desde el aviso de espera larga dentro del
+  límite sigue puesta declarada como espera, con banda y «Volver
+  a las cifras enteras» para deshacerla en pantalla.
+
+## [0.11.208] - 2026-12-19
+
+### Corregido
+
+- Corrección 3 F8 Grupo 3 tras re-QA ciega 0.11.207 (15 cumple,
+  3 parcial, 0 defecto), sin tocar Programar y sin declarar
+  0/0/0: el mapa con muestra declarada titula «(en la muestra)»
+  también al cambiar de nivel y declara dentro de la pieza que
+  sus cifras son de la muestra de 1.000 de las reales, no el
+  total; el detalle separa la página que se enseña (100) de la
+  muestra declarada (1.000) y de las filas reales en resumen,
+  total visible y «Ver … filas de la muestra declarada»; la
+  retirada de la foto histórica de más de 13 meses se anuncia
+  concreta al abrir el Dashboard (y al ejecutar o actualizar) y
+  se repite en el histórico con su fecha, en vez de purgarse en
+  silencio antes de listar; con agregar elegido, la cabecera y
+  la pieza alertas dicen «Volumen grande: agregado antes de
+  pintar» como la banda, no «muestra declarada».
+
+## [0.11.207] - 2026-12-19
+
+### Corregido
+
+- Corrección 2 F8 Grupo 3 tras re-QA ciega 0.11.206 (13 cumple,
+  4 parcial, 1 defecto), sin tocar Programar y sin declarar
+  0/0/0: la foto histórica que cumple exactamente 13 meses de
+  calendario se conserva todo ese día y se retira desde el
+  siguiente (la retención se mide por fecha de negocio, no por
+  la hora); al agregar antes de pintar, los valores distintos de
+  la columna que no forma grupo cuentan los grupos del recorte
+  (48 en Todo) y su etiqueta lo dice, en vez de 0; con muestra
+  guardada el título visible dice «en la muestra» y ninguna cifra
+  se titula como total; la pieza 61 y el panel 21 se rechazan en
+  llano al pedirlos en sesión (añadir, duplicar, propuesta y
+  panel en blanco), no solo al guardar.
+
+## [0.11.206] - 2026-12-19
+
+### Corregido
+
+- Corrección F8 Grupo 3 tras QA ciega 0.11.205 (8 cumple, 8
+  parcial, 2 defecto), sin tocar Programar y sin declarar 0/0/0:
+  por encima de 200.000 filas sin elección manda la muestra
+  guardada declarada de 1.000 (matriz p.3), con banda desde el
+  esqueleto antes del cálculo pesado; seguir con todas solo hasta
+  500.000 filas y por encima se dice por qué no es seguro,
+  quedando agregar (una pasada en flujo, total conservado) o
+  muestra, y la salida grande no se carga entera para mirar el
+  panel. Muestra repartida sin sesgo con datos cíclicos, indicador
+  de filas contando la muestra y exportación declarando 1.000 de
+  N reales con la suma de la muestra, no del recorte. Agregar
+  declara distintos y comparación y su detalle no finge cliente.
+  Casa enlazada desde el Dashboard sin banda, rechazos 61/21,
+  corte de exportación e histórico, con el porqué de cada límite;
+  foto caducada de 13 meses dice por qué ya no está; fuera
+  bytes/KB y «armazón compuesto» de los avisos; casa y Ayuda dicen
+  lo mismo de «6 · Programar».
+
+## [0.11.205] - 2026-12-19
+
+### Añadido
+
+- F8 Grupo 3, límites honestos declarados con salida (visual C,
+  D2/D4/D5), sin tocar Programar y sin declarar 0/0/0: casa de los
+  límites en Ajustes y ayuda («Qué promete ETLMaster») enlazada
+  desde el aviso en contexto y desde el Dashboard, con una sola
+  fuente de verdad de números para Ayuda, aviso y archivo
+  exportado. Se declara lo medido en G1: salida entera y total
+  exacto hasta 200.000 filas prometidas; por encima (200.001 y
+  1.000.000 medidos enteros y exactos, fuera de promesa de
+  tiempo) aviso con la cifra real y las tres salidas D4
+  funcionando y deshacibles: agregar antes de pintar
+  (recomendada, suma total conservada), muestra declarada de
+  1.000 filas repartidas (ninguna cifra es el total, sin
+  comparación contra la muestra) y seguir con todas asumiendo la
+  espera. La salida «muestra» entra también en el aviso de espera
+  larga de 30 s (G2 p.9). Declarados además: datos exportables
+  100.000, 60 piezas por panel, 20 paneles por proyecto,
+  histórico 13 meses y dispersión 1.000 puntos, con lo que no se
+  promete dicho con la misma claridad.
+
+## [0.11.202] - 2026-12-19
+
+### Añadido
+
+- F8 Grupo 2, pieza lenta en su hueco (visual A, D3), sin tocar
+  Programar y sin declarar límites (G3) ni 0/0/0: en la primera
+  pintura, si la espera pasa de 400 ms, cada pieza enseña su
+  esqueleto con su forma (indicador, gráfico, tabla, alerta) en su
+  hueco guardado y texto llano con las filas verdaderas
+  («Calculando con 100.000 filas… Puedes seguir usando el resto
+  de la aplicación»), sin porcentaje inventado; la forma sale de
+  un endpoint barato nuevo (`/dashboard/esqueleto`, definición
+  guardada y metadatos, sin calcular ninguna cifra). En recálculo
+  se conserva la cifra anterior marcada «Actualizando…» con
+  anuncio de filas y «el resto del panel ya está listo», que ahí
+  sí es verdad. A los 30 s sin respuesta, aviso en el hueco con
+  salida («Seguir esperando» / «Reintentar» en carga; seguir o
+  cambiar el filtro en recálculo) sin abortar en silencio; error
+  de carga en su hueco con reintentar. Cancelar sigue solo donde
+  aborta de verdad (exportación). Cuello de fondo /proteccion
+  medido en G1 corregido: el asistente espera al panel pintado en
+  vez de competir con la primera pintura, y el servidor lee la
+  muestra de candidatas como muestra (páginas acotadas y nombres
+  desde metadatos, sin cargar las 100.000 filas): con 100.000
+  filas, /proteccion pasa de 1,83 s a 0,05 s en la VM y el
+  esqueleto responde en 0,02 s. La candidata por forma de F7 se
+  sigue proponiendo y ningún valor sale en el payload.
+
+## [0.11.201] - 2026-12-19
+
+### Corregido
+
+- Corrección 2 F8 Grupo 1 tras re-QA ciega 0.11.200
+  (9 cumple / 7 parcial / 0 defecto), sin cambiar cifras,
+  límites ni el archivo exportado y sin tocar Programar:
+  medición completada en navegador de la pintura de 60 piezas
+  y de 200.000 filas + 60 piezas (heap de pestaña y repetición
+  sin fuga), de la pintura de municipios de Sevilla
+  (10.603 € en diciembre, solo su geometría) y de las cifras
+  dentro de PDF/PNG (550.000 € leídos y mirados); exportaciones
+  optimizadas en su cuello localizado —la foto ya no siembra
+  valores personales recorriendo 100.000 filas sin columnas que
+  sembrar, tapar personales memoiza por valor distinto, el CSV
+  no reconstruye su cadena de despojo por celda—: con 100.000
+  filas CSV 6,40→1,85 s, Excel 12,33→8,91 s (el resto es
+  openpyxl escribiendo), PDF 1,02→0,38 s, PNG 1,16→0,70 s y
+  HTML 1,03→0,37 s. Quedan con su destino el límite por encima
+  de 200.000 (G2/G3) y la pasada en el Windows de Angel
+  (promesa D2 sin cerrar); no se declara 0/0/0.
+
+## [0.11.200] - 2026-12-19
+
+### Corregido
+
+- Corrección/optimización F8 Grupo 1 tras QA ciega 0.11.199
+  (7 cumple / 9 parcial / 0 defecto), sin cambiar cifras ni
+  límites y sin tocar Programar: el detalle buscar/ordenar deja
+  de ser cuadrático (conjunto de con-valor creado por fila) y de
+  re-normalizar texto por celda; filas y perfil de una salida se
+  reutilizan entre peticiones solo con la misma huella del
+  resultado guardado (caché acotada a 4 salidas y 250.000 filas,
+  lo volátil de frescura se refresca siempre); piezas idénticas
+  comparten cálculo dentro de la petición con copia por pieza;
+  los avisos de salud ya no reparsean como número las columnas
+  sin extremos. Medido antes/después con 100.000 filas en la VM:
+  detalle 12,38→0,18 s, interacción 1,27–1,56→0,06–0,28 s,
+  dashboard caliente 1,70→0,23 s y panel de 60 piezas
+  13,35→0,27 s, con las mismas cifras y tamaños de respuesta.
+  Quedan declarados para su grupo el límite real por encima de
+  200.000 (G3), la pintura de 60 piezas y municipios en
+  navegador y la pasada en el Windows de Angel (promesa D2 sin
+  cerrar); no se declara 0/0/0.
+
+## [0.11.199] - 2026-12-19
+
+### Añadido
+
+- F8 Grupo 1, medición honesta: siembra determinista de
+  1.000 a 1.000.000 de filas con cuentas a mano y banco de
+  medición repetible fuera del producto
+  (`tests/f8_siembra_medicion.py`), que mide en la app real
+  dashboard frío y caliente, recálculo, filtro, cruce,
+  comparación, detalle, paneles de 10/30/60 piezas, mapa,
+  exportaciones CSV/Excel/PDF/PNG/HTML, tamaños que viajan y
+  memoria, juzgando los presupuestos D1 con su cifra y
+  localizando cada incumplimiento por tramo. Sin optimizar,
+  sin cambiar límites ni cifras y sin tocar Programar.
+
+## [0.11.198] - 2026-12-19
+
+### Corregido
+
+- Corrección F7 Grupo 6 tras QA ciega 0.11.197 (10 cumple,
+  6 parcial, 2 defecto): el paso Datos personales propone
+  también las candidatas por nombre sospechoso o forma de los
+  valores (teléfonos con nombre raro, documento) y el falso
+  positivo de negocio a desmarcar, sin enseñar valores y sin
+  decir «ninguna sin confirmar» omitiéndolas; repetir el
+  asistente y saltarlo ya no degrada lo revisado ni deja
+  «sin revisar» lo ya confirmado, y probar o descargar la
+  copia actualiza la tarjeta Protección; la frase de copia
+  ya no se rompe y se declara la copia a mano que falta
+  aunque haya automática; Acceso dice intentos fallidos con
+  fecha y Llaves/Acceso su fecha de estado, la tarjeta de
+  copia en servidor se titula «Copia de seguridad», sin
+  códigos internos en las tarjetas y con el foco devuelto a
+  un control al cerrar con Escape la primera vez. Sin
+  migración y sin tocar Programar.
+
+## [0.11.197] - 2026-12-19
+
+### Añadido
+
+- Dashboard F7 Grupo 6, asistente de protección B + tarjetas
+  de Ajustes A (matriz 18, D9 A): «Proteger tu panel, paso a
+  paso» salta la primera vez que se abre el Dashboard de cada
+  proyecto, una sola vez por proyecto y cuenta, saltable paso
+  a paso y entero sin castigo (saltar no confirma nada y queda
+  declarado qué quedó sin revisar), repetible desde Ajustes
+  con «Revisar la protección» y corto cuando no hay personales
+  ni llaves. Paso Acceso con la verdad del modo, paso Datos
+  personales que propone y confirma las marcas sin enseñar
+  valores, y paso Copia que deja la primera copia hecha y
+  fechada o declara «sin copia todavía». En Ajustes y ayuda,
+  tarjetas de estado Protección, Acceso, Llaves de fuentes,
+  Copia de seguridad y Registro con el estado real de G1–G5,
+  fechas verdaderas, pendientes en llano con siguiente paso,
+  ayuda junto a cada tarjeta y acciones sin callejones, sin
+  decir «protegido» a secas si algo falta. Migración 0023
+  compatible. Sin tocar Programar.
+
+## [0.11.196] - 2026-12-18
+
+### Corregido
+
+- Dashboard F7 Grupo 5, corrección 2 tras re-QA ciega 0.11.195
+  (19 cumple + 1 parcial P18): el motivo del fallo de la copia
+  automática por disco lleno ya no sale crudo en inglés
+  («database or disk is full» de la API de copia de SQLite, que no
+  es un error del sistema operativo): se traduce a llano («no
+  queda espacio en el disco; libera espacio y vuelve a
+  intentarlo.») en la tarjeta y en el registro, igual que solo
+  lectura, sin permiso o carpeta no usable, con su punto final
+  antes de «La última buena sigue siendo la de arriba». Un motivo
+  guardado por la versión anterior se sanea al leer, y la copia
+  manual, probar y restaurar registran sus fallos con la misma
+  pieza en llano. Sin tocar Programar.
+
+## [0.11.195] - 2026-12-18
+
+### Corregido
+
+- Dashboard F7 Grupo 5, corrección tras QA ciega 0.11.194
+  (18 cumple + 2 parcial P11/P18): restaurar valida el contenido
+  declarado del manifiesto igual que probar, en local y en cuenta,
+  con una sola pieza compartida y antes de tocar nada vivo (una
+  copia que declara 99 proyectos y abre con 1 se rechaza en llano
+  también al restaurar); el fallo de la copia automática se
+  declara en la tarjeta con motivo llano (solo lectura, sin
+  permiso, disco lleno o carpeta no usable, sin errno ni rutas)
+  aunque la carpeta de copias no deje apuntar el estado, sin
+  repetir el mismo hecho en el registro en cada apertura y sin
+  marcar como hecha una copia que no se escribió. Sin tocar
+  Programar.
+
+## [0.11.194] - 2026-12-18
+
+### Añadido
+
+- Dashboard F7 Grupo 5, copias y restauración real (matriz 20,
+  D7/D8/D10): copia también en local sin cuentas con el mismo
+  formato y validaciones que la de cuenta (manifiesto con
+  contenido y huellas, sin llaves, aviso llano sin cifrar al
+  descargar), copia automática perezosa al abrir si la última
+  supera 24 horas con retención de 7 + una por semana hasta 4,
+  permisos 0600/0700 donde el sistema los respeta y declaración
+  en Windows, fechas verdaderas de última copia y última
+  restauración probada en Ajustes, probar la restauración sin
+  tocar lo vivo contrastando las cuentas declaradas, restaurar
+  validando entero antes de tocar nada con confirmación que
+  enseña fecha y contenido, y fallo de copia declarado sin
+  fingir. El archivo `.etlmaster` lleva los paneles del
+  Dashboard y las marcas de personales (versión 6 solo cuando
+  viajan), sin historia ni resultados; importar crea proyecto
+  nuevo, no ejecuta nada y queda registrado con qué traía. Sin
+  tocar Programar.
+
+## [0.11.193] - 2026-12-18
+
+### Corregido
+
+- Dashboard F7 Grupo 4, corrección tras QA ciega 0.11.192
+  (11 cumple + 5 parcial P2/P3/P5/P7/P15): Oracle y Firebird
+  refuerzan la lectura con transacción de solo lectura; probar
+  el destino SQLite ya no crea el archivo vacío antes de la
+  confirmación expresa; la redacción de secretos del registro
+  tapa `Authorization: Bearer`, `token=`, `clave_api=` y
+  `PWD={a}b}`; Access declara que puede llevar contraseña y la
+  ofrece teclear en Llegada, Salida, copia y «Actualizar
+  ahora» (vacía vale si no lleva), pedida en el momento y no
+  guardada; actualizar que falla y conectar una dirección web
+  dejan hecho en el registro sin llave, y el registro de
+  SQLite ya no afirma una contraseña que no se pidió. Sin
+  tocar Programar.
+
+## [0.11.192] - 2026-12-18
+
+### Añadido
+
+- Dashboard F7 Grupo 4, llaves de fuentes de solo lectura
+  (matriz 16, D5): traer datos de una base de datos solo lee,
+  con la conexión en solo lectura donde el motor lo permite
+  (PostgreSQL, MySQL/MariaDB, SQLite sin crear el archivo y
+  Access) y declarado donde no (SQL Server, Oracle, Firebird,
+  Db2 y SAP ASE, estos dos últimos sin guía verificada). Guía
+  llana del usuario que solo mira por motor, estado de llaves
+  en Ajustes sin enseñar ninguna llave, y registro de conectar,
+  actualizar desde BD y desconectar Google sin credenciales.
+  La contraseña de BD se pide en el momento y no se guarda, ni
+  cifrada; escribir en BD es otra acción separada con
+  confirmación expresa de tabla, crear o actualizar y filas, y
+  su contraseña pedida otra vez. Sin tocar Programar.
+
+## [0.11.191] - 2026-12-18
+
+### Corregido
+
+- Dashboard F7 Grupo 3, corrección 2 tras QA final ciega
+  0.11.190 (17 cumple + 1 defecto P3): la franja de contexto
+  del Dashboard ya no tapa el formulario de acceso cuando la
+  sesión caduca estando en el Dashboard. La pantalla de acceso
+  sube por encima de todas las capas del trabajo (contexto,
+  guía de primera visita, desplegables, inspector y pieza en
+  vista ampliada) sin bajar ninguna, y al aparecer cierra los
+  diálogos modales abiertos, que viven en la capa superior del
+  navegador y también la taparían. Al entrar de nuevo con la
+  misma cuenta se sigue en el proyecto y el panel donde se
+  estaba, con lo no guardado declarado sin guardar. Sin
+  migración, sin tocar sesión ni Programar.
+
+## [0.11.190] - 2026-12-18
+
+### Corregido
+
+- Dashboard F7 Grupo 3, corrección tras QA ciega 0.11.189
+  (17 cumple + 1 parcial P13): la ayuda dentro de la app ya
+  dice la verdad por modo. Las tarjetas genéricas de Ajustes
+  («Qué es ETLMaster», «Qué viene después», subtítulo y aviso
+  de guardado) salen de una sola fuente según el modo que
+  declara el servidor: en servidor, todo queda en el servidor
+  dentro de tu cuenta — no necesariamente en tu equipo — y
+  cada cuenta ve solo lo suyo; en red local, todo queda en el
+  equipo donde está abierto ETLMaster y viaja sin cifrar por
+  tu wifi; en local, los textos de hoy intactos. Vecinos con
+  la misma falsedad corregidos: la tarjeta de red local en
+  servidor ya no dice «solo este equipo puede abrir» ni enseña
+  el camino `.env`/`iniciar.bat` (manda tu cuenta, sin código),
+  R y Parquet declaran dónde viven y en servidor no se ofrece
+  descargar/instalar R en tu equipo (banda del Dashboard,
+  cabecera, descubrimiento y tarjeta: si falta R en el
+  servidor, lo instala allí quien administra), la promesa de
+  entrada y la franja dicen lo mismo en red local, y el
+  mensaje de cierre de Informes ya no dice «en tu equipo» en
+  servidor. Sin migración, sin tocar permisos ni Programar.
+
+## [0.11.189] - 2026-12-18
+
+### Añadido
+
+- Dashboard F7 Grupo 3, acceso y sesión honestos (matriz 18, D2/D3/D4):
+  en servidor la sesión se cierra en el servidor a los 30 minutos sin
+  uso (solo el uso real de la interfaz renueva, no las peticiones de
+  fondo), con aviso en el flujo 2 minutos antes y «seguir dentro» sin
+  recargar ni perder el trabajo; la expiración absoluta de 24 horas
+  sigue cerrando aunque haya uso. Si caduca a mitad de una tarea, la
+  pantalla de acceso aparece sobre la misma página y al entrar con la
+  misma cuenta se sigue en el proyecto y el panel donde se estaba,
+  declarando que lo no guardado sigue sin guardar. El registro
+  público solo permite crear la primera cuenta, que administra;
+  después se cierra salvo apertura expresa
+  (`ETLMASTER_REGISTRO_ABIERTO=1`) y la pantalla lo dice en llano.
+  Sin correo de recuperación: la pantalla de acceso lo declara y
+  administración restablece desde el panel (botón nuevo) o la CLI
+  local, cerrando las sesiones de esa cuenta y quedando registrado.
+  Declaración de modos en la propia app (este equipo sin cuentas /
+  red local solo tu wifi de casa sin cifrar / servidor con cuenta y
+  si llega cifrado), sin fingir HTTPS fuera de casa: `SECURITY.md` y
+  la guía del modo servidor dicen la verdad completa con el camino
+  de proxy HTTPS paso a paso. Intentos repetidos con la espera
+  declarada. El local sin cuentas de Carmen queda intacto. Migración
+  de `cuentas.db` sin echar a nadie: el plazo sin uso de las sesiones
+  vivas empieza al actualizar. Sin tocar Programar.
+
+## [0.11.188] - 2026-12-18
+
+### Corregido
+
+- Dashboard F7 Grupo 2, corrección 4 tras re-QA ciega 0.11.187
+  (16 cumple + 2 parcial P11/P15): la ejecución del historial
+  del proyecto lleva ahora su «quién», heredado de su actividad
+  gemela firmada consumida una a una sin repetirla (sin firma,
+  «sin registrar quién»), y la interfaz lo pinta como en cargas
+  y actividad. Un hecho del registro con el detalle corrupto
+  (JSON roto, lista, escalar o vacío) ya no pasa en silencio
+  como hecho normal: se enseña como aviso en su hueco con su
+  fecha, sin enseñar su texto crudo, en la base de la cuenta y
+  en el registro central, y el resto de la lista se lee entero.
+  Sin migración y sin tocar Programar.
+
+## [0.11.187] - 2026-12-18
+
+### Corregido
+
+- Dashboard F7 Grupo 2, corrección 3 tras re-QA ciega 0.11.186
+  (15 cumple + 2 parcial P13/P17 + 1 defecto P10): el registro de
+  administración ya no lista el registro central entero; quien
+  administra ve lo suyo y, de las demás cuentas, solo accesos
+  (entrada, salida y fallo) y administración de cuentas (crear
+  por administración, rol, activa, cuota, borrado y
+  restablecimiento), mientras copia, probar, restaurar y cambio
+  de contraseña ajenos quedan solo en el registro de su dueña.
+  La frase de retención de la vista fusionada de la cuenta se
+  compone con el desde real (el más antiguo de propio y central)
+  y los podados totales de la mirada, fiel a sus campos. Una
+  copia con un hecho corrupto del registro dentro ya no se
+  rechaza entera: restaura y devuelve el proyecto, con ese hecho
+  enseñado como aviso en su hueco; cualquier otro JSON roto de
+  la base sigue rechazando la copia. Sin migración y sin tocar
+  Programar.
+
+## [0.11.186] - 2026-12-18
+
+### Corregido
+
+- Dashboard F7 Grupo 2, corrección 2 tras re-QA ciega 0.11.185
+  (17 cumple + 1 parcial P16): al borrar una cuenta se conserva
+  también el hecho `contrasena_restablecida` firmado por quien
+  administró (panel o CLI local), como el resto de hechos de
+  administración que la nombran; los hechos propios de la cuenta
+  borrada se siguen borrando con ella y la administración que
+  ella firmó sobre otra cuenta queda en el historial de esa
+  otra. La lista de tipos de administración que sobreviven al
+  borrado es un conjunto cerrado único en el registro. Sin
+  migración y sin tocar Programar.
+
+## [0.11.185] - 2026-12-18
+
+### Corregido
+
+- Dashboard F7 Grupo 2, corrección tras QA ciega 0.11.184
+  (12 cumple + 4 parcial + 2 defecto): la restauración cuenta una
+  sola vez en el registro de la cuenta (un instante y clave de
+  hecho compartida entre registro central y base restaurada,
+  también en destino limpio); con actividad y registro llenos la
+  exportación ya generada se entrega igual y el fallo de registro
+  se declara al listar; la carga sale una sola vez en el historial
+  del proyecto, firmada con su «quién». Productores que faltaban,
+  camino mínimo real sin adelantar su grupo: probar la
+  restauración sin tocar lo vivo (servidor y local, misma
+  validación que restaurar, temporal borrado) y copia local
+  descargable «este equipo» con el mismo formato, registrados y
+  firmados (G5); administración restablece contraseña por API y
+  CLI local sin eco, cerrando sesiones y firmado en la misma
+  transacción (G3). Sin migración y sin tocar Programar.
+
+## [0.11.184] - 2026-12-18
+
+### Añadido
+
+- Dashboard F7 Grupo 2, registro con «quién» (canónica Bloque 8,
+  D6 A): hechos estructurados con tipo cerrado, fecha UTC guardada
+  y Europe/Madrid enseñada, actor de verdad (cuenta de la sesión
+  en servidor, «este equipo» en local, «administración local» en
+  la CLI) y resultado, para entrar/salir/fallo de acceso,
+  exportar/compartir, aviso visto/pospuesto (adoptando el
+  registro F6 sin duplicar), copia hecha/descargada/restaurada,
+  cambio de contraseña, administración de cuentas y marca de
+  personales. Sin valores personales, sin secretos y sin IP;
+  retención de 12 meses con poda declarada sin tocar la actividad
+  ni el histórico de avisos F6; cada cuenta ve lo suyo y
+  administración ve accesos y administración de todas; la
+  actividad del proyecto va firmada y lo anterior se enseña «sin
+  registrar quién». Migración 0022, lectura acotada declarada y
+  sin tocar Programar. Probar la restauración y restablecer
+  contraseña quedan para G5/G3, con su tipo de hecho preparado.
+
+## [0.11.183] - 2026-12-18
+
+### Corregido
+
+- Dashboard F7 Grupo 1, corrección tras QA ciega 0.11.182
+  (13 cumple + 4 parcial + 1 defecto, sin declarar cierre):
+  P5 la declaración de enseñada por marca es fiel a la
+  detección («parecía personal» solo si lo parecía) y nombra
+  cada variante tapada; P6 preparar la exportación respeta el
+  «incluir personales» ya pedido y declara las incluidas como
+  la foto que se descargará, sin entregar valores en lo
+  preparado; P9 marcar «Teléfono contacto» guarda el nombre
+  confirmado y tapa y nombra también «TELEFONO-CONTACTO»;
+  P11 la marca seguida al renombre ya no se declara a la vez
+  «sin columna» con un aviso contradictorio, y foto y listado
+  dicen la misma verdad; P12 un teléfono o correo incrustado
+  en texto libre se tapa siempre al exportar y compartir sin
+  inclusión, aunque esa columna no esté marcada, salvo los
+  valores declarados enseñables. Sin migración, sin pantalla
+  nueva y sin tocar Programar.
+
+## [0.11.182] - 2026-12-18
+
+### Añadido
+
+- Dashboard F7 Grupo 1, marca persistente de personales (D1 A):
+  por proyecto y nombre de columna normalizado, estado personal
+  o se puede enseñar, origen y fecha; sin marca manda la
+  detección F5 y con marca manda la marca en los dos sentidos
+  en la foto de exportación (PDF, PNG, HTML, CSV y Excel), la
+  frase de aviso F6 y el viaje en copia y archivo .etlmaster
+  (versión 6 solo si viajan marcas). Desmarcar un falso
+  positivo exige confirmación expresa, renombrar en el lienzo
+  no destapa en silencio, marca corrupta tapa y se declara,
+  límite de 200 marcas por proyecto. Migración 0021, sin
+  pantalla nueva (el asistente es el Grupo 6) y sin tocar
+  Programar.
+
+## [0.11.181] - 2026-12-18
+
+### Corregido
+
+- Dashboard F6 Grupo 6, corrección tras QA ciega 0.11.180
+  (16 cumple + 1 parcial + 1 defecto, sin declarar cierre): P8
+  la purga de retención de 13 meses llega también a las líneas
+  de aviso de la actividad del proyecto —incluidas las
+  huérfanas cuyo evento ya se purgó— con su cuenta declarada,
+  sin tocar lo abierto ni la actividad ajena a los avisos; P13
+  si la escritura de la actividad falla tras guardar el evento,
+  el evento recién guardado se retira antes de avisar en llano,
+  para que el histórico no afirme un hecho que no ocurrió ni se
+  duplique al reintentar, y borrar regla, deshacer el borrado y
+  marcar visto el resumen tampoco se dan por hechos si su
+  registro no se pudo guardar. Sin migración y sin tocar
+  Programar.
+
+## [0.11.180] - 2026-12-18
+
+### Añadido
+
+- Dashboard F6 Grupo 6, registro, histórico y retención
+  (desarrollo, pendiente de QA ciega contra la matriz de 18
+  puntos, sin declarar cierre): un evento por hecho (crear,
+  ajustar con umbral antes y después, pausar, reactivar, borrar
+  y deshacer regla; episodio abierto, resuelto, visto y
+  pospuesto con su fecha; resumen compuesto y visto; silencio)
+  con fecha real, quién sin inventar personas («en este equipo»
+  en local, la cuenta dueña en servidor) y línea en la
+  actividad del proyecto sin valores personales. Histórico
+  consultable desde el centro con filtros abiertos, resueltos
+  y de fuente, frase y cifra de entonces que ajustar hoy no
+  reescribe, resúmenes releídos tal como se compusieron,
+  retención de 13 meses con purga declarada al listar o
+  evaluar (lo abierto, pospuesto o sin poder comprobar no se
+  purga nunca), límites declarados, historia de regla borrada
+  declarada como tal, copia y exportación del proyecto que
+  declaran que los avisos no viajan y registro que falla sin
+  fingir la acción. Migración 0020. Sin tocar Programar.
+
+## [0.11.179] - 2026-12-18
+
+### Corregido
+
+- Dashboard F6 Grupo 5, corrección 3 tras QA ciega entera
+  0.11.178 (16 cumple + 2 parcial + 0 defecto, sin declarar
+  cierre): P4/P17 el nacimiento de la no evaluable huérfana se
+  guarda también cuando la salida se borra en el lienzo sin
+  ejecutar —al guardar el lienzo y, si aún no constaba, al
+  declararla chip/centro por primera vez, antes de componer el
+  resumen—, para que cuente como no evaluable en el tramo en
+  que nació y el lector no anuncie 0; guardar el lienzo otro
+  día o ejecutar después no mueve ese nacimiento ni la repite
+  en el tramo siguiente. Tests anti-regresión sin ejecutar ni
+  evaluar y capturas miradas claro, oscuro y 320. Sin tocar
+  Programar.
+
+## [0.11.178] - 2026-12-18
+
+### Corregido
+
+- Dashboard F6 Grupo 5, corrección 2 tras QA ciega entera
+  0.11.177 (12 cumple + 5 parcial + 1 defecto, sin declarar
+  cierre): P5 una regla urgente activa cuya salida se borra ya
+  no deja el resumen verde diciendo «nada urgente»: cuenta como
+  urgente sin comprobar y se dice que no se sabe, también
+  cuando es la única regla (P14, sin vacío «no está pasando»
+  ni chip tranquilo) y en el lector (P17); P4 esa huérfana
+  cuenta como no evaluable en el tramo en que nació; P13 la
+  fuente tarde del resumen declara el bloqueo también cuando
+  la urgente ciega nació antes del tramo; P8 la fila de la
+  regla en el editor lee el silencio del proyecto guardado, no
+  el de al crearla. Tests anti-regresión y capturas miradas
+  claro, oscuro y 320. Sin tocar Programar.
+
+## [0.11.177] - 2026-12-18
+
+### Corregido
+
+- Dashboard F6 Grupo 5, corrección tras QA ciega 0.11.176
+  (15 cumple + 3 parcial + 0 defecto, sin declarar cierre):
+  P4 la fuente tarde y los avisos no evaluables solo entran en
+  el resumen si nacieron dentro del tramo que el resumen
+  declara —los de hoy van al de mañana y los ya resumidos y
+  vistos no se repiten cada día— y un aviso menor que abre y
+  se resuelve dentro del tramo cuenta como nuevo y como
+  resuelto; P5 con una regla urgente sin poder comprobarse la
+  tarjeta ya no dice «nada urgente», dice que no se sabe;
+  P17 el lector anuncia también los menores pendientes del
+  resumen anterior y los avisos que no se han podido
+  comprobar, con su cuenta. Tests anti-regresión y capturas
+  miradas claro, oscuro y 320. Sin tocar Programar.
+
+## [0.11.176] - 2026-12-18
+
+### Añadido
+
+- Dashboard F6 Grupo 5, resumen diario y silencio (D8 A): lo
+  menor se agrupa en el resumen del día en vez de gotear al aviso
+  de la barra y el silencio del proyecto (22:00-08:00 de partida,
+  configurable o sin silencio desde el centro y el editor, misma
+  verdad) ordena qué sube al chip, salvo lo urgente y lo empeorado
+  de forma declarada, que siempre se ven. El resumen se compone al
+  primer acceso del día en Europe/Madrid hablando de los días
+  completos desde el resumen anterior, con su fecha real declarada
+  y sin fingir envío con la app cerrada; uno por proyecto y día,
+  cuadrado con los episodios (menores nuevos, pendientes del
+  anterior sin ver, fuente tarde conocida con su bloqueo de
+  urgentes declarado, resueltos, no evaluables y urgentes aparte),
+  tarjeta verde honesta cuando nada urgente y sin resumen fingido
+  sin reglas activas. Marcarlo visto lo quita del chip sin reavisar
+  y ningún aviso se pierde del centro, que enseña todo también en
+  hora de silencio. Migración 0019. Sin tocar Programar.
+
+## [0.11.175] - 2026-12-18
+
+### Corregido
+
+- Dashboard F6 Grupo 4, corrección 3 tras QA ciega 0.11.174
+  (17 cumple + 2 parcial + 1 defecto, sin declarar cierre):
+  P3 «Ver en el panel» retira y declara en la banda todo filtro
+  previo que no sea del recorte de la regla (rango, categoría de
+  otra columna, periodo si el aviso es total, cruce, comparación
+  y periodo exacto anterior), para que la cifra vista cuadre con
+  la tarjeta y deshacer devuelva la vista anterior tal cual;
+  P14 «Deshacer borrado» vive en el pie del centro, junto a la
+  caja de resultado que lo promete, y el foco lo trae a la vista
+  al borrar desde «Avisos que vigilas»; P17 la respuesta de
+  ver-en-panel ya no lleva el valor personal exacto (recorte
+  enmascarado como en el centro): en el panel solo queda la
+  referencia al episodio y el servidor resuelve el recorte
+  personal por dentro al recalcular, bajar al detalle y cargar,
+  sin enseñarlo ni guardarlo. Sin tocar Programar.
+
+## [0.11.174] - 2026-12-18
+
+### Corregido
+
+- Dashboard F6 Grupo 4, corrección 2 tras QA ciega 0.11.173
+  (16 cumple + 3 parcial + 1 defecto, sin declarar cierre):
+  P3 «Ver en el panel» de una regla sin panel de origen reaplica
+  el recorte en los datos y la cifra vista cuadra con la tarjeta
+  (el filtro de categoría ya existente se degradaba a aviso al
+  reaplicar y el panel prometía un recorte que no recortaba;
+  también «el resto» y el filtro de rango recién creado recortan
+  de verdad); P10 sin cifras alertables el centro declara qué
+  falta (un indicador) y dónde se añade, sin botón que finge;
+  P14 el botón de deshacer el borrado solo se ofrece en el
+  proyecto donde se borró y pedirlo desde otro no lo consume;
+  P19 a 320 px la caja de resultado del centro ya no se
+  superpone al texto. Sin tocar Programar.
+
+## [0.11.173] - 2026-12-18
+
+### Corregido
+
+- Dashboard F6 Grupo 4, corrección tras QA ciega 0.11.172
+  (13 cumple + 7 parcial + 0 defecto, sin declarar cierre):
+  P2 las tarjetas menores se ordenan por «desde cuándo» pasa y
+  no por cuándo se creó la regla; P5 el aviso pospuesto que
+  empeora de forma declarada reaparece en la barra antes de
+  vencer, como el visto; P7/P20 con la fuente tarde cuenta solo
+  la tarjeta de la fuente (con su última llegada y cadencia) y
+  la de cifra queda declarada no comprobable con datos viejos,
+  sin contar ni negar la cadencia ya declarada; P12 la regla que
+  ya no se puede vigilar no sigue contando con la comprobación
+  vieja y su fila dice la última comprobación; P13 el chip se
+  actualiza y anuncia un aviso nuevo con el panel abierto, sin
+  mover el foco ni tapar controles; P14 deshacer el borrado
+  devuelve la regla con sus episodios tal cual estaban (visto o
+  pospuesto, «desde cuándo» y cuenta de la barra) y la
+  confirmación declara antes que los episodios se borran con
+  ella. Sin tocar Programar.
+
+## [0.11.172] - 2026-12-18
+
+### Añadido
+
+- Dashboard F6 Grupo 4, centro de avisos B + chip (visual B
+  elegida por Angel): chip en la barra con la cuenta verdadera de
+  avisos sin ver («1 aviso: ticket medio», tranquilo sin avisos),
+  centro con tarjetas semáforo ordenadas urgente primero y luego
+  desde cuándo (qué ha pasado, cuánto vale, umbral, desde cuándo
+  y frescura con última comprobación), «Ver en el panel»
+  reaplicando el recorte fijo y el periodo del aviso declarados
+  en llano con deshacer y sin guardarlo como si lo hubiera puesto
+  la persona, «Visto» que no cierra ni reavisa por reevaluar lo
+  mismo, «Posponer» hasta mañana 08:00 o una semana con la fecha
+  escrita y reaparición al vencer o si empeora de forma declarada,
+  ajustar desde el aviso reutilizando el editor A sin duplicar
+  episodio ni perder el «desde cuándo», tarjeta de fuente tarde
+  enlazando al detalle de fuentes sin contarse dos veces, «Avisos
+  que vigilas» con pausar/editar/borrar y deshacer, nuevo aviso
+  desde un indicador, estado vacío que enseña y no evaluable
+  declarado sin esconderse. Personales fuera de tarjeta, chip y
+  payload del centro. Sin resumen/silencio aplicado (G5), sin
+  histórico (G6), sin correo y sin tocar Programar.
+
+## [0.11.171] - 2026-12-18
+
+### Corregido
+
+- Dashboard F6 Grupo 3, corrección tras QA ciega 0.11.170
+  (13 cumple + 6 parcial + 2 defecto, sin declarar cierre):
+  P11/P20 el primer aviso ya se puede crear en el panel de
+  arranque sin guardar (el editor declara que al crear se guarda
+  primero el panel tal cual se ve y el aviso nace ligado a él;
+  cancelar no guarda ni panel ni aviso); P13/P12/P14 la lista de
+  avisos de la cifra ya enseña las reglas con recorte personal
+  (cruce o filtro), con editar, pausar y borrar desde el editor y
+  el valor personal sigue tapado; P15 la duplicada ofrece ir al
+  aviso que ya existe también con recorte personal y ya no promete
+  una confirmación que no existe; P3 sin jerga visible («cada
+  cuánto se mira», «los últimos 24 días ya cerrados», «la cifra»,
+  en vez de ventana y umbral en etiqueta, propuesta, previa y
+  errores); P21 cambiar a variación ya no arrastra la propuesta
+  en euros como porcentaje (la propuesta de variación se declara
+  no automática todavía y la cifra la pone la persona; lo escrito
+  a mano se conserva). Sin tocar Programar.
+
+## [0.11.170] - 2026-12-18
+
+### Añadido
+
+- Dashboard F6 Grupo 3, editor flotante A «Avisarme cuando…»
+  (visual A elegida por Angel; sin centro todavía, que es G4):
+  entrada a un gesto desde cada pieza, con declaración honesta
+  en la no alertable; frase por piezas con las cuatro familias
+  (umbral, variación frente al periodo anterior, fuente que deja
+  de actualizar y entidad importante que deja de tener
+  actividad) y pendientes de valor declarados; recorte fijo
+  declarado antes de guardar (filtros y cruce que recortan la
+  cifra, personales tapados); propuesta desde el histórico
+  explicada y editable, o su motivo si no hay histórico; vista
+  previa «con los datos de hoy» sin guardar ni crear episodio;
+  errores junto al campo sin perder lo escrito; dónde avisar
+  sin promesas falsas («dentro de ETLMaster al entrar», sin
+  correo ni aviso con la app cerrada); urgencia y silencio
+  22:00–08:00 salvo urgente recogidos en la regla guardada;
+  guardar evalúa al momento y lo dice en el flotante y en la
+  pieza; reglas de esta cifra a la vista con editar, pausar,
+  reactivar y borrar con confirmación y deshacer inmediato;
+  duplicada avisada con ir a ella. Foco y teclado completos,
+  claro/oscuro/320. Sin tocar Programar.
+
+## [0.11.169] - 2026-12-18
+
+### Corregido
+
+- Dashboard F6 Grupo 2, corrección tras QA ciega 0.11.168
+  (21 cumple + 3 parcial + 0 defecto, sin declarar cierre):
+  P5 la declaración del episodio en histéresis ya no reinicia
+  el «desde cuándo» en el texto (usa el del episodio abierto,
+  igual que el campo, en umbral menor y mayor y en variación);
+  P11 sin cadencia declarada ya no se dice «datos al día»: la
+  declaración del episodio, el motivo de la comprobación, la
+  frescura y la vista previa dicen en llano que no se puede
+  saber si la fuente va tarde, sin inventar «tarde»; P18 un
+  episodio que nace ya lejos del umbral (o con la ausencia ya
+  larga) ya no nace marcado para reavisar sin visto previo: es
+  el primer aviso, seguir lejos no marca y la marca nace al
+  empeorar ya abierto. Sin tocar Programar.
+
+## [0.11.168] - 2026-12-18
+
+### Añadido
+
+- Dashboard F6 Grupo 2, evaluación sin ruido con episodios
+  (matriz de 24 puntos; pendiente de QA ciega del grupo, sin
+  declarar 0/0/0): las reglas activas se comprueban en los
+  momentos perezosos declarados D3 (al abrir el Dashboard, tras
+  ejecutar completo, tras «Actualizar ahora» y al crear, ajustar o
+  reactivar; nunca desde Programar ni con la aplicación cerrada)
+  con la misma cifra que pinta el panel y el recorte fijo D1. Un
+  episodio por problema (D4): abre una vez con su persistencia, se
+  actualiza sin reavisar, se resuelve con histéresis del 2 % del
+  umbral y reabre enlazado tras resolverse; empeorar un 10 % o más
+  queda marcado para reavisar. Variación frente al periodo
+  anterior equivalente con cobertura declarada (sin declarar con
+  menos de medio periodo). Datos viejos no disparan cifra: con
+  cadencia declarada vencida se abre episodio de fuente ámbar y al
+  volver los datos se resuelve y la cifra se evalúa en la misma
+  pasada. Ausencia por entidad: un episodio por entidad, resuelve
+  al volver la actividad, importancia en la última actividad y
+  personales fuera de episodios y comprobaciones. Migración 0018
+  (episodios y comprobaciones, unicidad de abierto en la base).
+  Sin editor (G3) ni centro (G4) todavía; sin tocar Programar.
+
+## [0.11.165] - 2026-12-18
+
+### Corregido
+
+- Dashboard F6 Grupo 1, corrección 3 tras QA entera 0.11.164
+  (21 cumple + 3 parcial + 0 defecto, sin declarar cierre):
+  P10 la vista previa de variación ya no salta una ventana sin
+  cifra contando como seguidos los periodos separados por el
+  hueco: el hueco rompe la racha y se declara por su etiqueta, y
+  con persistencia 1 no se compara con un periodo más viejo
+  llamándolo el anterior; P12 editar una regla pausada ya no la
+  reactiva en silencio (sin decir estado se conserva el que
+  tenía y el cambio declarado dice si sigue pausada, queda
+  pausada o queda reactivada); P18 la regla cuya salida, medida,
+  columna de recorte o de entidad ya no existe se lista como
+  aviso en su hueco con el motivo en llano, no como sana, y no se
+  mira, edita ni pausa/reactiva como si estuviera bien. De paso,
+  «semanas seguidas» con su concordancia. Tests anti-regresión
+  por parcial y vecinos. Sin tocar Programar. Pendiente de re-QA
+  ciega entera; no se declara 0/0/0.
+
+## [0.11.164] - 2026-12-18
+
+### Corregido
+
+- Dashboard F6 Grupo 1, corrección 2 tras QA entera 0.11.163
+  (16 cumple + 8 parcial + 0 defecto, sin declarar cierre):
+  P2 el recorte personal excluyente («el resto») ya se frasea como
+  excluyente en filtro y cruce; P10 la vista previa de variación
+  cuenta las variaciones cerradas seguidas que pide la
+  persistencia; P13 la misma vigilancia como cruce o con los
+  valores en otro orden ya se detecta duplicada; P14 la regla
+  huérfana de panel o pieza se declara sin origen y su previa y
+  edición siguen mirando su cifra; P16/P24 el error de duplicada
+  personal y el título de cifra en la previa ya no filtran el
+  valor personal; P18 la regla corrupta por estado guardado no se
+  mira ni se revive como si estuviera bien; P22 la ausencia ya no
+  cuenta a quien volvió en la ventana en curso y sí cuenta la
+  ausencia aunque la serie del recorte termine en la última
+  actividad. Tests anti-regresión por parcial y vecinos. Sin tocar
+  Programar. Pendiente de re-QA ciega entera; no se declara 0/0/0.
+
+## [0.11.163] - 2026-12-18
+
+### Corregido
+
+- Dashboard F6 Grupo 1, corrección tras QA ciega 0.11.162
+  (19 cumple + 5 parcial + 0 defecto, sin declarar cierre):
+  P1 el cruce pulsado en el panel ya se guarda como cruce en el
+  recorte fijo, se declara en la frase, se calcula con la cifra y
+  su valor personal no sale en frase ni respuesta; P8 la
+  propuesta sin columna de fecha responde que no hay histórico
+  para proponer en vez de un error genérico; P10 la vista previa
+  con datos viejos lo dice en su declaración principal antes del
+  «saltaría» y el estado ya no dice «actual» con datos viejos;
+  P22 la previa de entidad concreta ya no la llama importante sin
+  importancia declarada y la redacción va acabada; P24 la frase
+  de importante genérica sobre columna personal dice «un cliente
+  (dato personal oculto)». Tests anti-regresión por parcial y
+  vecinos. Sin tocar Programar. Pendiente de re-QA ciega; no se
+  declara 0/0/0.
+
+## [0.11.162] - 2026-12-18
+
+### Añadido
+
+- Dashboard F6 Grupo 1: regla de aviso guardada y frase llana, sin
+  evaluar aún (episodios en G2, editor en G3, centro en G4). D1 solo
+  fijo: el recorte (salida, receta de cifra, filtros/cruce y ventana)
+  queda congelado al crear y mirar el panel de otra forma no lo
+  cambia. D2 cuatro familias: umbral absoluto con persistencia,
+  variación frente al periodo anterior equivalente, fuente que deja
+  de actualizar solo con cadencia declarada y entidad/ausencia (un
+  cliente importante que deja de tener actividad, con importancia
+  declarada por la persona juzgada en su última ventana con
+  actividad y ausencia de periodos cerrados). Propuesta de umbral e
+  importancia desde el histórico con cuentas comprobables y vista
+  previa «con los datos de hoy: saltaría / no saltaría» calculadas
+  con el mismo productor que pinta el panel, sin crear episodio.
+  Personales fuera de frase y respuesta; límite de 50 avisos activos
+  por proyecto declarado; regla corrupta declarada en su hueco sin
+  tumbar el resto. Migración 0017 con bajada. Sin tocar Programar,
+  sin correo ni canales externos. Pendiente de QA ciega del grupo
+  (matriz de 24 puntos); no se declara 0/0/0.
+
 ## [0.11.161] - 2026-12-18
 
 ### Corregido

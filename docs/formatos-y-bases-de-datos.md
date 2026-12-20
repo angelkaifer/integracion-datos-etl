@@ -74,8 +74,11 @@ base de datos de las de abajo, con previa de impacto antes de escribir.
 
 Lectura y escritura con el controlador de cada tipo, que es una
 dependencia aparte: solo hace falta el del tipo que se use, y si falta
-el error dice qué paquete instalar. La contraseña solo vive en la
-conexión del momento: nunca se guarda en el proyecto.
+el error dice qué paquete instalar. La contraseña tecleada no se guarda
+salvo que al cargar se marque guardarla como llave de la fuente (o se
+guarde en Ajustes, «Llaves de fuentes»): entonces vive en el llavero del
+sistema en local o cifrada por cuenta en servidor, nunca en el proyecto.
+La tecleada al actualizar y la de escribir no se guardan.
 
 Estado honesto a la 0.11.6: **7 de 10 probadas** contra servidor o
 archivo real. Las otras 3 tienen el camino implementado pero un

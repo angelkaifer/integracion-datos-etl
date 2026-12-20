@@ -18,13 +18,21 @@ ETLMASTER_HOST=127.0.0.1
 ETLMASTER_PUERTO=8103
 # Dominio con el que se sirve, si no es 127.0.0.1/localhost
 ETLMASTER_HOSTS_PERMITIDOS=datos.example.com
-# Cerrar el registro tras crear las cuentas previstas
-ETLMASTER_REGISTRO_ABIERTO=0
-# Duración máxima de la sesión en horas (por defecto 24)
+# Registro público: sin definir, solo se puede crear la primera
+# cuenta (administradora) y después se cierra; =1 lo abre a
+# cualquiera (apertura expresa), =0 lo cierra siempre
+# ETLMASTER_REGISTRO_ABIERTO=1
+# Duración máxima de la sesión en horas (por defecto 24), aunque
+# haya uso; y cierre sin uso en minutos (por defecto 30, con aviso
+# 2 minutos antes y «seguir dentro» para renovar)
 ETLMASTER_SESION_HORAS=24
+ETLMASTER_SESION_INACTIVIDAD_MINUTOS=30
 # Sesiones vivas a la vez por cuenta (por defecto 10); al entrar de
 # nuevo se cierran las más antiguas
 ETLMASTER_SERVIDOR_MAX_SESIONES=10
+# Pasadas programadas a la vez en todo el servidor (por defecto 2);
+# las demás cuentas esperan turno, sin omitirse por esperar
+ETLMASTER_SERVIDOR_MAX_PASADAS=2
 # Clave global para APIs web y destinos a los que se puede enviar.
 # En modo servidor la lista es obligatoria: sin ella la clave no se
 # envía a ningún destino (una cuenta no puede exfiltrarla a su
@@ -34,8 +42,16 @@ ETLMASTER_FUENTE_API_DESTINOS=https://api.ejemplo.com
 ```
 
 Y arrancar como siempre (`etlmaster` o `iniciar.bat`). Al entrar, la
-pantalla de acceso pide correo y contraseña; quien no tenga cuenta
-puede crearla si el registro está abierto.
+pantalla de acceso pide correo y contraseña y declara en llano el
+modo, si la conexión llega cifrada y cómo recuperar la contraseña.
+La primera cuenta se crea desde esa pantalla y administra; después
+el registro público queda cerrado («pide a quien administra que te
+cree una cuenta») salvo apertura expresa con
+`ETLMASTER_REGISTRO_ABIERTO=1`. La sesión se cierra sola a los 30
+minutos sin uso —solo el uso real de la interfaz renueva, no las
+peticiones de fondo de una pestaña abierta—, con aviso 2 minutos
+antes; al entrar de nuevo se vuelve al proyecto y al panel donde se
+estaba, y lo no guardado se declara como no guardado.
 
 ## Qué aísla cada cuenta
 
@@ -43,20 +59,40 @@ puede crearla si el registro está abierto.
   proyectos, fuentes, flujos, salidas, informes y programaciones de
   una cuenta no existen para otra.
 - Su propia carpeta de datos (`cuentas/<id>/datos/`): token de Google,
-  biblioteca de paquetes de R y temporales de ejecución de R propios.
+  llaves de fuentes cifradas por cuenta (con la maestra de entorno
+  `ETLMASTER_LLAVE_MAESTRA`, sin ella no se guardan), biblioteca de
+  paquetes de R y temporales de ejecución de R propios.
 - Su propio programador: las programaciones automáticas de cada
-  cuenta corren mientras el servidor vive, aunque nadie haya iniciado
-  sesión, y solo tocan los proyectos de esa cuenta.
+  cuenta corren en el servidor sin ventana, aunque nadie haya
+  iniciado sesión y aunque el equipo de la persona esté apagado,
+  mientras el servidor viva y la cuenta siga activa; solo tocan los
+  proyectos de esa cuenta. Si el servidor o su equipo se paran y
+  vuelven cuando han pasado 2 minutos o menos desde su hora, la
+  pasada se ejecuta entonces (margen de parada breve, como un
+  reinicio rápido); si la parada fue más larga, la vez que tocaba
+  queda omitida declarada en el historial al volver y no se
+  ejecuta de golpe. El servidor revisa periódicamente que toda
+  cuenta activa tenga su programador en marcha: reactivar una
+  cuenta por la CLI local tras desactivarla por el panel vuelve a
+  arrancar su programador sin esperar a que entre la persona ni a
+  reiniciar el servidor, y desactivarla por la CLI lo para. La hora es la del sistema del servidor,
+  y la ruta vigilada y la carpeta destino son del servidor, dentro
+  de la carpeta de datos de la cuenta: no son del disco de la
+  persona ni de otra cuenta.
 - La copia de seguridad de una cuenta solo se puede restaurar en esa
-  misma cuenta.
+  misma cuenta. El comando `etlmaster programador` es el segundo
+  plano del modo local y en modo servidor se niega explicándolo: ahí
+  el programador de cada cuenta ya corre con el servidor.
 
 ## Seguridad aplicada
 
 - Contraseñas con huella scrypt salada (biblioteca estándar, sin
   dependencias nuevas); nunca se guardan en claro.
 - Sesiones con token aleatorio en cookie `HttpOnly` y `SameSite=Lax`
-  (`Secure` cuando la petición llega por HTTPS), guardado en el
-  servidor solo como huella SHA-256 y con expiración. Cada cuenta
+  (`Secure` cuando la petición llega por HTTPS, también tras un proxy
+  de confianza), guardado en el servidor solo como huella SHA-256,
+  con expiración absoluta (24 h) y cierre tras 30 minutos sin uso
+  comprobado en el servidor, no solo en la cookie. Cada cuenta
   tiene una cota de sesiones vivas a la vez
   (`ETLMASTER_SERVIDOR_MAX_SESIONES`, 10 por defecto): entrar de
   nuevo cierra las más antiguas en vez de acumular tokens válidos.
@@ -76,10 +112,33 @@ puede crearla si el registro está abierto.
   CIDR separadas por comas); sin declararlo, todas las visitas
   comparten la IP del proxy y mandan los límites por cuenta e IP.
 - La caché de servicios por cuenta tiene cota
-  (`ETLMASTER_SERVIDOR_MAX_SERVICIOS`, 64 por defecto): el servicio
-  inactivo más antiguo se cierra y se recrea al volver a entrar;
-  mientras está fuera, sus programaciones esperan. Si muchas
-  cuentas programan a la vez, sube la cota.
+  (`ETLMASTER_SERVIDOR_MAX_SERVICIOS`, 64 por defecto) para los
+  servicios sin programador vivo: el inactivo más antiguo se cierra
+  y se recrea al volver a entrar. Un programador vivo nunca se
+  desaloja en silencio, así que con más cuentas activas que la cota
+  la caché crece hasta ellas: cada cuenta sigue programando sin
+  ventana, a cambio de más memoria en el servidor.
+- Pasadas a la misma hora sin pico sin control: como mucho
+  `ETLMASTER_SERVIDOR_MAX_PASADAS` (2 por defecto) corren a la vez
+  en todo el servidor y una por cuenta; las demás esperan turno en
+  su programador. Esperar turno no omite la pasada, solo puede
+  empezarla más tarde, y así se declara en «6 · Programar». Al
+  llegar el turno se revalida que la cuenta sigue activa.
+- La cuota de la cuenta manda también en la pasada programada: se
+  comprueba antes de traer, antes de registrar las cargas traídas
+  y antes de dejar el archivo de la carpeta destino, con el fallo
+  declarado en el historial y el aviso en el proyecto. En el
+  servidor no hay notificación del sistema para la persona ni
+  correo de aviso: el aviso de un fallo espera en la tarjeta del
+  proyecto al entrar en la cuenta, en el Dashboard y en
+  «6 · Programar» hasta la próxima pasada buena.
+- En la pasada mandan las mismas defensas del servidor: destinos
+  internos bloqueados en fuentes web/API, base de datos de archivo
+  sin conectar en el servidor, y ruta vigilada y carpeta destino
+  contenidas en la carpeta de datos de la cuenta y fuera de su
+  maquinaria interna (token de Google, R, copias), enlaces
+  simbólicos incluidos. El archivo destino en el servidor queda
+  solo para la dueña de la cuenta (permisos 0600).
 - Cabeceras de seguridad (CSP, `X-Frame-Options`, `nosniff`,
   `Referrer-Policy`, HSTS tras HTTPS), hosts permitidos explícitos y
   topes de tamaño de subida.
@@ -104,8 +163,13 @@ puede crearla si el registro está abierto.
   La clave global de API solo viaja a los destinos de
   `ETLMASTER_FUENTE_API_DESTINOS`; a cualquier otro destino no se
   envía y se avisa en llano.
-- Cada cuenta puede cambiar su contraseña desde Ajustes (cierra sus
-  demás sesiones).
+- Cada cuenta puede cambiar su contraseña desde Ajustes (exige la
+  actual, cierra sus demás sesiones y queda registrado). Si la
+  olvida, no hay correo de recuperación: administración la
+  restablece desde el panel («Restablecer la contraseña de una
+  cuenta») o con la CLI local `etlmaster restablecer-contrasena
+  <correo>`; al restablecer se cierran las sesiones de esa cuenta y
+  queda registrado quién lo hizo, sin enseñar la contraseña.
 - **Roles**: la primera cuenta que se registra es administradora
   (en instalaciones anteriores a los roles, la cuenta activa más
   antigua). El resto son usuarias. Solo una cuenta administradora
@@ -114,7 +178,8 @@ puede crearla si el registro está abierto.
   desactivar/reactivar, fijar cuota de espacio en MB (0 = sin
   límite; se aplica a subidas de llegada, importar proyecto,
   restaurar copia —por el tamaño descomprimido, no por el del ZIP—
-  y traer datos de API/URL/base de datos/Sheets) y borrar cuentas con confirmación. Nunca se
+  y traer datos de API/URL/base de datos/Sheets, y también en la
+  pasada programada y su archivo destino) y borrar cuentas con confirmación. Nunca se
   puede dejar el servidor sin una cuenta administradora activa, ni
   desactivar o borrar la propia. Una cuenta usuaria que llame a la
   API de administración recibe un 403 en llano.
@@ -122,15 +187,26 @@ puede crearla si el registro está abierto.
 ## Copia de seguridad por cuenta
 
 Desde Ajustes y ayuda, «Tu cuenta y tu copia»: descargar la copia
-(ZIP con la base SQLite consistente y los datos de la cuenta; sin
-contraseña, sin token de Google y sin R) y restaurarla en la misma
-cuenta, con validación antes de tocar nada.
+(ZIP con manifiesto de contenido y huellas, base SQLite consistente
+y los datos de la cuenta; sin contraseña, sin token de Google, sin
+llaves guardadas de fuentes y sin R), probarla sin tocar lo vivo y
+restaurarla en la misma cuenta,
+con validación entera antes de tocar nada y confirmación que enseña
+la fecha y el contenido de la copia. Al abrir la app, si la última
+copia automática de la cuenta tiene más de 24 horas se hace una en
+la carpeta de copias de la cuenta (se conservan las 7 últimas y una
+por semana hasta 4, con el sitio ocupado declarado en Ajustes); con
+la aplicación cerrada no se hacen copias. La copia no va cifrada:
+lleva los datos, incluidas personas si las hay, y se avisa al
+descargarla de guardarla como una llave. En local sin cuentas, la
+misma copia vive en Ajustes, «Copia de seguridad», para este equipo.
 
 Por línea de comandos, para administración local del servidor:
 
 ```bash
 etlmaster copia nombre@empresa.es copia-nombre.zip
 etlmaster restaurar nombre@empresa.es copia-nombre.zip
+etlmaster restablecer-contrasena nombre@empresa.es
 etlmaster desactivar-cuenta nombre@empresa.es
 etlmaster activar-cuenta nombre@empresa.es
 etlmaster cuentas
@@ -149,16 +225,37 @@ que el panel nunca quede inaccesible.
 Probable en local y en una red controlada, sí. Para abrirlo a
 internet como servicio público falta, como mínimo:
 
-- **TLS con dominio propio**: poner un proxy HTTPS (por ejemplo
-  Caddy) delante; sin HTTPS las contraseñas viajan en claro. La
-  aplicación avisa al arrancar si escucha fuera del equipo.
+- **TLS con dominio propio**: ETLMaster no trae cifrado propio y no
+  lo finge. Fuera de casa, sin HTTPS delante no salgas: las
+  contraseñas y los datos viajan en claro. La aplicación lo declara
+  en la pantalla de acceso y en Ajustes, y avisa al arrancar si
+  escucha fuera del equipo. Camino con un proxy HTTPS, paso a paso:
+  1. Consigue un dominio (por ejemplo `datos.tuempresa.es`) que
+     apunte al equipo del servidor. Esto puede costar dinero: no se
+     compra nada sin decidirlo; en casa, sin dominio, quédate en
+     este equipo o en tu wifi.
+  2. Deja ETLMaster escuchando solo en el propio equipo
+     (`ETLMASTER_HOST=127.0.0.1`, `ETLMASTER_PUERTO=8103`) y añade el
+     dominio a `ETLMASTER_HOSTS_PERMITIDOS=datos.tuempresa.es`.
+  3. Pon delante un proxy HTTPS (por ejemplo Caddy, gratuito) que
+     escuche en el dominio con certificado y reenvíe a
+     `127.0.0.1:8103`. Con Caddy, su archivo de configuración es:
+     `datos.tuempresa.es { reverse_proxy 127.0.0.1:8103 }`.
+  4. Si el proxy no está en la misma máquina, decláralo en
+     `ETLMASTER_PROXIES_CONFIABLES` (su IP o red); si está en la
+     misma, ya se le cree sin declarar nada.
+  5. Entra por `https://datos.tuempresa.es` y comprueba en Ajustes,
+     «Acceso y modo de uso», que dice que la conexión llega cifrada.
+     Si dice que no, no lo uses fuera de casa hasta arreglarlo.
 - **Correo de recuperación de contraseña** y verificación de correo:
-  hoy, si alguien olvida su contraseña, no hay autoservicio.
+  hoy no hay autoservicio; restablece administración desde el panel
+  o la CLI local, como se declara en la pantalla de acceso.
 - **Administración**: hay roles y panel (crear/borrar cuentas,
   roles, desactivar y cuotas de subida), pero no correo de
-  recuperación ni verificación de correo, y la cuota no acota lo
-  que crece dentro de la aplicación sin subir archivos (salidas e
-  informes generados).
+  recuperación ni verificación de correo, y la cuota no acota todo
+  lo que crece dentro de la aplicación sin subir archivos (salidas
+  e informes generados a mano; la pasada programada y su archivo
+  destino sí la comprueban antes de gastar).
 - **Escala**: un SQLite por cuenta va bien para un servicio modesto;
   con muchos clientes concurrentes tocaría valorar Postgres
   multi-tenant.

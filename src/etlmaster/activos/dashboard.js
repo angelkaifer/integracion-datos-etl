@@ -19,6 +19,8 @@ const PanelDashboard = (() => {
     rejilla: null,        // instancia GridStack
     graficos: [],         // instancias ECharts vivas
     historial: [],        // definiciones anteriores (deshacer, solo sesión)
+    historialVista: [],   // vistas anteriores periodo/filtro (G5 T9)
+    deshaciendoVista: false, // deshacer vista no apila otra vista
     sucioSesion: false,   // cambios de la sesión aún sin guardar
     fotoInicialSesion: null, // definición+nombre al entrar/guardar
     blancoSinGuardar: false, // panel en blanco solo local (D1 grupo 5)
@@ -34,6 +36,7 @@ const PanelDashboard = (() => {
     guiaPara: null,       // panel cuya guía se está enseñando
     guiaManual: false,    // pedida con «Repetir la visita guiada»
     guiaMinimizada: false, // pastilla sobre el contexto, mismo paso
+    guiaHechaProyectos: new Set(), // F8 G5 P4: minimizar/terminar se recuerda por proyecto
     detalleEstado: new Map(), // filas pintadas + buscador/orden por pieza
     geoEstado: new Map(), // nivel y territorio elegido por pieza mapa
     geoFilas: new Map(), // agregación visible del mapa por pieza
@@ -44,6 +47,10 @@ const PanelDashboard = (() => {
     detalleSeq: new Map(), // secuencia anti-respuestas viejas del detalle
     recalculoSeq: 0, // secuencia anti-respuestas viejas al filtrar (F3 G1)
     actualizando: new Map(), // pieza -> secuencia que la marcó (F3 G1 p.6)
+    umbralEsqueletoHasta: 0, // D3: antes de esto no se enseña esqueleto (F8 G2)
+    umbralEsqueletoSeq: 0, // token anti-temporizador viejo del umbral
+    cargaPiezasEnCurso: null, // {panelId, promesa} primera pintura en curso (F8 G3 corrección 5)
+    controlRecalculo: null, // AbortController del recálculo en curso
     compararModoPendiente: null, // modo elegido sin aplicar (no se guarda)
     compararAbierta: false, // ventana flotante de comparar (opción C)
     moviendoTeclado: false, // asa con flechas: la sincronización del gesto no duplica foto
@@ -78,6 +85,10 @@ const PanelDashboard = (() => {
     secuencia: 0, cierreAnunciado: false,
     nombrePrevisto: "", nombrePrevistoClave: "",
     nombrePrevistoSecuencia: 0, nombrePrevistoTemporizador: null,
+    // Retorno tras ir a «Qué promete ETLMaster» desde la ventana
+    // (corrección 6 G3 p.1): formato y título que se tenían, solo
+    // para reabrir en el mismo panel; nada se guarda fuera.
+    retornoCasa: null,
   };
   const MODOS = {
     panel: "Panel guiado",
@@ -90,6 +101,57 @@ const PanelDashboard = (() => {
      dejaba medio hueco en blanco a 1440 y «3 filas» parecía el
      detalle entero (última vuelta F2, F2-1/F2-17). */
   const FILAS_DETALLE_VISIBLES = 8;
+
+  /* Foco visible de verdad (corrección 2 G4 p.2/17): enfocar
+     con preventScroll dejaba el foco fuera de viewport al
+     terminar la guía (y=-520) y tras cruzar (y=938). Se enfoca
+     y se trae a la vista con el desplazamiento justo (nearest:
+     si ya se ve, la página no se mueve), respetando el
+     scroll-padding de cabecera fija. */
+  function mantenerFocoEnViewport(elemento) {
+    /* Corrección 8 F8 G4 p.2: el repintado posterior al enfoque
+       (gráfico del mapa, celda del lienzo al buscar en detalle)
+       movía la pieza y el foco enfocado quedaba fuera de
+       viewport (miga y=1813, buscador y=2353). Asentado el
+       layout, si ese mismo elemento sigue enfocado y fuera, se
+       trae al centro; si el foco ya se movió, no se roba. */
+    if (!elemento || document.activeElement !== elemento ||
+        typeof elemento.scrollIntoView !== "function") return;
+    const caja = elemento.getBoundingClientRect();
+    if (!caja.width && !caja.height) return;
+    if (caja.bottom < 0 || caja.top > window.innerHeight ||
+        caja.right < 0 || caja.left > window.innerWidth) {
+      elemento.scrollIntoView({ block: "center",
+        inline: "nearest", behavior: "instant" });
+    }
+  }
+  function enfocarVisible(elemento) {
+    if (!elemento || typeof elemento.focus !== "function") return;
+    elemento.focus({ preventScroll: true });
+    if (document.activeElement === elemento &&
+        typeof elemento.scrollIntoView === "function") {
+      /* Instantáneo y comprobado (corrección 3 F8 G4 p.2): en
+         diálogos con scroll propio el ciclo Tab dejaba el foco
+         fuera de viewport (radio de Exportar y=-392, campo tras
+         crear aviso y=-186). Si tras el desplazamiento justo
+         sigue fuera, se centra en su zona desplazable. */
+      elemento.scrollIntoView({ block: "nearest",
+        inline: "nearest", behavior: "instant" });
+      const caja = elemento.getBoundingClientRect();
+      if (caja.bottom < 0 || caja.top > window.innerHeight ||
+          caja.right < 0 || caja.left > window.innerWidth ||
+          caja.left < 0 || caja.right > window.innerWidth) {
+        elemento.scrollIntoView({ block: "center",
+          inline: "nearest", behavior: "instant" });
+      }
+      /* Y otra vez asentado el repintado que sigue al enfoque
+         (corrección 8 p.2): bajar el mapa o reajustar la celda
+         mueve la pieza después de enfocar. */
+      requestAnimationFrame(() =>
+        mantenerFocoEnViewport(elemento));
+      setTimeout(() => mantenerFocoEnViewport(elemento), 400);
+    }
+  }
 
   /* Foco que no se pierde a BODY al repintar (QA 0.11.66,
      F2-20): se captura qué control tenía el foco dentro de la
@@ -137,13 +199,19 @@ const PanelDashboard = (() => {
          (F3 G1). Su dataset ya lo identifica sin ambigüedad. */
       const esRango = claves.includes("filtroRangoDesde") ||
         claves.includes("filtroRangoHasta");
-      destino = [...candidatos].find((nodo) =>
+      /* Corrección 8 F8 G4 p.2: el «Ver» del mapa no casa por
+         dataset genérico (casaba el «Ver» de la primera
+         provincia del nivel nuevo); al bajar, el foco va a la
+         miga del nivel al que se bajó, en la rama geoVer. */
+      destino = capturado.datos.geoVer === undefined
+        ? [...candidatos].find((nodo) =>
         nodo.tagName === capturado.etiqueta &&
         claves.every((clave) => nodo.dataset[clave] === capturado.datos[clave]) &&
         (esRango || capturado.etiqueta !== "INPUT" ||
           capturado.valor === undefined ||
           nodo.value === capturado.valor) &&
-        (claves.length || (nodo.textContent || "").trim().slice(0, 80) === capturado.texto));
+        (claves.length || (nodo.textContent || "").trim().slice(0, 80) === capturado.texto))
+        : null;
       if (destino && esRango) capturado.valor = undefined;
     }
     if (!destino && capturado.datos.geoVer !== undefined) {
@@ -158,8 +226,13 @@ const PanelDashboard = (() => {
         : zona.querySelector('[data-pieza="' +
             CSS.escape(capturado.datos.geoPieza || "") + '"]');
       if (tarjetaGeo) {
-        destino = tarjetaGeo.querySelector(
-          '[data-geo-nivel="provincia"]') ||
+        /* Corrección 9 F8 G4 p.3: a municipios, la miga actual
+           (la provincia); a provincias, la miga de la comunidad,
+           que es su nivel. Visible en viewport por enfocarVisible
+           de quien restaura. */
+        destino = tarjetaGeo.querySelector("[data-geo-actual]") ||
+          tarjetaGeo.querySelector(
+            '[data-geo-nivel="provincia"]') ||
           tarjetaGeo.querySelector('[data-geo-nivel="comunidad"]');
       }
     }
@@ -207,7 +280,11 @@ const PanelDashboard = (() => {
           destino.tagName === "INPUT" && destino.type !== "checkbox") {
         destino.value = capturado.valor;
       }
-      destino.focus({ preventScroll: true });
+      /* Corrección 4 F8 G4 p.2/3: devolver el foco sin traerlo
+         a la vista dejaba el foco fuera de viewport tras cruzar
+         con Enter (y=1440 con la vista arriba). Nearest: si ya
+         se ve entero, la página no se mueve. */
+      enfocarVisible(destino);
       if (capturado.seleccion && destino.setSelectionRange) {
         try {
           destino.setSelectionRange(capturado.seleccion.inicio,
@@ -327,18 +404,74 @@ const PanelDashboard = (() => {
       "#dialogo-historial-panel, #dialogo-catalogo-dashboard, " +
       "#dialogo-plantillas-panel, #dialogo-modificar-pieza, " +
       "#dialogo-detalle-cifra, #dialogo-salir-sin-guardar, " +
-      "#dialogo-exportar-panel")
+      "#dialogo-exportar-panel, " +
+      "#dialogo-aviso-editor, " +
+      "#dialogo-centro-avisos")
       .forEach((dialogo) => { if (dialogo.open) dialogo.close(); });
     if (exportacionPanel.control) exportacionPanel.control.abort();
     const procedencia = $("dashboard-procedencia-flotante");
     if (procedencia) procedencia.hidden = true;
     flotanteProcedenciaModo = null;
   }
-  function abrirDialogoDashboard(dialogo) {
+  function abrirDialogoDashboard(dialogo, abridorExacto) {
     /* Un solo modal del dashboard a la vez (re-QA final3, T5):
        Modificar y Versiones se apilaban y al cerrar uno el otro
        seguía debajo. Abrir uno cierra los demás. */
     if (!dialogo) return;
+    /* Corrección 6 F8 G4 p.3: el retorno exacto también a la
+       vista. Al cerrar, si el foco quedó en quien abrió o cayó
+       a BODY y quien abrió sigue visible, se trae a viewport
+       sin necesitar el siguiente Tab; si otra pieza ya puso el
+       foco en su sitio (añadir, «Editar ▾» al salir, restaurar
+       repintando) no se roba, y con otro modal abierto tampoco
+       se enfoca detrás de él. */
+    /* Corrección 7 F8 G4 p.3: quien abre tras un await
+       (historial) captura su botón antes de esperar; si no,
+       el retorno caía en «Añadir una pieza». */
+    const abridor = abridorExacto &&
+        abridorExacto !== document.body
+      ? abridorExacto
+      : document.activeElement &&
+        document.activeElement !== document.body
+        ? document.activeElement : null;
+    /* Quien abrió desde un menú (historial desde «Editar ▾»)
+       queda oculto al cerrarse el menú: el retorno exacto
+       posible es el botón del menú, nunca BODY. */
+    if (abridor) dialogo._focoAbridor = abridor;
+    if (!dialogo.dataset.retornoVisibleEnlazado) {
+      dialogo.dataset.retornoVisibleEnlazado = "1";
+      dialogo.addEventListener("close", () => {
+        const destino = dialogo._focoAbridor;
+        dialogo._focoAbridor = null;
+        if (!destino) return;
+        /* Corrección 9 F8 G4 p.3: el retorno no espera a un
+           frame de pintado (en Chromium headless el rAF puede
+           no llegar y el foco quedaba en BODY tras Escape en
+           historial); asentado el cierre, si nadie puso el foco
+           en su sitio, vuelve a quien abrió. */
+        setTimeout(() => {
+          if (document.querySelector("dialog:modal")) return;
+          const activo = document.activeElement;
+          /* Corrección 11 F8 G4 p.3: solo se respeta un foco
+             visible fuera del diálogo cerrado. Un foco que
+             quedó dentro del diálogo ya cerrado o sobre el
+             abridor oculto del menú no está «puesto»: leerlo
+             como puesto dejaba BODY tras Escape en «Restaurar
+             una versión pasada». */
+          if (activo && activo !== document.body &&
+              activo !== destino && !dialogo.contains(activo) &&
+              esVisibleParaFoco(activo)) return;
+          const retorno = destinoRetornoDialogo(destino);
+          if (retorno) enfocarVisible(retorno);
+          else {
+            /* Corrección 8 F8 G4 p.3: abridor ya inexistente
+               (repintado) no deja el foco en BODY: respaldo
+               visible de la barra del panel. */
+            devolverFocoSinCaerEnBody(destino, null);
+          }
+        });
+      });
+    }
     cerrarDialogosDashboard();
     /* Ningún menú queda abierto detrás del modal (Extra). */
     if (typeof cerrarMenus === "function") cerrarMenus();
@@ -403,15 +536,129 @@ const PanelDashboard = (() => {
     if (PD.historial.length > 50) PD.historial.shift();
     actualizarDeshacer();
   }
+  function descripcionVista(filtros, interaccion) {
+    /* En llano, qué vista es: periodo, filtros, cruce y
+       comparación puestos; sin nada, todo el periodo. */
+    const puestos = [];
+    for (const filtro of filtros || []) {
+      const datos = filtro.datos || {};
+      if (datos.tipo_filtro === "periodo") {
+        if (!datos.seleccion || datos.seleccion === "todo") continue;
+        const opcion = (datos.opciones || []).find((o) =>
+          String(o.valor) === String(datos.seleccion));
+        puestos.push("periodo " + (datos.seleccion === "ultimo"
+          ? "último" : opcion ? opcion.etiqueta : datos.seleccion));
+      } else if (datos.tipo_filtro === "categoria" &&
+          Array.isArray(datos.seleccion) && datos.seleccion.length) {
+        puestos.push(String(filtro.titulo || "filtro").toLowerCase() +
+          " = " + datos.seleccion.join(", "));
+      } else if (datos.tipo_filtro === "rango" && datos.seleccion &&
+          (datos.seleccion.desde !== null &&
+            datos.seleccion.desde !== undefined ||
+           datos.seleccion.hasta !== null &&
+            datos.seleccion.hasta !== undefined)) {
+        puestos.push(String(filtro.titulo || "filtro").toLowerCase() +
+          (datos.seleccion.desde !== null &&
+            datos.seleccion.desde !== undefined
+            ? " desde " + formatoNumeroEspanol(datos.seleccion.desde)
+            : "") +
+          (datos.seleccion.hasta !== null &&
+            datos.seleccion.hasta !== undefined
+            ? " hasta " + formatoNumeroEspanol(datos.seleccion.hasta)
+            : ""));
+      }
+    }
+    const cruce = interaccion && interaccion.cruce;
+    if (cruce) {
+      puestos.push(String(cruce.columna).replaceAll("_", " ") +
+        " = " + (cruce.etiqueta || cruce.valor) +
+        (cruce.excluir ? " (el resto)" : ""));
+    }
+    const comparacion = interaccion && interaccion.comparacion;
+    if (comparacion && comparacion.modo === "categoria" &&
+        comparacion.valor) {
+      puestos.push("comparar frente a " + comparacion.valor);
+    } else if (comparacion && comparacion.modo === "objetivo" &&
+        comparacion.objetivo !== null &&
+        comparacion.objetivo !== undefined) {
+      puestos.push("comparar contra el objetivo " +
+        formatoNumeroEspanol(comparacion.objetivo));
+    }
+    return puestos.length ? puestos.join("; ")
+      : "todo el periodo, sin filtros";
+  }
+  function vistaDeshacible() {
+    if (!PD.panel) return null;
+    for (let i = PD.historialVista.length - 1; i >= 0; i -= 1) {
+      const entrada = PD.historialVista[i];
+      if (entrada.proyectoId === estado.proyectoId &&
+          entrada.panelId === PD.panel.id) return entrada;
+    }
+    return null;
+  }
   function actualizarDeshacer() {
     const boton = $("dashboard-deshacer");
-    if (boton) boton.disabled = !(PD.editando && PD.historial.length);
+    if (!boton) return;
+    if (PD.editando) {
+      boton.disabled = !PD.historial.length;
+      boton.textContent = "Deshacer";
+      boton.title = "Deshacer el último cambio de esta sesión " +
+        "de edición (Ctrl+Z)";
+      boton.setAttribute("aria-label", boton.title);
+      return;
+    }
+    const entrada = vistaDeshacible();
+    if (entrada) {
+      boton.disabled = false;
+      boton.textContent = "Deshacer: volver a " + entrada.etiqueta;
+      boton.title = "Deshacer el último cambio de periodo, un " +
+        "filtro o un cruce y volver a " + entrada.etiqueta +
+        " (Ctrl+Z)";
+      boton.setAttribute("aria-label", boton.title);
+    } else {
+      boton.disabled = true;
+      boton.textContent = "Deshacer";
+      boton.title = "Deshace el último cambio de periodo, un " +
+        "filtro o un cruce; la composición guardada no la " +
+        "deshace: para eso, restaura una versión pasada " +
+        "desde «Editar panel» (Ctrl+Z)";
+      boton.setAttribute("aria-label", boton.title);
+    }
   }
   function deshacer() {
     if (!PD.editando) {
-      anunciar("Deshacer solo vale dentro de una sesión de edición. " +
-        "Para volver a un estado guardado, restaura una versión pasada.");
-      return;
+      const entrada = vistaDeshacible();
+      if (!entrada) {
+        anunciar("No hay cambio de periodo, filtro o cruce que " +
+          "deshacer. La composición guardada no se deshace así: " +
+          "para volver a un estado guardado, restaura una " +
+          "versión pasada desde «Editar panel».");
+        return;
+      }
+      PD.historialVista.splice(
+        PD.historialVista.indexOf(entrada), 1);
+      PD.deshaciendoVista = true;
+      actualizarDeshacer();
+      const promesa = aplicarInteraccion((def) => {
+        def.filtros = JSON.parse(JSON.stringify(entrada.filtros));
+        def.arranque = def.arranque || {};
+        if (entrada.interaccion) {
+          def.arranque.interaccion = JSON.parse(
+            JSON.stringify(entrada.interaccion));
+        } else {
+          delete def.arranque.interaccion;
+        }
+      }, afectadasArranque(null),
+      "Deshecho: vuelves a " + entrada.etiqueta);
+      return Promise.resolve(promesa).then((resultado) => {
+        PD.deshaciendoVista = false;
+        if (resultado === false) {
+          // No se pudo volver: la vista sigue deshacible.
+          PD.historialVista.push(entrada);
+        }
+        actualizarDeshacer();
+        return resultado;
+      });
     }
     const anterior = PD.historial.pop();
     if (!anterior) return;
@@ -751,13 +998,12 @@ const PanelDashboard = (() => {
       const detalleLlano = detalleErrorLlano(error);
       PD.errorGuardado = true;
       marcarGuardado("No se ha podido guardar: " + detalleLlano);
-      mensaje("mensaje-informes",
+      mensajeFalloLimite(
         "No se ha podido guardar: " + detalleLlano +
         " Tu composición sigue en pantalla, sin perder nada: " +
         (PD.editando
           ? "pulsa «Guardar» para volver a intentarlo."
-          : "se volverá a intentar al guardar el panel."),
-        "fallo");
+          : "se volverá a intentar al guardar el panel."));
       return false;
     }
   }
@@ -882,32 +1128,123 @@ const PanelDashboard = (() => {
     };
     return corto[nombre] || nombre;
   }
+  function tituloVisiblePieza(pieza) {
+    /* Título que se enseña: en el mapa dice el nivel mirado
+       (corrección 5 F8 G4 p.6, vecino: aria, resumen y tabla
+       exacta decían «comunidades» mirando municipios). El
+       guardado no se reescribe y el manual se respeta. */
+    let titulo = (pieza.datos && pieza.datos.extras &&
+      pieza.datos.extras.titulo_visible) || pieza.titulo;
+    const receta = (pieza.opciones && pieza.opciones.arranque) || {};
+    if (pieza.datos && pieza.datos.extras && pieza.datos.extras.geo &&
+        !receta.titulo_manual) {
+      const nivel = (PD.geoEstado.get(pieza.id) || {}).nivel ||
+        "comunidad";
+      const enMuestra = /en la muestra/.test(titulo || "");
+      titulo = "¿Dónde pasa? Mapa por " +
+        (nivel === "provincia" ? "provincias"
+          : nivel === "municipio" ? "municipios" : "comunidades") +
+        (enMuestra ? " (en la muestra)" : "");
+    }
+    return titulo;
+  }
   function conclusionGrafico(pieza, datos, cifra, corta) {
     /* Resumen visible con nombres muy largos acortados (D3 QA
        ciega 0.11.105): el nombre entero sigue en el aria-label,
-       la leyenda/lista, la procedencia y la tabla exacta. */
+       la leyenda/lista, la procedencia y la tabla exacta.
+       Corrección 1 G4 p.6: los empates se dicen enteros
+       («Málaga mayor» escondía a Granada empatada) y la
+       dispersión concluye en llano, nunca como categorías. */
     const acorta = (texto) => corta
       ? nombreDistinguible(texto, 30) : String(texto);
-    /* G6A (F2-22): conclusión en llano desde los mismos puntos
-       exactos que pinta el gráfico y que lleva su tabla; nunca
-       una cifra nueva ni un total donde la agregación no suma. */
-    if (datos.tipo_grafico === "mapa_calor") {
-      /* La cifra del calor vive en extras.valor; y es la segunda
-         categoría. Sin esto la conclusión decía «sin valores»
-         con el mapa lleno (parcial QA grupo 6). */
-      const celdas = (datos.puntos || []).filter((punto) =>
-        punto.extras && punto.extras.valor !== null &&
-        punto.extras.valor !== undefined &&
-        Number.isFinite(Number(punto.extras.valor)));
-      if (!celdas.length) return "Sin valores que resumir en el periodo que miras.";
-      const mayorC = celdas.reduce((a, b) =>
-        Number(b.extras.valor) > Number(a.extras.valor) ? b : a);
-      const menorC = celdas.reduce((a, b) =>
-        Number(b.extras.valor) < Number(a.extras.valor) ? b : a);
-      return mayorC.x + " · " + mayorC.y + " es la celda mayor con " +
-        cifra(mayorC.extras.valor) + " y " + menorC.x + " · " + menorC.y +
-        " la menor con " + cifra(menorC.extras.valor) + ", en " +
-        celdas.length + (celdas.length === 1 ? " celda." : " celdas.");
+    const lista = (nombres) => nombres.length <= 1
+      ? (nombres[0] || "")
+      : nombres.slice(0, -1).join(", ") + " y " +
+        nombres[nombres.length - 1];
+    /* Corrección 6 F8 G4 p.6: apiladas y calor enseñan 20×12 en
+       el gráfico, pero mayor/menor y empates miran todas las
+       combinaciones reales (extras.combinaciones del productor);
+       si se enseñan menos de las que hay, se declara cuántas de
+       cuántas. Sin extras (foto vieja) se concluye sobre los
+       puntos enseñados, sin inventar totales. */
+    const combinaciones = datos.extras &&
+      datos.extras.combinaciones;
+    const cuenta = (n) => String(n)
+      .replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+    const notaEnsenadas = combinaciones &&
+        combinaciones.ensenadas < combinaciones.total
+      ? "; el gráfico enseña " + cuenta(combinaciones.ensenadas) +
+        " de " + cuenta(combinaciones.total) + " combinaciones"
+      : "";
+    if (datos.tipo_grafico === "mapa_calor" ||
+        datos.tipo_grafico === "barras_apiladas") {
+      const esCalor = datos.tipo_grafico === "mapa_calor";
+      const ensenados = (datos.puntos || []).map((punto) => ({
+        nombre: String(punto.x) + " · " +
+          (esCalor ? punto.y : punto.serie),
+        valor: esCalor
+          ? (punto.extras ? punto.extras.valor : null) : punto.y,
+      })).filter((punto) => punto.valor !== null &&
+        punto.valor !== undefined &&
+        Number.isFinite(Number(punto.valor)));
+      const mayor = combinaciones && combinaciones.mayor
+        ? { valor: Number(combinaciones.mayor.valor),
+            nombres: combinaciones.mayor.nombres.map(
+              (par) => par[0] + " · " + par[1]) }
+        : null;
+      const menor = combinaciones && combinaciones.menor
+        ? { valor: Number(combinaciones.menor.valor),
+            nombres: combinaciones.menor.nombres.map(
+              (par) => par[0] + " · " + par[1]) }
+        : null;
+      if (!mayor && !ensenados.length) {
+        return "Sin valores que resumir en el periodo que miras.";
+      }
+      const extremoReal = (extremo, etiqueta, etiquetaEmpate) =>
+        extremo.nombres.length === 1
+          ? extremo.nombres[0] + " " + etiqueta +
+            " (" + cifra(extremo.valor) + ")"
+          : lista(extremo.nombres) + " empatan como " +
+            (etiquetaEmpate || etiqueta) +
+            " (" + cifra(extremo.valor) + " cada una)";
+      if (mayor && menor) {
+        const total = combinaciones.total;
+        if (mayor.valor === menor.valor) {
+          return "Todas las combinaciones empatan a " +
+            cifra(mayor.valor) + " en " + cuenta(total) +
+            (total === 1 ? " combinación" : " combinaciones") +
+            notaEnsenadas + ".";
+        }
+        return extremoReal(mayor, esCalor
+            ? "es la celda mayor" : "mayor",
+            esCalor ? "la celda mayor" : "mayor") + ", " +
+          extremoReal(menor, esCalor
+            ? "la celda menor" : "menor") +
+          " en " + cuenta(total) +
+          (total === 1 ? " combinación" : " combinaciones") +
+          notaEnsenadas + ".";
+      }
+      const valores = ensenados.map((p) => Number(p.valor));
+      const mayorV = Math.max(...valores);
+      const menorV = Math.min(...valores);
+      if (mayorV === menorV) {
+        return "Todas las combinaciones empatan a " +
+          cifra(mayorV) + " en " + ensenados.length +
+          (ensenados.length === 1
+            ? " combinación." : " combinaciones.");
+      }
+      return extremoReal({ valor: mayorV, nombres: ensenados
+            .filter((p) => Number(p.valor) === mayorV)
+            .map((p) => p.nombre) },
+          esCalor ? "es la celda mayor" : "mayor",
+          esCalor ? "la celda mayor" : "mayor") + ", " +
+        extremoReal({ valor: menorV, nombres: ensenados
+            .filter((p) => Number(p.valor) === menorV)
+            .map((p) => p.nombre) },
+          esCalor ? "la celda menor" : "menor") +
+        " en " + ensenados.length +
+        (ensenados.length === 1
+          ? " combinación." : " combinaciones.");
     }
     if (datos.tipo_grafico === "mapa_puntos") {
       const pts = (datos.puntos || []).filter((punto) =>
@@ -927,38 +1264,130 @@ const PanelDashboard = (() => {
       punto.y !== null && punto.y !== undefined &&
       Number.isFinite(Number(punto.y)));
     if (!puntos.length) return "Sin valores que resumir en el periodo que miras.";
-    const mayor = puntos.reduce((a, b) => Number(b.y) > Number(a.y) ? b : a);
-    const menor = puntos.reduce((a, b) => Number(b.y) < Number(a.y) ? b : a);
+    const mayorY = Math.max(...puntos.map((p) => Number(p.y)));
+    const menorY = Math.min(...puntos.map((p) => Number(p.y)));
     const nombre = (punto) => acorta(String(punto.x) +
       (punto.serie && punto.serie !== pieza.titulo ? " · " + punto.serie : ""));
+    const extremo = (listaPuntos, valor, etiqueta, cada) => {
+      const empatadas = listaPuntos
+        .filter((p) => Number(p.y) === valor).map(nombre);
+      return empatadas.length === 1
+        ? empatadas[0] + " " + etiqueta + " (" + cifra(valor) + ")"
+        : lista(empatadas) + " empatan como " + etiqueta +
+          " (" + cifra(valor) + " " + (cada || "cada una") + ")";
+    };
+    /* Nivel real del mapa mirado (corrección 5 F8 G4 p.6): el
+       resumen nombra comunidad/provincia/municipio según el
+       nivel, con género y singular/plural; sin nivel declarado
+       (otros gráficos) no se inventa ninguno. */
+    const nivelMapa = datos.tipo_grafico === "mapa"
+      ? ({ comunidad: { singular: "comunidad",
+            plural: "comunidades", articulo: "la única",
+            todas: "Todas las comunidades", cada: "cada una" },
+          provincia: { singular: "provincia",
+            plural: "provincias", articulo: "la única",
+            todas: "Todas las provincias", cada: "cada una" },
+          municipio: { singular: "municipio",
+            plural: "municipios", articulo: "el único",
+            todas: "Todos los municipios", cada: "cada uno" } }
+        [datos.nivel_geo] || { singular: "comunidad",
+          plural: "comunidades", articulo: "la única",
+          todas: "Todas las comunidades", cada: "cada una" })
+      : null;
+    if (datos.tipo_grafico === "dispersion") {
+      const pares = puntos
+        .filter((p) => Number.isFinite(Number(p.x)))
+        .map((p) => [Number(p.x), Number(p.y)]);
+      if (!pares.length) return "Sin puntos que resumir en el periodo que miras.";
+      const columnaX = datos.columna_x || "la primera cifra";
+      const columnaY = datos.columna_y || "la segunda cifra";
+      const xs = pares.map((par) => par[0]);
+      const ys = pares.map((par) => par[1]);
+      const numeroX = (valor) => Number(valor).toLocaleString("es-ES",
+        { maximumFractionDigits: 2 });
+      /* Corrección 7 F8 G4 p.5/6/18: rangos y medias miran las
+         filas reales del recorte (extras.dispersion del
+         productor), no la muestra enseñada; la muestra se
+         declara. Sin extras (foto vieja) se concluye sobre los
+         puntos enseñados, sin inventar totales. Espejo del HTML. */
+      const real = datos.extras && datos.extras.dispersion;
+      const cuenta = (n) => String(n)
+        .replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+      const ensenados = real ? Number(real.ensenados) : pares.length;
+      const xMin = real ? Number(real.x_min) : Math.min(...xs);
+      const xMax = real ? Number(real.x_max) : Math.max(...xs);
+      const yMin = real ? Number(real.y_min) : Math.min(...ys);
+      const yMax = real ? Number(real.y_max) : Math.max(...ys);
+      let texto = cuenta(ensenados) +
+        (ensenados === 1 ? " punto" : " puntos") +
+        (real && real.muestra
+          ? " de muestra repartida de " + cuenta(real.filas) +
+            " filas con las dos cifras"
+          : ", uno por fila") +
+        ": " + columnaX + " entre " +
+        numeroX(xMin) + " y " + numeroX(xMax) +
+        ", y " + columnaY + " entre " + cifra(yMin) +
+        " y " + cifra(yMax) + ".";
+      let mediaBaja = null;
+      let mediaAlta = null;
+      let relacion = null;
+      if (real) {
+        mediaBaja = real.media_baja;
+        mediaAlta = real.media_alta;
+        relacion = real.relacion;
+      } else if (pares.length >= 4 && xMax > xMin) {
+        const ordenados = [...pares].sort((a, b) => a[0] - b[0]);
+        const mitad = Math.floor(ordenados.length / 2);
+        const baja = ordenados.slice(0, mitad);
+        const alta = ordenados.slice(mitad);
+        const media = (grupo) =>
+          grupo.reduce((suma, par) => suma + par[1], 0) / grupo.length;
+        mediaBaja = media(baja);
+        mediaAlta = media(alta);
+        const rango = yMax - yMin;
+        if (rango && Math.abs(mediaAlta - mediaBaja) > 0.1 * rango) {
+          relacion = mediaAlta > mediaBaja ? "mayor" : "menor";
+        }
+      }
+      const totalPares = real ? Number(real.filas) : pares.length;
+      if (mediaBaja !== null && mediaBaja !== undefined &&
+          mediaAlta !== null && mediaAlta !== undefined &&
+          totalPares >= 4 && xMax > xMin) {
+        if (relacion) {
+          texto += " Cuando " + columnaX + " es mayor, " + columnaY +
+            " tiende a ser " + relacion +
+            " (media " + cifra(mediaAlta) + " frente a " +
+            cifra(mediaBaja) + " en la mitad baja).";
+        } else {
+          texto += " No se ve una relación clara entre " + columnaX +
+            " y " + columnaY + " en estos puntos.";
+        }
+      }
+      return texto;
+    }
     if (datos.tipo_grafico === "linea") {
       const primero = puntos[0]; const ultimo = puntos[puntos.length - 1];
       const direccion = Number(ultimo.y) > Number(primero.y) ? "Sube"
         : Number(ultimo.y) < Number(primero.y) ? "Baja" : "Se mantiene";
       return direccion + " de " + cifra(primero.y) + " (" + nombre(primero) +
         ") a " + cifra(ultimo.y) + " (" + nombre(ultimo) + "); máximo " +
-        cifra(mayor.y) + " en " + nombre(mayor) + " y mínimo " +
-        cifra(menor.y) + " en " + nombre(menor) + ".";
-    }
-    if (datos.tipo_grafico === "dispersion") {
-      const xs = puntos.map((punto) => Number(punto.x)).filter(Number.isFinite);
-      const numeroX = (valor) => Number(valor).toLocaleString("es-ES",
-        { maximumFractionDigits: 2 });
-      const rangoX = xs.length
-        ? " entre " + numeroX(Math.min(...xs)) + " y " +
-          numeroX(Math.max(...xs)) : "";
-      return puntos.length + (puntos.length === 1 ? " punto" : " puntos") +
-        rangoX + "; el mayor valor es " + cifra(mayor.y) + ".";
+        cifra(mayorY) + " en " +
+        lista(puntos.filter((p) => Number(p.y) === mayorY).map(nombre)) +
+        " y mínimo " + cifra(menorY) + " en " +
+        lista(puntos.filter((p) => Number(p.y) === menorY).map(nombre)) + ".";
     }
     if (datos.tipo_grafico === "anillo") {
       const total = puntos.reduce((suma, punto) => suma + Number(punto.y), 0);
-      const pct = total ? " (" + (100 * Number(mayor.y) / total)
-        .toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " % del total)" : "";
-      return nombre(mayor) + " lidera: " + cifra(mayor.y) + pct + ".";
+      const lideres = puntos.filter((p) => Number(p.y) === mayorY);
+      const pct = total ? " (" + (100 * mayorY / total)
+        .toLocaleString("es-ES", { maximumFractionDigits: 1 }) +
+        " % del total" + (lideres.length > 1 ? " cada una)" : ")") : "";
+      if (lideres.length > 1) {
+        return lista(lideres.map(nombre)) + " empatan en cabeza: " +
+          cifra(mayorY) + " cada una" + pct + ".";
+      }
+      return nombre(lideres[0]) + " lidera: " + cifra(mayorY) + pct + ".";
     }
-    /* «Otros» es el resto agrupado, no una categoría: mayor y
-       menor salen de las nombradas y «Otros» se dice aparte
-       (QA entera, «Además»). */
     const nombradas = puntos.filter((punto) => String(punto.x) !== "Otros");
     const otros = puntos.find((punto) => String(punto.x) === "Otros");
     if (otros && nombradas.length) {
@@ -967,38 +1396,51 @@ const PanelDashboard = (() => {
           ") es la única categoría nombrada; «Otros» " +
           cifra(otros.y) + ".";
       }
-      const mayorN = nombradas.reduce((a, b) =>
-        Number(b.y) > Number(a.y) ? b : a);
-      const menorN = nombradas.reduce((a, b) =>
-        Number(b.y) < Number(a.y) ? b : a);
-      return nombre(mayorN) + " mayor (" + cifra(mayorN.y) + "), " +
-        nombre(menorN) + " menor (" + cifra(menorN.y) +
-        ") entre " + nombradas.length + "; «Otros» " + cifra(otros.y) + ".";
+      const mayorN = Math.max(...nombradas.map((p) => Number(p.y)));
+      const menorN = Math.min(...nombradas.map((p) => Number(p.y)));
+      if (mayorN === menorN) {
+        return "Todas las categorías nombradas empatan a " +
+          cifra(mayorN) + " entre " + nombradas.length +
+          "; «Otros» " + cifra(otros.y) + ".";
+      }
+      return extremo(nombradas, mayorN, "mayor") + ", " +
+        extremo(nombradas, menorN, "menor") +
+        " entre " + nombradas.length + "; «Otros» " + cifra(otros.y) + ".";
     }
-    /* D4 re-QA 0.11.102: una sola categoría/comunidad con datos
-       no es mayor y menor a la vez; y las categorías sin datos
-       cuentan en el total de la lista (20 listadas, 19 con
-       datos: el resumen decía «en 19 categorías»). */
     const todasCategorias = new Set(
       (datos.puntos || []).map((punto) => String(punto.x)));
     const sinDatos = [...todasCategorias].filter((categoria) =>
       !puntos.some((punto) => String(punto.x) === categoria)).length;
     if (puntos.length === 1) {
-      const queEs = datos.tipo_grafico === "mapa"
-        ? "la única comunidad con datos" : "la única categoría con datos";
-      return nombre(mayor) + " (" + cifra(mayor.y) + ") es " + queEs +
+      const queEs = nivelMapa
+        ? nivelMapa.articulo + " " + nivelMapa.singular + " con datos"
+        : "la única categoría con datos";
+      return nombre(puntos[0]) + " (" + cifra(mayorY) + ") es " + queEs +
         (sinDatos
           ? ", de " + todasCategorias.size + " en la lista (" +
             sinDatos + " sin datos)."
           : ".");
     }
+    if (mayorY === menorY) {
+      return (nivelMapa ? nivelMapa.todas + " empatan: "
+          : "Todas empatan: ") + lista(puntos.map(nombre)) +
+        " (" + cifra(mayorY) + " " +
+        (nivelMapa ? nivelMapa.cada : "cada una") + ")" +
+        (datos.tipo_grafico !== "mapa" && todasCategorias.size > 1
+          ? " en " + todasCategorias.size + " categorías" +
+            (sinDatos ? " (" + sinDatos + " sin datos)." : ".")
+          : ".");
+    }
     if (datos.tipo_grafico === "mapa") {
-      return nombre(mayor) + " mayor (" + cifra(mayor.y) + "), " +
-        nombre(menor) + " menor (" + cifra(menor.y) + ")" +
+      return extremo(puntos, mayorY, "mayor", nivelMapa.cada) + ", " +
+        extremo(puntos, menorY, "menor", nivelMapa.cada) +
+        ", entre " + puntos.length + " " +
+        (puntos.length === 1 ? nivelMapa.singular
+          : nivelMapa.plural) +
         (sinDatos ? ", con " + sinDatos + " sin datos." : ".");
     }
-    return nombre(mayor) + " mayor (" + cifra(mayor.y) + "), " +
-      nombre(menor) + " menor (" + cifra(menor.y) + ")" +
+    return extremo(puntos, mayorY, "mayor") + ", " +
+      extremo(puntos, menorY, "menor") +
       (todasCategorias.size > 1
         ? " en " + todasCategorias.size + " categorías" +
           (sinDatos ? " (" + sinDatos + " sin datos)." : ".")
@@ -1014,6 +1456,28 @@ const PanelDashboard = (() => {
     const corto = datos.extras && datos.extras.resumen_corto;
     const visible = typeof corto === "string" ? corto : datos.resumen;
     if (visible) partes.push(visible);
+    /* Durante un cruce el resumen declara qué reparto describe
+       (vecino re-QA 0.11.214 p.6): la pieza origen enseña el
+       reparto completo sin su propio cruce, que filtra el
+       resto; las demás ya van filtradas por él. El mapa se
+       recalcula también en origen, así que va filtrado. */
+    const cruceResumen = interaccionActual().cruce;
+    const recetaResumen = (pieza.opciones &&
+      pieza.opciones.arranque) || {};
+    if (cruceResumen && recetaResumen.rol) {
+      const queCruce = "«" +
+        String(cruceResumen.columna).replaceAll("_", " ") + " = " +
+        (cruceResumen.etiqueta || cruceResumen.valor) + "»";
+      const esOrigenCompleto = cruceResumen.pieza_id === pieza.id &&
+        recetaResumen.rol !== "geo" &&
+        recetaResumen.subtipo !== "mapa" &&
+        datos.tipo_grafico !== "mapa";
+      partes.push(esOrigenCompleto
+        ? "Este reparto es el completo, sin aplicar el cruce " +
+          "puesto (" + queCruce + "), que filtra el resto del panel."
+        : "Este reparto ya va filtrado por el cruce puesto (" +
+          queCruce + ").");
+    }
     if (pista) partes.push(pista.trim());
     return '<p class="resumen-grafico" id="resumen-grafico-' +
       escapar(pieza.id) + '"' +
@@ -1023,12 +1487,13 @@ const PanelDashboard = (() => {
       ' <button type="button" class="boton-cifras-exactas" ' +
       'data-cifras-exactas="' + escapar(pieza.id) +
       '" aria-haspopup="dialog" aria-label="Ver cifras exactas en tabla de «' +
-      escapar(pieza.titulo) + '»">Ver cifras exactas en tabla</button></p>';
+      escapar(tituloVisiblePieza(pieza)) +
+      '»">Ver cifras exactas en tabla</button></p>';
   }
   function etiquetaGrafico(pieza, datos, cifra) {
     const clase = datos.tipo_grafico === "mapa_puntos" ? "Mapa de puntos"
       : datos.tipo_grafico === "mapa_calor" ? "Mapa de calor" : "Gráfico";
-    return clase + " «" + pieza.titulo + "». " +
+    return clase + " «" + tituloVisiblePieza(pieza) + "». " +
       conclusionGrafico(pieza, datos, cifra) +
       (datos.resumen ? " " + datos.resumen : "") +
       " Las cifras exactas están en la tabla de «Ver cifras exactas en tabla» y de «De dónde sale».";
@@ -1046,10 +1511,19 @@ const PanelDashboard = (() => {
         '">' + escapar(nombreCortoGeo(estadoGeo.comunidadNombre)) + "</button>");
     }
     if (estadoGeo.provinciaNombre && nivelDatos === "municipio") {
-      migas.push('<span aria-current="page">' +
+      /* Corrección 9 F8 G4 p.3: la miga del nivel actual
+         (municipios de esta provincia) es enfocable con
+         tabindex -1 para recibir el foco al bajar; sin esto el
+         foco caía a la miga anterior (la comunidad). No es una
+         parada Tab nueva: solo destino del retorno. */
+      migas.push('<span aria-current="page" tabindex="-1" ' +
+        'data-geo-actual="1">' +
         escapar(estadoGeo.provinciaNombre) + "</span>");
     }
     const recetaGeo = (pieza.opciones && pieza.opciones.arranque) || {};
+    const grupoGeo = pieza.id + "-mapa";
+    const hayBotonesGeo = filasGeo.length &&
+      (puedeProfundizar || !PD.editando);
     const filas = filasGeo.map((fila, indice) => {
       const elegidaGeo = esCruceElegido(recetaGeo.columna,
         fila.valoresOriginales[0], fila.nombre, fila.valoresOriginales);
@@ -1064,7 +1538,8 @@ const PanelDashboard = (() => {
         ? '<button type="button" class="boton secundario" data-geo-ver="' +
           indice + '" data-geo-pieza="' + escapar(pieza.id) +
           '" aria-label="Ver dentro de ' + escapar(fila.nombre) +
-          '">Ver</button>' : "") +
+          '"' + attrsRoving(grupoGeo, indice === 0) +
+          '>Ver</button>' : "") +
       /* Editando no se filtra (parcial 13 QA Grupo 5 F3):
          «Filtrar» fuera en edición, como «Filas»; «Ver» baja
          de nivel sin filtrar y se queda. */
@@ -1073,12 +1548,15 @@ const PanelDashboard = (() => {
       indice + '" data-geo-pieza="' + escapar(pieza.id) +
       '" aria-pressed="' + String(elegidaGeo) +
       '" aria-label="Filtrar por ' + escapar(fila.nombre) +
-      '">Filtrar</button>') +
+      '"' + attrsRoving(grupoGeo,
+        indice === 0 && !puedeProfundizar) +
+      '>Filtrar</button>') +
       (recetaGeo.columna && !PD.editando
         ? htmlBotonFilas(pieza.id,
             { columna: recetaGeo.columna,
               valores: fila.valoresOriginales },
-            fila.nombre, cifra(fila.valor))
+            fila.nombre, cifra(fila.valor),
+            { grupo: grupoGeo, parada: false })
         : "") + "</div>";
     }).join("");
     const noRec = (estadoGeo.nivel === "comunidad"
@@ -1089,6 +1567,7 @@ const PanelDashboard = (() => {
       ')</span><span class="desglose-valor">' + escapar(cifra(n.valor)) +
       "</span></div>").join("");
     const datosNivel = { ...(pieza.datos || {}), tipo_grafico: "mapa",
+      nivel_geo: estadoGeo.nivel,
       puntos: filasGeo.map((fila) => ({
         x: nombreCortoGeo(fila.nombre), y: fila.valor })) };
     return '<nav class="mapa-migas" aria-label="Nivel del mapa">' +
@@ -1098,8 +1577,15 @@ const PanelDashboard = (() => {
       escapar(etiquetaGrafico(pieza, datosNivel, cifra)
         .replace(/^Gráfico/, "Mapa")) +
       ' Las cifras exactas también están en la tabla siguiente."></div>' +
-      '<div class="desglose-lista mapa-tabla" tabindex="0" role="region" ' +
-      'aria-label="Tabla del mapa «' + escapar(pieza.titulo) + '">' +
+      '<div class="desglose-lista mapa-tabla"' +
+      (hayBotonesGeo ? "" : ' tabindex="0"') + ' role="region" ' +
+      'aria-label="Tabla del mapa «' +
+      escapar(tituloVisiblePieza(pieza)) + '»' +
+      (hayBotonesGeo
+        ? ": " + filasGeo.length + " territorios, una parada Tab " +
+          "y flechas para moverte entre ellos" : "") + '">' +
+      (hayBotonesGeo ? htmlAyudaRoving(grupoGeo, filasGeo.length)
+        : "") +
       filas + noRec + "</div></div>" +
       resumenGraficoHtml(pieza, datosNivel, cifra, nota) +
       '<p class="suave mapa-fuente">' + escapar(geo.fuente || "") + "</p>";
@@ -1205,7 +1691,10 @@ const PanelDashboard = (() => {
        La tabla completa y la ampliada siguen a ancho natural. */
     const compacta = Boolean(ordenable && ordenable.compacta);
     let html = '<table class="datos' +
-      (compacta ? " detalle-compacta" : "") + '">';
+      (compacta ? " detalle-compacta" : "") + '">' +
+      (ordenable && ordenable.caption
+        ? "<caption>" + escapar(ordenable.caption) + "</caption>"
+        : "");
     if (compacta && (columnas || []).length) {
       const peso = (columna) => {
         const s = sem[columna.nombre] || {};
@@ -1253,7 +1742,10 @@ const PanelDashboard = (() => {
           'data-orden-detalle="' + escapar(ordenable.piezaId) +
           '" data-orden-columna="' + escapar(columna.nombre) +
           '" aria-label="Ordenar por ' + escapar(nombreCol) +
-          " " + siguiente + '">' + etiquetaCol +
+          " " + siguiente +
+          (ordenable.contexto ? " " + escapar(ordenable.contexto)
+            : ordenable.titulo ? " en «" + escapar(ordenable.titulo) + "»" : "") +
+          '">' + etiquetaCol +
           (esOrdenada
             ? ' <span aria-hidden="true">' +
               (orden.direccion === "desc" ? "▼" : "▲") + "</span>"
@@ -1319,6 +1811,15 @@ const PanelDashboard = (() => {
     } else if (totales && totales.completo) {
       numFilas = totales.filas;
       sumas = totales.sumas || {};
+    } else if (datos.extras && datos.extras.muestra_limite) {
+      /* Corrección 3 G3 p.6/p.14: la página (100) no es la muestra
+         declarada (1.000); se dicen las dos, como en la banda. */
+      const muestra = datos.extras.muestra_limite;
+      const fmt = (n) => String(Number(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+      return "En la muestra declarada de " + fmt(muestra.filas_muestra) +
+        " filas de " + fmt(muestra.filas_reales) + " reales se " +
+        "enseñan " + fmt(muestra.filas_pagina) +
+        "; el total real no se presenta desde la muestra";
     } else if (totales && !totales.completo) {
       return "Total de lo visible: muestra guardada de " +
         (datos.filas || []).length + " filas; el total real no se " +
@@ -1420,6 +1921,38 @@ const PanelDashboard = (() => {
   }
   function contenidoPropia(pieza) {
     const datos = pieza.datos || {};
+    if (datos.calculando) {
+      /* Umbral anti-parpadeo D3 también dentro de la tarjeta
+         (corrección 2 G2 p.3): antes de 400 ms desde el inicio
+         de la carga se reserva el hueco sin forma ni texto; si
+         la cifra llega antes, el esqueleto no se enseña nunca. */
+      if (Date.now() < PD.umbralEsqueletoHasta) {
+        return '<div class="pieza-calculando ' +
+          'pieza-calculando-espera" aria-hidden="true"></div>';
+      }
+      /* Primera pintura por pieza (corrección G2 p.4/p.13): el
+         esqueleto vive dentro de la tarjeta real, en su hueco, y
+         la cifra lo sustituye sin mover vecinos. Sin marca
+         «Actualizando…» encima: tapaba el título (p.1). */
+      const receta = (pieza.opciones && pieza.opciones.arranque) || {};
+      const filas = filasConocidasPanel();
+      return '<div class="pieza-calculando" role="status">' +
+        formaEsqueletoHtml(pieza.tipo, receta.subtipo, receta.rol) +
+        '<p class="esqueleto-texto">' +
+        escapar(textoCalculandoFilas(filas)) + " " +
+        escapar(textoRestoPanel(pieza.id)) + "</p></div>";
+    }
+    if (datos.error_calculo) {
+      /* Error en su hueco (corrección G2 p.10): aviso llano con
+         salida, sin tumbar el panel ni enseñar detalle crudo. */
+      return '<div class="aviso-caja pieza-aviso" role="alert">' +
+        "<p><strong>Esta pieza no se ha podido calcular.</strong> " +
+        escapar(datos.texto || "La aplicación no ha respondido.") +
+        " El resto del panel sigue igual y no se ha perdido nada.</p>" +
+        '<span class="fila-botones"><button type="button" ' +
+        'class="boton" data-reintentar-pieza="' + escapar(pieza.id) +
+        '">Reintentar esta pieza</button></span></div>';
+    }
     if (datos.aviso) {
       const esperaR = datos.motivo === "espera_r" ||
         (typeof esAvisoFaltaR === "function" && esAvisoFaltaR(datos.texto));
@@ -1560,7 +2093,8 @@ const PanelDashboard = (() => {
             pieza.opciones.arranque.rol
           ? '<button type="button" class="boton secundario" ' +
             'data-detalle-cifra="' + escapar(pieza.id) +
-            '" aria-label="Ver las filas detrás de esta cifra">Ver filas detrás</button>'
+            '" aria-label="Ver filas detrás de «' +
+            escapar(pieza.titulo) + '»">Ver filas detrás</button>'
           : "") +
         semaforo +
         (datos.etiqueta ? '<span class="suave">' + escapar(datos.etiqueta) + "</span>" : "") +
@@ -1593,27 +2127,49 @@ const PanelDashboard = (() => {
             pieza.opciones.arranque.rol
           ? '<button type="button" class="boton secundario" ' +
             'data-detalle-cifra="' + escapar(pieza.id) +
-            '" aria-label="Ver las filas detrás de esta alerta">' +
+            '" aria-label="Ver filas detrás de «' +
+            escapar(pieza.titulo) + '»">' +
             "Ver filas detrás</button>"
           : "") + "</div>";
     }
     if (pieza.tipo === "grafico") {
+      /* Corrección 7 F8 G4 p.6: la pista del mapa solo nombra
+         «Ver» si ese botón existe en el nivel mirado (con
+         columna provincia, o ya en el nivel de datos, no hay
+         «Ver» que pulsar). */
+      const puedeVerMapa = datos.tipo_grafico === "mapa" &&
+        datos.extras && datos.extras.geo
+        ? (() => {
+            const { nivelDatos, estadoGeo, orden } =
+              geoAgregacion(pieza);
+            return orden[estadoGeo.nivel] < orden[nivelDatos];
+          })()
+        : false;
       const pistaPulsar = pieza.opciones && pieza.opciones.arranque &&
           !PD.editando &&
           ["barras", "anillo", "mapa", "linea", "dispersion",
            "barras_apiladas", "mapa_calor"].includes(datos.tipo_grafico)
         ? (datos.tipo_grafico === "mapa"
-            ? "Pulsa un territorio para filtrar y ver dentro; «Ver» baja sin filtrar, «Filtrar» filtra sin bajar y «Filas» baja a sus registros. "
+            ? (puedeVerMapa
+              ? "Pulsa un territorio para filtrar y ver dentro; «Ver» baja sin filtrar, «Filtrar» filtra sin bajar y «Filas» baja a sus registros. "
+              : "Pulsa un territorio para filtrar; «Filtrar» filtra y «Filas» baja a sus registros. ")
             : datos.tipo_grafico === "linea"
               ? "Pulsa un punto para ver ese periodo; otro clic vuelve a todo. Mayús+clic: sus filas. "
-              : "Pulsa para filtrar el resto; otro clic lo quita. Mayús+clic: sus filas. ")
+              : "Pulsa para filtrar el resto; otro clic lo quita. Mayús+clic: sus filas. ") +
+          "Con teclado, Tab llega a la primera opción de la pieza " +
+          "y las flechas se mueven entre ellas; Tab otra vez sigue " +
+          "a la siguiente pieza. "
         : "";
       const nota = pistaPulsar;
       const puntos = datos.puntos || [];
       const formatoY = (datos.extras && datos.extras.formato_y) || "numero";
+      /* Miles con punto también en 1.500/5.500 (corrección 5
+         F8 G4 p.6): es-ES a secas solo agrupa desde 10.000 y el
+         mapa/resumen decía 5500 frente al 5.500 del resto. */
       const cifra = (valor) => valor === null || valor === undefined
         ? "sin datos"
-        : Number(valor).toLocaleString("es-ES", { maximumFractionDigits: 2 }) +
+        : Number(valor).toLocaleString("es-ES",
+            { maximumFractionDigits: 2, useGrouping: "always" }) +
           (formatoY === "moneda" ? " €" : formatoY === "porcentaje" ? " %" : "");
       const receta = (pieza.opciones && pieza.opciones.arranque) || {};
       const pulsable = receta.columna && !PD.editando;
@@ -1645,7 +2201,10 @@ const PanelDashboard = (() => {
           ? puntos.filter((punto) => punto !== otrosPunto) : puntos;
         const mayor = Math.max(0, ...nombrados.map((punto) =>
           Math.abs(Number(punto.y) || 0)));
-        const filas = nombrados.map((punto) => {
+        const grupoDesglose = pieza.id + "-desglose";
+        const paradaDesglose = Math.max(0, nombrados.findIndex(
+          (punto) => esCruceElegido(receta.columna, punto.x)));
+        const filas = nombrados.map((punto, indiceDesglose) => {
           const valor = Number(punto.y);
           const ancho = mayor && Number.isFinite(valor)
             ? Math.max(1, Math.round(100 * Math.abs(valor) / mayor)) : 0;
@@ -1668,10 +2227,13 @@ const PanelDashboard = (() => {
               escapar(pieza.id) + '" aria-pressed="' + String(elegida) +
               '" aria-label="Filtrar por ' +
               escapar(String(punto.x)) + ": " + escapar(cifra(punto.y)) +
-              '">' + interior + "</button>" +
+              '"' + attrsRoving(grupoDesglose,
+                indiceDesglose === paradaDesglose) +
+              '>' + interior + "</button>" +
               htmlBotonFilas(pieza.id,
                 { columna: receta.columna, valores: [punto.x] },
-                String(punto.x), cifra(punto.y)) + "</div>"
+                String(punto.x), cifra(punto.y),
+                { grupo: grupoDesglose, parada: false }) + "</div>"
             : '<div class="desglose-fila">' + interior + "</div>";
         }).join("");
         /* «Otros» filtra el resto agrupado y se atenúa/resalta
@@ -1695,22 +2257,30 @@ const PanelDashboard = (() => {
                 ETIQUETA_OTROS)) +
               '" aria-label="Filtrar por Otros, suma de las ' +
               'categorías que no entran en el top 10: ' +
-              escapar(cifra(otrosPunto.y)) + '">' + interiorOtros +
+              escapar(cifra(otrosPunto.y)) + '"' +
+              attrsRoving(grupoDesglose, !nombrados.length) +
+              '>' + interiorOtros +
               "</button>" +
               htmlBotonFilas(pieza.id,
                 { columna: receta.columna,
                   valores: nombrados.map((punto) => String(punto.x)),
                   excluir: true },
-                ETIQUETA_OTROS, cifra(otrosPunto.y)) + "</div>"
+                ETIQUETA_OTROS, cifra(otrosPunto.y),
+                { grupo: grupoDesglose, parada: false }) + "</div>"
             : '<div class="desglose-otros' +
               claseCruce(receta.columna, "Otros", ETIQUETA_OTROS) +
               '" title="Suma de las categorías que no entran en ' +
               'el top 10">' + interiorOtros + "</div>";
         return '<div class="desglose-lista' +
-          (nombrados.length > 6 ? " dos-columnas" : "") +
-          '" tabindex="0" role="region" ' +
+          (nombrados.length > 6 ? " dos-columnas" : "") + '"' +
+          (pulsable ? "" : ' tabindex="0"') + ' role="region" ' +
           'aria-label="Reparto «' + escapar(pieza.titulo) + "»: " +
-          puntos.length + ' categorías">' +
+          puntos.length + ' categorías' +
+          (pulsable
+            ? ", una parada Tab y flechas para moverte entre ellas"
+            : "") + '">' +
+          (pulsable ? htmlAyudaRoving(grupoDesglose, puntos.length)
+            : "") +
           filas + "</div>" + filaOtros +
           resumenGraficoHtml(pieza, datos, cifra, nota) +
           (puntos.length > 11
@@ -1722,6 +2292,9 @@ const PanelDashboard = (() => {
            sin solapar la leyenda sobre el anillo (F2-7). */
         const total = puntos.reduce((suma, punto) =>
           suma + (Number(punto.y) || 0), 0);
+        const grupoAnillo = pieza.id + "-anillo";
+        const paradaAnillo = Math.max(0, puntos.findIndex(
+          (punto) => esCruceElegido(receta.columna, punto.x)));
         const leyenda = puntos.map((punto, indice) => {
           const pct = total
             ? (100 * (Number(punto.y) || 0) / total)
@@ -1742,10 +2315,13 @@ const PanelDashboard = (() => {
               escapar(pieza.id) + '" aria-pressed="' +
               String(elegidaAnillo) + '" aria-label="Filtrar por ' +
               escapar(String(punto.x)) + ": " + escapar(cifra(punto.y)) +
-              " (" + pct + ' %)">' + interior + "</button>" +
+              " (" + pct + ' %)"' +
+              attrsRoving(grupoAnillo, indice === paradaAnillo) +
+              '>' + interior + "</button>" +
               htmlBotonFilas(pieza.id,
                 { columna: receta.columna, valores: [punto.x] },
-                String(punto.x), cifra(punto.y)) + "</div>"
+                String(punto.x), cifra(punto.y),
+                { grupo: grupoAnillo, parada: false }) + "</div>"
             : '<div class="anillo-fila">' + interior + "</div>";
         }).join("");
         return '<div class="anillo-envoltura">' +
@@ -1753,8 +2329,14 @@ const PanelDashboard = (() => {
           escapar(pieza.id) + '" role="img" aria-label="' +
           escapar(etiquetaGrafico(pieza, datos, cifra)) +
           ' Los valores exactos también están en su leyenda."></div>' +
-          '<div class="anillo-leyenda" tabindex="0" role="region" ' +
-          'aria-label="Leyenda de «' + escapar(pieza.titulo) + '">' +
+          '<div class="anillo-leyenda"' +
+          (pulsable ? "" : ' tabindex="0"') + ' role="region" ' +
+          'aria-label="Leyenda de «' + escapar(pieza.titulo) + '»' +
+          (pulsable
+            ? ": " + puntos.length + " categorías, una parada Tab " +
+              "y flechas para moverte entre ellas" : "") + '">' +
+          (pulsable ? htmlAyudaRoving(grupoAnillo, puntos.length)
+            : "") +
           leyenda + "</div></div>" +
           resumenGraficoHtml(pieza, datos, cifra, nota);
       }
@@ -1779,15 +2361,31 @@ const PanelDashboard = (() => {
         }
         if (!receta.columna) return [];
         /* Dispersión: varios puntos comparten x; la cifra del
-           botón es la suma de ese x, que es lo que el detalle
-           enseña al bajar (sin esto, etiqueta y filas no cuadraban). */
+           botón es la suma real de ese x en el recorte (extras
+           del productor), que es lo que cruzar da; sumar los
+           puntos de la muestra enseñada decía 681 € cuando el
+           cruce daba 1.400 € (corrección 7 F8 G4 p.5). */
         const porX = new Map();
         for (const punto of puntos) {
           const clave = String(punto.x);
           if (clave === "Otros") continue;
+          /* Mapa de calor (corrección 1 G4 p.5): la cifra vive en
+             extras.valor e y es la segunda categoría; sumar y
+             anunciaba «0 €» falso habiendo dato. */
+          const valorPunto = datos.tipo_grafico === "mapa_calor"
+            ? Number(punto.extras && punto.extras.valor) || 0
+            : Number(punto.y) || 0;
           const previo = porX.get(clave);
-          if (previo) previo.y += Number(punto.y) || 0;
-          else porX.set(clave, { x: punto.x, y: Number(punto.y) || 0 });
+          if (previo) previo.y += valorPunto;
+          else porX.set(clave, { x: punto.x, y: valorPunto });
+        }
+        if (datos.tipo_grafico === "dispersion" &&
+            datos.extras && datos.extras.dispersion &&
+            Array.isArray(datos.extras.dispersion.por_x)) {
+          for (const realX of datos.extras.dispersion.por_x) {
+            const opcionX = porX.get(String(realX.x));
+            if (opcionX) opcionX.y = Number(realX.suma);
+          }
         }
         const opciones = [...porX.values()].map((punto) => ({
           valor: punto.x,
@@ -1816,10 +2414,29 @@ const PanelDashboard = (() => {
         }
         return opciones;
       })();
+      /* Corrección 8 F8 G4 p.7/11: leyenda de series de
+         apiladas en HTML en flujo (punto de color + nombre
+         entero, envuelve en su hueco), como la del anillo; la
+         leyenda ECharts sin sitio reservado se pisaba con las
+         etiquetas de tramo, también en grises. */
+      const seriesLeyenda = datos.tipo_grafico === "barras_apiladas"
+        ? [...new Set(puntos.map((p) => p.serie).filter(Boolean))]
+        : [];
+      const leyendaSeries = seriesLeyenda.length > 1
+        ? '<div class="leyenda-series" role="region" ' +
+          'aria-label="Leyenda de series de «' +
+          escapar(pieza.titulo) + '»">' +
+          seriesLeyenda.map((nombre, indice) =>
+            '<span class="leyenda-serie">' +
+            '<span class="anillo-punto serie-' + (indice % 6) +
+            '" aria-hidden="true"></span>' +
+            escapar(nombre) + "</span>").join("") + "</div>"
+        : "";
       return avisosRPropiaHtml(datos) +
         '<div class="pieza-grafico" data-grafico-pieza="' + escapar(pieza.id) +
         '" role="img" aria-label="' +
         escapar(etiquetaGrafico(pieza, datos, cifra)) + '"></div>' +
+        leyendaSeries +
         htmlCruceTeclado(pieza, opcionesTeclado) +
         resumenGraficoHtml(pieza, datos, cifra, nota);
     }
@@ -1829,6 +2446,8 @@ const PanelDashboard = (() => {
       const total = cuentas.filas_entrada;
       const esMuestra = typeof total === "number" && total > filas.length;
       const resumenVisible = (datos.resumen || "")
+        .replace(/^Se enseñan ([\d.]+) filas de la muestra declarada de ([\d.]+) de ([\d.]+) reales: no es el total\./,
+          "Muestra declarada de $2 de $3 reales: se enseñan $1, no es el total.")
         .replace(/^Muestra de (\d+) de ([\d.]+) filas.*$/,
           "Muestra de $1 de $2: no es el total.")
         .replace(
@@ -1855,7 +2474,7 @@ const PanelDashboard = (() => {
          con su flecha (D7′): no es orden de llegada disfrazado. */
       const ordenVisible = estadoDetalle.orden ||
         (datos.extras && datos.extras.orden_defecto) || null;
-      const ordenable = { piezaId: pieza.id, orden: ordenVisible };
+      const ordenable = { piezaId: pieza.id, orden: ordenVisible, titulo: pieza.titulo };
       const semantica = datos.extras && datos.extras.columnas_semantica;
       const columnasVacias = (datos.extras &&
         datos.extras.columnas_vacias) || [];
@@ -1874,14 +2493,24 @@ const PanelDashboard = (() => {
       const verTodas = (filas.length > FILAS_DETALLE_VISIBLES || esMuestra)
         ? '<details class="pieza-detalle"><summary data-ver-todas="' +
           escapar(pieza.id) + '">' +
-          (esMuestra
+          (datos.extras && datos.extras.muestra_limite
+            ? "Ver " + filas.length + " filas de la muestra " +
+              "declarada de " +
+              String(Number(datos.extras.muestra_limite.filas_muestra))
+                .replace(/\B(?=(\d{3})+(?!\d))/g, ".") + " (de " +
+              String(Number(datos.extras.muestra_limite.filas_reales))
+                .replace(/\B(?=(\d{3})+(?!\d))/g, ".") + " reales)"
+            : esMuestra
             ? "Ver la muestra guardada (" + filas.length + " de " +
               Number(total).toLocaleString("es-ES") + " filas)"
             : "Ver todas las filas (" + filas.length + ")") +
           '</summary><div class="tabla-envoltura" data-tabla-completa="' +
           escapar(pieza.id) + '" tabindex="0" ' +
           'role="region" aria-label="Tabla completa «' + escapar(pieza.titulo) +
-          '">' + tablaHtmlDetalle(datos.columnas, filas, semantica, ordenable) + "</div></details>"
+          '">' + tablaHtmlDetalle(datos.columnas, filas, semantica,
+            { ...ordenable,
+              contexto: "en todas las filas de «" + pieza.titulo + "»" }) +
+          "</div></details>"
         : "";
       const recorte = datos.extras && datos.extras.recorte;
       const ensenarResumen = datos.resumen &&
@@ -1893,7 +2522,8 @@ const PanelDashboard = (() => {
         '<label class="buscador-detalle"><span class="solo-lector">' +
         "Buscar en el detalle</span>" +
         '<input type="search" data-buscador-detalle="' + escapar(pieza.id) +
-        '" placeholder="Buscar…" aria-label="Buscar en el detalle" value="' +
+        '" placeholder="Buscar…" aria-label="Buscar en el detalle de «' +
+        escapar(pieza.titulo) + '»" value="' +
         escapar(estadoDetalle.buscado) + '"></label>' +
         '<span class="total-visible" data-total-visible="' + escapar(pieza.id) +
         '">' + escapar(totalVisibleDetalle(pieza, pintadas)) +
@@ -1912,9 +2542,12 @@ const PanelDashboard = (() => {
             '" title="' + escapar(datos.resumen) +
             '">' + escapar(resumenVisible) + "</span>" : "") + "</div>" +
         '<div class="tabla-envoltura" tabindex="0" role="region" aria-label="Tabla «' +
-        escapar(pieza.titulo) + '">' +
+        escapar(pieza.titulo) +
+        '». Si no cabe, solo esta zona se desplaza en horizontal">' +
         tablaHtmlDetalle(datos.columnas, pintadas, semantica,
-          { ...ordenable, compacta: true }) + "</div>";
+          { ...ordenable, compacta: true,
+            contexto: "en la vista corta de «" + pieza.titulo + "»" }) +
+        "</div>";
     }
     if (pieza.tipo === "filtro") {
       return '<p class="suave">Filtro de ' + escapar(datos.tipo_filtro || "") +
@@ -1926,7 +2559,7 @@ const PanelDashboard = (() => {
     if (!PD.editando) {
       return '<button type="button" class="boton secundario boton-pieza-completa" ' +
         'data-completa="' + escapar(pieza.id) + '" aria-label="Pantalla completa: «' +
-        escapar(pieza.titulo) + '" title="Pantalla completa (Esc para salir)">⛶</button>' +
+        escapar(pieza.titulo) + '»" title="Pantalla completa (Esc para salir)">⛶</button>' +
         '<button type="button" class="boton secundario boton-salir-completa" ' +
         'data-salir-completa="' + escapar(pieza.id) + '">' +
         "Salir de pantalla completa (Esc)</button>";
@@ -1943,14 +2576,19 @@ const PanelDashboard = (() => {
       '" title="' + escapar(pieza.titulo) +
       '" data-titulo-pieza="' + escapar(pieza.id) + '">' +
       '<button type="button" class="boton secundario" data-modificar="' +
-      escapar(pieza.id) + '">Modificar</button>' +
+      escapar(pieza.id) + '" aria-label="Modificar «' +
+      escapar(pieza.titulo) + '»">Modificar</button>' +
       '<button type="button" class="boton secundario" data-duplicar-pieza="' +
-      escapar(pieza.id) + '">Duplicar</button>' +
+      escapar(pieza.id) + '" aria-label="Duplicar «' +
+      escapar(pieza.titulo) + '»">Duplicar</button>' +
       '<button type="button" class="boton secundario" data-bloquear="' +
-      escapar(pieza.id) + '" aria-pressed="' + String(Boolean(pieza.bloqueada)) + '">' +
+      escapar(pieza.id) + '" aria-pressed="' + String(Boolean(pieza.bloqueada)) +
+      '" aria-label="' + (pieza.bloqueada ? "Desbloquear" : "Bloquear") +
+      " «" + escapar(pieza.titulo) + '»">' +
       (pieza.bloqueada ? "Desbloquear" : "Bloquear") + "</button>" +
       '<button type="button" class="boton peligro" data-quitar-pieza="' +
-      escapar(pieza.id) + '"' +
+      escapar(pieza.id) + '" aria-label="Quitar «' +
+      escapar(pieza.titulo) + '» del panel"' +
       (pieza.bloqueada
         ? ' disabled title="Bloqueada: desbloquéala primero para quitarla"'
         : "") + ">Quitar</button></div>";
@@ -1990,8 +2628,20 @@ const PanelDashboard = (() => {
        desplaza por dentro. */
     const barraEdicion = document.querySelector(
       ".dashboard-barra-edicion");
-    const sueloEdicion = barraEdicion && !barraEdicion.hidden
-      ? barraEdicion.getBoundingClientRect().bottom + 8 : 8;
+    /* F8 G4 (2.4.11): el flotante nace bajo la cabecera fija
+       (barra + franja), no bajo ella: «Cerrar» de procedencia
+       quedaba tapado por la cabecera al ciclar con Tab. */
+    const sueloCabecera = Math.max(8,
+      ...["header.barra", ".franja"].map((selector) => {
+        const nodo = document.querySelector(selector);
+        if (!nodo) return 8;
+        const caja = nodo.getBoundingClientRect();
+        return caja.bottom > 0 && caja.top < window.innerHeight
+          ? caja.bottom + 8 : 8;
+      }));
+    const sueloEdicion = Math.max(sueloCabecera,
+      barraEdicion && !barraEdicion.hidden
+        ? barraEdicion.getBoundingClientRect().bottom + 8 : 8);
     elemento.style.maxHeight =
       Math.max(160, window.innerHeight - sueloEdicion - 8) + "px";
     elemento.style.top = sueloEdicion + "px";
@@ -2025,15 +2675,59 @@ const PanelDashboard = (() => {
     const estilo = getComputedStyle(elemento);
     return estilo.display !== "none" && estilo.visibility !== "hidden";
   }
+  function destinoRetornoDialogo(abridor) {
+    /* Corrección 7 F8 G4 p.3: retorno a quien abrió; si abrió
+       desde un menú ya cerrado (historial desde «Editar ▾»),
+       al botón de ese menú, nunca a BODY. */
+    if (!abridor) return null;
+    if (esVisibleParaFoco(abridor)) return abridor;
+    /* Corrección 11 F8 G4 p.1/3: el abridor puede haberse
+       repintado mientras el diálogo estaba abierto —al
+       confirmar «Solo recalcular», pintarContexto sustituye
+       «Actualizar ahora»— y el nodo capturado queda
+       desconectado: el retorno es su equivalente vigente que
+       lo pidió, no el respaldo genérico «Propuestas». */
+    const equivalentes = [];
+    if (abridor.hasAttribute &&
+        abridor.hasAttribute("data-actualizar-ahora")) {
+      equivalentes.push("[data-actualizar-ahora]");
+    }
+    if (abridor.id) equivalentes.push("#" + CSS.escape(abridor.id));
+    if (abridor.dataset && abridor.dataset.accionPanel) {
+      equivalentes.push('[data-accion-panel="' +
+        CSS.escape(abridor.dataset.accionPanel) + '"]');
+    }
+    for (const selector of equivalentes) {
+      const equivalente = document.querySelector(selector);
+      if (equivalente && esVisibleParaFoco(equivalente)) {
+        return equivalente;
+      }
+    }
+    const menu = abridor.closest &&
+      abridor.closest("[id^='menu-dashboard-']");
+    if (menu) {
+      const nombre = menu.id.replace("menu-dashboard-", "");
+      const boton = document.querySelector(
+        '[data-menu-dashboard="' + nombre + '"]');
+      if (boton && esVisibleParaFoco(boton)) return boton;
+    }
+    return null;
+  }
   function devolverFocoSinCaerEnBody(previo, selectorEquivalente) {
     /* Nunca BODY (D2 QA ciega 0.11.105): Esc dejaba el foco en
        body/«Saltar al contenido» porque el respaldo era un
        botón dentro del menú Editar cerrado. Se enfoca el botón
        que abrió, o su equivalente repintado por selector, o un
        control VISIBLE de la barra del dashboard. */
-    const candidatos = [previo,
-      selectorEquivalente
-        ? document.querySelector(selectorEquivalente) : null,
+    /* Corrección 8 F8 G4 p.3: el destino exacto posible manda
+       sobre cualquier respaldo: abridor visible, o botón del
+       menú si el abridor quedó dentro de un menú ya cerrado
+       (historial volvía a «Propuestas…», Borrar todo a BODY),
+       o el equivalente por selector resuelto igual. */
+    const equivalente = selectorEquivalente
+      ? document.querySelector(selectorEquivalente) : null;
+    const candidatos = [destinoRetornoDialogo(previo), previo,
+      destinoRetornoDialogo(equivalente), equivalente,
       $("dashboard-propuestas-boton"),
       document.querySelector('[data-menu-dashboard="editar"]'),
       document.querySelector(
@@ -2041,7 +2735,10 @@ const PanelDashboard = (() => {
       document.querySelector("#etapa-informes button:not([disabled])")];
     for (const destino of candidatos) {
       if (!esVisibleParaFoco(destino)) continue;
-      destino.focus({ preventScroll: true });
+      /* Corrección 5 F8 G4 p.2/3: el retorno exacto también a
+         la vista (nearest: si ya se ve, la página no se mueve);
+         con preventScroll podía quedar fuera de viewport. */
+      enfocarVisible(destino);
       if (document.activeElement === destino) return;
     }
   }
@@ -2053,6 +2750,84 @@ const PanelDashboard = (() => {
       selectorFocoProcedencia);
     focoAntesProcedencia = null;
     selectorFocoProcedencia = null;
+  }
+  function atraparTabEn(zona, evento) {
+    /* Corrección 1 G4 p.3: el flotante atrapa el foco y cicla
+       solo entre controles reales (sin BODY, sin el diálogo,
+       sin títulos/errores con tabindex=-1; el grupo de radios
+       es una parada, como manda el navegador). */
+    if (evento.key !== "Tab" || !zona || zona.hidden) return;
+    let enfocables = [...zona.querySelectorAll(
+      'button:not([disabled]), a[href], input:not([disabled]), ' +
+      'select:not([disabled]), textarea:not([disabled]), ' +
+      'summary, [tabindex]:not([tabindex="-1"])')]
+      .filter((el) => !el.closest("[hidden]") &&
+        (el.offsetParent !== null || el === document.activeElement));
+    const radios = enfocables.filter((el) =>
+      el.tagName === "INPUT" && el.type === "radio");
+    if (radios.length) {
+      const elegida = radios.find((el) => el.checked) || radios[0];
+      enfocables = enfocables.filter((el) =>
+        !(el.tagName === "INPUT" && el.type === "radio") ||
+        el === elegida);
+    }
+    if (!enfocables.length) { evento.preventDefault(); return; }
+    const primero = enfocables[0];
+    const ultimo = enfocables[enfocables.length - 1];
+    /* Corrección 7 F8 G4 p.3: envolver también a viewport;
+       con preventScroll «Cerrar» de fuentes quedaba en
+       y=-1163 tras el ciclo. */
+    if (evento.shiftKey && document.activeElement === primero) {
+      evento.preventDefault(); enfocarVisible(ultimo);
+    } else if (!evento.shiftKey && document.activeElement === ultimo) {
+      evento.preventDefault(); enfocarVisible(primero);
+    } else if (!zona.contains(document.activeElement)) {
+      evento.preventDefault();
+      enfocarVisible(evento.shiftKey ? ultimo : primero);
+    }
+  }
+  function tabularSinSaltoEn(zona, evento) {
+    /* Centro de avisos (corrección 2 G4 p.1): Tab sigue la
+       pantalla sin salto. El Tab nativo centra el control
+       lejano («Marcar resumen como visto» y≈503 → «Ver en el
+       panel» y≈410, hacia arriba); aquí el siguiente control
+       entra con el desplazamiento justo (nearest, con el
+       scroll-padding que libra el pie pegajoso) y el ciclo no
+       pasa por BODY. */
+    /* Corrección 7 F8 G4 p.3: la misma trampa sirve para
+       diálogos y para flotantes sin <dialog> (vista ampliada,
+       guía expandida, menús, filtro de categoría): zona
+       cerrada u oculta no atrapa. */
+    if (evento.key !== "Tab" || !zona || zona.open === false ||
+        zona.hidden) return;
+    let enfocables = [...zona.querySelectorAll(
+      'button:not([disabled]), a[href], input:not([disabled]), ' +
+      'select:not([disabled]), textarea:not([disabled]), ' +
+      'summary, [tabindex]:not([tabindex="-1"])')]
+      .filter((el) => !el.closest("[hidden]") &&
+        el.getClientRects().length);
+    const radios = enfocables.filter((el) =>
+      el.tagName === "INPUT" && el.type === "radio");
+    if (radios.length) {
+      const grupos = new Map();
+      for (const radio of radios) {
+        if (!grupos.has(radio.name)) grupos.set(radio.name, radio);
+        if (radio.checked) grupos.set(radio.name, radio);
+      }
+      const elegidas = new Set(grupos.values());
+      enfocables = enfocables.filter((el) =>
+        !(el.tagName === "INPUT" && el.type === "radio") ||
+        elegidas.has(el));
+    }
+    if (!enfocables.length) { evento.preventDefault(); return; }
+    const indice = enfocables.indexOf(document.activeElement);
+    const destino = indice === -1
+      ? (evento.shiftKey
+          ? enfocables[enfocables.length - 1] : enfocables[0])
+      : enfocables[(indice + (evento.shiftKey ? -1 : 1) +
+          enfocables.length) % enfocables.length];
+    evento.preventDefault();
+    enfocarVisible(destino);
   }
   function atraparTabProcedencia(evento) {
     /* Diálogo flotante no modal: Tab circula dentro (Cerrar ⇄
@@ -2070,14 +2845,86 @@ const PanelDashboard = (() => {
     if (!enfocables.length) { evento.preventDefault(); return; }
     const primero = enfocables[0];
     const ultimo = enfocables[enfocables.length - 1];
+    /* Corrección 7 F8 G4 p.3: envolver también a viewport;
+       con preventScroll «Cerrar» de fuentes quedaba en
+       y=-1163 tras el ciclo. */
     if (evento.shiftKey && document.activeElement === primero) {
-      evento.preventDefault(); ultimo.focus({ preventScroll: true });
+      evento.preventDefault(); enfocarVisible(ultimo);
     } else if (!evento.shiftKey && document.activeElement === ultimo) {
-      evento.preventDefault(); primero.focus({ preventScroll: true });
+      evento.preventDefault(); enfocarVisible(primero);
     } else if (!zona.contains(document.activeElement)) {
       evento.preventDefault();
-      (evento.shiftKey ? ultimo : primero).focus({ preventScroll: true });
+      enfocarVisible(evento.shiftKey ? ultimo : primero);
     }
+  }
+  function tablaExactaPieza(pieza) {
+    /* Tabla exacta al mismo nivel que la pieza y su resumen
+       (corrección 3 F8 G4 p.18): en el mapa, comunidades si se
+       miran comunidades, sin mezclar municipios de la tabla
+       cruda; provincias/municipios solo si se bajó a ese nivel.
+       Los no reconocidos van declarados, sin perder su cifra. */
+    const datos = pieza.datos || {};
+    if (datos.tipo_grafico === "mapa" && datos.extras &&
+        datos.extras.geo) {
+      const { geo, estadoGeo, filasGeo } = geoAgregacion(pieza);
+      const nivel = estadoGeo.nivel === "provincia" ? "Provincia"
+        : estadoGeo.nivel === "municipio" ? "Municipio"
+        : "Comunidad";
+      const medida = datos.columna_y || "Valor";
+      const filas = filasGeo.map((fila) => ({
+        [nivel]: fila.nombre, [medida]: fila.valor }));
+      if (estadoGeo.nivel === "comunidad") {
+        for (const n of geo.no_reconocidos || []) {
+          filas.push({
+            [nivel]: n.nombre + " (sin sitio en el mapa: " +
+              (n.motivo || "no reconocido") + ")",
+            [medida]: n.valor });
+        }
+      }
+      return { columnas: [{ nombre: nivel, tipo: "texto" },
+          { nombre: medida, tipo: "numero" }],
+        filas, nivel: nivel.toLowerCase() };
+    }
+    return datos.tabla_exacta || null;
+  }
+  function notaTablaExacta(pieza) {
+    /* Corrección 6 F8 G4 p.6: la tabla exacta de apiladas/calor
+       trae todas las combinaciones; si el gráfico enseña menos
+       se declara, y si la tabla corta en 5.000 se dice el total
+       verdadero y cómo ver el resto. Corrección 7 p.6: la de
+       dispersión trae los puntos enseñados y declara la muestra
+       con las filas reales del recorte. */
+    const dispersion = pieza.datos && pieza.datos.extras &&
+      pieza.datos.extras.dispersion;
+    if (dispersion && dispersion.muestra) {
+      const cuentaD = (n) => String(n)
+        .replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+      return " — muestra repartida de " +
+        cuentaD(dispersion.ensenados) + " de " +
+        cuentaD(dispersion.filas) +
+        " filas con las dos cifras; rangos, medias y sumas " +
+        "por valor miran las " + cuentaD(dispersion.filas) +
+        " filas enteras del recorte";
+    }
+    const combinaciones = pieza.datos && pieza.datos.extras &&
+      pieza.datos.extras.combinaciones;
+    if (!combinaciones) return "";
+    const cuenta = (n) => String(n)
+      .replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+    if (combinaciones.tabla_corte) {
+      return " — se enseñan las primeras " +
+        cuenta(combinaciones.tabla_filas) + " de " +
+        cuenta(combinaciones.total) +
+        " combinaciones; el resto se ve exportando los datos " +
+        "del detalle filtrado desde «Exportar»";
+    }
+    if (combinaciones.ensenadas < combinaciones.total) {
+      return " — todas las " + cuenta(combinaciones.total) +
+        " combinaciones; el gráfico enseña " +
+        cuenta(combinaciones.ensenadas) + " de " +
+        cuenta(combinaciones.total);
+    }
+    return "";
   }
   function abrirProcedencia(piezaId, boton) {
     const pieza = piezaPorId(piezaId);
@@ -2086,27 +2933,45 @@ const PanelDashboard = (() => {
     cerrarMenus();
     flotanteProcedenciaModo = { tipo: "procedencia" };
     focoAntesProcedencia = boton || document.activeElement;
-    selectorFocoProcedencia =
-      '[data-procedencia="' + CSS.escape(piezaId) + '"]';
+    /* Corrección 8 F8 G4 p.3: el equivalente es el abridor real;
+       abierto desde «Ver cifras exactas en tabla», el retorno
+       es a ese enlace aunque la tarjeta se repinte con el
+       flotante abierto, no a «De dónde sale». */
+    selectorFocoProcedencia = boton &&
+        boton.dataset.cifrasExactas
+      ? '[data-cifras-exactas="' + CSS.escape(piezaId) + '"]'
+      : '[data-procedencia="' + CSS.escape(piezaId) + '"]';
     $("procedencia-flotante-titulo").textContent =
-      "De dónde sale «" + pieza.titulo + "»";
-    const exacta = pieza.datos && pieza.datos.tabla_exacta;
+      "De dónde sale «" + tituloVisiblePieza(pieza) + "»";
+    const exacta = tablaExactaPieza(pieza);
     $("procedencia-flotante-cuerpo").innerHTML =
       "<p>" + escapar(textoProcedencia(pieza)) + "</p>" +
       (exacta && (exacta.filas || []).length
         ? '<p><strong>Tabla exacta (' + exacta.filas.length +
-          ' filas)</strong></p><div class="tabla-envoltura" tabindex="0" ' +
+          ' filas)' + escapar(notaTablaExacta(pieza)) +
+          '</strong></p><div class="tabla-envoltura" tabindex="0" ' +
           'role="region" aria-label="Tabla exacta de «' +
-          escapar(pieza.titulo) + '">' +
+          escapar(tituloVisiblePieza(pieza)) + '»">' +
           tablaHtmlDetalle(exacta.columnas, exacta.filas,
-            (pieza.datos.extras || {}).columnas_semantica) + "</div>"
+            (pieza.datos.extras || {}).columnas_semantica,
+            { caption: "Cifras exactas de «" +
+              tituloVisiblePieza(pieza) +
+              "»" + (exacta.nivel
+                ? " por " + ({ comunidad: "comunidades",
+                    provincia: "provincias",
+                    municipio: "municipios" }[exacta.nivel] ||
+                    exacta.nivel) + ", al nivel que miras"
+                : "") +
+              " (" + exacta.filas.length + " filas)" }) + "</div>"
         : "");
     zona.hidden = false;
+    zona.scrollTop = 0;
     const tarjeta = document.querySelector(
       '[data-pieza="' + CSS.escape(pieza.id) + '"]');
     posicionarFlotante(zona, tarjeta);
-    $("procedencia-flotante-cerrar").focus({ preventScroll: true });
-    anunciar("Procedencia de «" + pieza.titulo + "» abierta. " +
+    enfocarVisible($("procedencia-flotante-cerrar"));
+    anunciar("Procedencia de «" + tituloVisiblePieza(pieza) +
+      "» abierta. " +
       "Ciérrala con Esc o con «Cerrar».");
   }
   function detalleAmpliadoHtml(pieza) {
@@ -2131,11 +2996,36 @@ const PanelDashboard = (() => {
             : "."));
       }
       if (pieza.tipo === "grafico" && (datos.puntos || []).length) {
-        partes.push("Cifras: " + datos.puntos.slice(0, 24).map((punto) =>
-          String(punto.x) + ": " +
-          (punto.y === null || punto.y === undefined
+        /* Corrección 8 F8 G4 p.6: cada cifra nombra categoría y
+           serie (provincia · municipio en apiladas); solo la
+           provincia repetida era ambigua en pantalla completa.
+           Corrección 11 p.6: en el mapa de calor y es la
+           segunda categoría (el canal) y la cifra vive en
+           extras.valor; tratarlo como el resto decía
+           «Málaga: NaN» y perdía el canal. Misma cifra que
+           resumen, tabla exacta y HTML (agrupación siempre y
+           €/% según formato_y), y nunca NaN: lo no numérico
+           es «sin datos». */
+        const formatoY = (datos.extras && datos.extras.formato_y) ||
+          "numero";
+        const cifraDetalle = (valor) =>
+          valor === null || valor === undefined ||
+              !Number.isFinite(Number(valor))
             ? "sin datos"
-            : Number(punto.y).toLocaleString("es-ES"))).join(" · ") + ".");
+            : Number(valor).toLocaleString("es-ES",
+                { maximumFractionDigits: 2,
+                  useGrouping: "always" }) +
+              (formatoY === "moneda" ? " €"
+                : formatoY === "porcentaje" ? " %" : "");
+        const esCalor = datos.tipo_grafico === "mapa_calor";
+        partes.push("Cifras: " + datos.puntos.slice(0, 24).map((punto) =>
+          esCalor
+            ? String(punto.x) + " · " + String(punto.y) + ": " +
+              cifraDetalle(punto.extras ? punto.extras.valor : null)
+            : String(punto.x) +
+              (punto.serie && punto.serie !== pieza.titulo
+                ? " · " + punto.serie : "") + ": " +
+              cifraDetalle(punto.y)).join(" · ") + ".");
       }
       if (pieza.tipo === "tabla" && (datos.filas || []).length) {
         partes.push("Tabla de detalle con " + datos.filas.length +
@@ -2156,19 +3046,7 @@ const PanelDashboard = (() => {
     /* Título veraz del periodo (D3): un top 10 con solo 5
        valores en el periodo se titula como lo que enseña; el
        título guardado de la pieza no se reescribe. */
-    let tituloVisible = (pieza.datos && pieza.datos.extras &&
-      pieza.datos.extras.titulo_visible) || pieza.titulo;
-    /* Mapa: el título dice el nivel que se está mirando, no el
-       de la columna («mapa de provincia» enseñando comunidades,
-       QA entera F2-18). Título manual se respeta. */
-    const recetaTitulo = (pieza.opciones && pieza.opciones.arranque) || {};
-    if (pieza.datos && pieza.datos.extras && pieza.datos.extras.geo &&
-        !recetaTitulo.titulo_manual) {
-      const nivelGeo = (PD.geoEstado.get(pieza.id) || {}).nivel || "comunidad";
-      tituloVisible = "¿Dónde pasa? Mapa por " +
-        (nivelGeo === "provincia" ? "provincias"
-          : nivelGeo === "municipio" ? "municipios" : "comunidades");
-    }
+    const tituloVisible = tituloVisiblePieza(pieza);
     /* Cabecera en flujo: título, «De dónde sale» y ⛶ con su
        sitio reservado. Flotando absolutos tapaban la leyenda,
        la primera barra del top 10 y la alerta (QA entera
@@ -2178,7 +3056,8 @@ const PanelDashboard = (() => {
        con la petición aún en curso, la marca y el aria-busy vuelven
        con ella hasta que responde su secuencia (QA G1 F3 punto 6:
        desaparecían a los <350 ms con la red pausada). */
-    const actualizando = PD.actualizando.has(pieza.id);
+    const actualizando = PD.actualizando.has(pieza.id) ||
+      Boolean(pieza.datos && pieza.datos.calculando);
     return '<article class="tarjeta pieza-dashboard' +
       (pieza.opciones && pieza.opciones.arranque ? " pieza-arranque" : "") +
       (pieza.bloqueada ? " bloqueada" : "") +
@@ -2187,12 +3066,13 @@ const PanelDashboard = (() => {
       '" data-pieza="' + escapar(pieza.id) + '" tabindex="0" aria-label="Pieza «' +
       escapar(tituloVisible) + '»"' +
       (actualizando ? ' aria-busy="true"' : "") + ">" +
-      (actualizando
+      (actualizando && !(pieza.datos && pieza.datos.calculando)
         ? '<span class="marca-actualizando">Actualizando…</span>' : "") +
       '<div class="pieza-cabecera"><h3>' + escapar(tituloVisible) +
       (pieza.informe_id ? ' <span class="chip-anadido">Añadido por ti</span>' : "") +
       (pieza.bloqueada ? ' <span class="etiqueta">bloqueada</span>' : "") + "</h3>" +
       procedenciaHtml(pieza) +
+      botonAvisoHtml(pieza) +
       barraEdicion(pieza) +
       "</div>" +
       '<div class="pieza-cuerpo">' +
@@ -2203,6 +3083,30 @@ const PanelDashboard = (() => {
   }
 
   /* ---------- Gráficos ECharts ---------- */
+  function patronSerie(indice, oscuro) {
+    /* Corrección 11 F8 G4 p.7 (1.4.1): patrón distinto por
+       serie/segmento (dirección y forma), visible en escala
+       de grises; la serie no se distingue solo por color. El
+       trazo va claro sobre series oscuras (tema claro) y
+       oscuro sobre series claras (tema oscuro). */
+    const patrones = [
+      { symbol: "rect", dashArrayX: [1, 0], dashArrayY: [2, 5],
+        rotation: -Math.PI / 4 },
+      { symbol: "rect", dashArrayX: [1, 0], dashArrayY: [2, 5],
+        rotation: Math.PI / 4 },
+      { symbol: "circle", symbolSize: 1,
+        dashArrayX: [[8, 8], [0, 8, 8, 0]], dashArrayY: [6, 0] },
+      { symbol: "rect",
+        dashArrayX: [[6, 6], [0, 6, 6, 0]], dashArrayY: [6, 0] },
+      { symbol: "triangle",
+        dashArrayX: [[9, 9], [0, 9, 9, 0]], dashArrayY: [7, 0],
+        rotation: Math.PI / 4 },
+      { symbol: "diamond",
+        dashArrayX: [[10, 10], [0, 10, 10, 0]], dashArrayY: [8, 0] },
+    ];
+    return { ...patrones[Math.abs(indice || 0) % patrones.length],
+      color: oscuro ? "rgba(0,0,0,0.55)" : "rgba(255,255,255,0.85)" };
+  }
   function pintarGraficos(soloIds) {
     /* Con soloIds se repintan solo esos gráficos (F3: el resto no
        parpadea); sin él, todos, como al pintar el lienzo entero. */
@@ -2411,14 +3315,26 @@ const PanelDashboard = (() => {
             (formatoY === "moneda" ? " €" : "") +
             (totalAnillo ? " (" + (100 * param.value / totalAnillo)
               .toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " %)" : "") },
-          series: [{ type: "pie", radius: ["38%", "64%"],
+          series: [{ type: "pie", radius: ["42%", "74%"],
             center: ["50%", "50%"],
-            label: { show: false,
+            /* Corrección 11 F8 G4 p.7: etiqueta directa en el
+               segmento (nombre y %) además de la leyenda, y
+               patrón distinto por segmento: en grises cada
+               parte se sabe cuál es sin ir a la tabla. */
+            labelLayout: { hideOverlap: true },
+            label: { show: true, position: "inside",
+              fontSize: 10.5, fontWeight: 600, lineHeight: 12,
+              color: oscuro ? "#111827" : "#ffffff",
               formatter: (param) => totalAnillo
-                ? (100 * param.value / totalAnillo).toLocaleString("es-ES",
-                    { maximumFractionDigits: 0 }) + " %" : "" },
-            data: puntos.map((p) => ({ name: String(p.x), value: p.y,
-              itemStyle: estiloCruce(p.x) })) }] };
+                ? nombreDistinguible(param.name, 18) + "\n" +
+                  (100 * param.value / totalAnillo)
+                    .toLocaleString("es-ES",
+                      { maximumFractionDigits: 0 }) + " %"
+                : nombreDistinguible(param.name, 18) },
+            data: puntos.map((p, indice) => ({
+              name: String(p.x), value: p.y,
+              itemStyle: { ...(estiloCruce(p.x) || {}),
+                decal: patronSerie(indice, oscuro) } })) }] };
       } else if (datos.tipo_grafico === "dispersion" ||
                  datos.tipo_grafico === "mapa_puntos") {
         const esMapaPuntos = datos.tipo_grafico === "mapa_puntos";
@@ -2455,6 +3371,11 @@ const PanelDashboard = (() => {
            0.11.95 en edición): tramo real siempre. La escala va
            abajo del todo y el grid reserva etiquetas + escala,
            para que Menos/Más no tape las columnas. */
+        const anchoCeldaCalor = (nodo.clientWidth || 320) /
+          Math.max(1, categorias.length);
+        const altoCeldaCalor = Math.max(0,
+          (nodo.clientHeight || 160) - 80) /
+          Math.max(1, ys.length);
         const minCalor = valoresCalor.length ? Math.min(...valoresCalor) : 0;
         const maxCalor = valoresCalor.length
           ? Math.max(...valoresCalor) : 1;
@@ -2465,7 +3386,8 @@ const PanelDashboard = (() => {
               margin: 6 },
             splitArea: { show: true } },
           yAxis: { type: "category", data: ys,
-            axisLabel: { fontSize: 11, interval: 0 }, splitArea: { show: true } },
+            axisLabel: { fontSize: 11, interval: 0,
+              hideOverlap: true }, splitArea: { show: true } },
           visualMap: { min: minCalor,
             max: maxCalor > minCalor ? maxCalor : minCalor + 1,
             calculable: false,
@@ -2477,7 +3399,15 @@ const PanelDashboard = (() => {
             " · " + ys[param.value[1]] + ": " +
             Number(param.value[2]).toLocaleString("es-ES") },
           series: [{ type: "heatmap",
-            label: { show: categorias.length * ys.length <= 36, fontSize: 10,
+            /* Corrección 8 F8 G4 p.7/11: la cifra de celda se
+               dimensiona a su celda para no pisarse con la
+               vecina; si ni a 8 px cabe, no se enseña pisada
+               (resumen, tabla y tooltip la dicen entera). */
+            labelLayout: { hideOverlap: true },
+            label: { show: categorias.length * ys.length <= 36 &&
+                anchoCeldaCalor >= 26 && altoCeldaCalor >= 14,
+              fontSize: Math.max(8, Math.min(10,
+                Math.floor(anchoCeldaCalor / 3.4))),
               formatter: (param) =>
                 Number(param.value[2]).toLocaleString("es-ES") },
             itemStyle: { borderColor: "#fff", borderWidth: 1 },
@@ -2526,7 +3456,9 @@ const PanelDashboard = (() => {
         const ejeCategoria = { type: "category", data: categorias,
           boundaryGap: !esLinea, inverse: esHorizontal,
           axisLabel: { fontSize: 11,
-            hideOverlap: false,
+            /* Corrección 8 p.7/11: categorías de apiladas sin
+               pisarse en pieza estrecha. */
+            hideOverlap: datos.tipo_grafico === "barras_apiladas",
             width: esLinea ? undefined : anchoEtiqueta,
             overflow: esLinea ? undefined : "break",
             lineHeight: 13,
@@ -2540,8 +3472,17 @@ const PanelDashboard = (() => {
             // Aire sobre la barra mayor para su cifra: sin él la
             // etiqueta se corta contra el borde de la pieza.
             max: (() => {
-              const mayor = Math.max(
-                ...puntos.map((p) => Number(p.y) || 0), 0);
+              /* Corrección 11 F8 G4 p.7: en apiladas el techo
+                 es la suma de la pila por categoría; con el
+                 mayor tramo suelto la última serie quedaba
+                 recortada fuera del gráfico y ni patrón ni
+                 etiqueta podían distinguirla. */
+              const mayor = datos.tipo_grafico === "barras_apiladas"
+                ? Math.max(0, ...categorias.map((categoria) =>
+                    puntos.filter((p) => p.x === categoria)
+                      .reduce((suma, p) =>
+                        suma + Math.max(0, Number(p.y) || 0), 0)))
+                : Math.max(...puntos.map((p) => Number(p.y) || 0), 0);
               if (!mayor) return undefined;
               const bruto = mayor * (esLinea ? 1.15 : 1.18);
               const paso = 10 ** Math.max(0, Math.floor(Math.log10(bruto)) - 1);
@@ -2561,19 +3502,35 @@ const PanelDashboard = (() => {
             containLabel: true },
           tooltip: { formatter: (param) => {
             const valor = Array.isArray(param.value) ? param.value[1] : param.value;
-            return param.name + ": " + (valor === null || valor === undefined
+            /* Corrección 8 F8 G4 p.6: en apiladas el tooltip
+               nombra categoría y serie (provincia · municipio). */
+            const nombreTooltip = datos.tipo_grafico ===
+                "barras_apiladas" && param.seriesName
+              ? param.name + " · " + param.seriesName : param.name;
+            return nombreTooltip + ": " + (valor === null || valor === undefined
               ? "sin datos"
               : Number(valor).toLocaleString("es-ES",
                   { maximumFractionDigits: 2 }) +
                 (((datos.extras || {}).formato_y) === "moneda" ? " €"
                   : ((datos.extras || {}).formato_y) === "porcentaje" ? " %" : ""));
           } },
-          legend: seriesNombres.length > 1 ? {} : undefined,
+          /* Corrección 8 F8 G4 p.7/11: apiladas lleva su
+             leyenda HTML en flujo; la de ECharts se pisaba con
+             las etiquetas. El resto de multiserie la conserva. */
+          legend: seriesNombres.length > 1 &&
+              datos.tipo_grafico !== "barras_apiladas"
+            ? {} : undefined,
           xAxis: esHorizontal ? ejeValor : ejeCategoria,
           yAxis: esHorizontal ? ejeCategoria : ejeValor,
-          series: seriesNombres.map((nombre) => ({
+          series: seriesNombres.map((nombre, indiceSerie) => ({
             name: nombre,
             type: datos.tipo_grafico === "linea" ? "line" : "bar",
+            /* Corrección 11 F8 G4 p.7: en apiladas cada serie
+               lleva su patrón (visible en grises) además de la
+               leyenda; el estilo de cruce se fusiona encima. */
+            itemStyle: datos.tipo_grafico === "barras_apiladas"
+              ? { decal: patronSerie(indiceSerie, oscuro) }
+              : undefined,
             /* Hueco nulo = corte visible (D4): la línea nunca
                puentea un periodo sin filas. */
             connectNulls: false,
@@ -2585,13 +3542,32 @@ const PanelDashboard = (() => {
             // cortaba contra la nota en la pieza baja del mapa.
             // La cifra encima de la barra, fuera: dentro de una
             // barra corta (top 10 contra «Otros») no se leía.
+            /* Corrección 8 F8 G4 p.7/11: en apiladas la cifra va
+               dentro de su tramo y sin pisarse (hideOverlap; la
+               exacta sigue en resumen, tabla y tooltip).
+               Corrección 11 p.7: la etiqueta directa nombra
+               también la serie en el tramo, además de la
+               leyenda, para casar tramo y serie sin color. */
+            labelLayout: { hideOverlap: true },
             label: datos.tipo_grafico === "linea" ? undefined
-              : { show: true, position: esHorizontal ? "right" : "top",
+              : { show: true,
+                  position: datos.tipo_grafico === "barras_apiladas"
+                    ? "inside"
+                    : esHorizontal ? "right" : "top",
                   fontSize: 10.5,
+                  lineHeight: 12,
+                  fontWeight: datos.tipo_grafico ===
+                      "barras_apiladas" ? 600 : undefined,
+                  color: datos.tipo_grafico === "barras_apiladas"
+                    ? (oscuro ? "#111827" : "#ffffff") : undefined,
                   formatter: (param) =>
                   param.value === null || param.value === undefined
                     ? "sin datos"
-                    : Number(param.value).toLocaleString("es-ES",
+                    : (datos.tipo_grafico === "barras_apiladas" &&
+                        param.seriesName
+                        ? nombreDistinguible(param.seriesName, 18) +
+                          "\n" : "") +
+                      Number(param.value).toLocaleString("es-ES",
                         { maximumFractionDigits: 2 }) +
                       (((datos.extras || {}).formato_y) === "moneda" ? " €"
                         : ((datos.extras || {}).formato_y) === "porcentaje"
@@ -2743,6 +3719,23 @@ const PanelDashboard = (() => {
   function ordenLectura(lista) {
     return [...lista].sort((a, b) =>
       a.posicion.y - b.posicion.y || a.posicion.x - b.posicion.x);
+  }
+  function reordenarRejillaPorPantalla() {
+    /* Tras mover/redimensionar con el asa, el DOM sigue el orden
+       visual fila a fila sin repintar (GridStack coloca por
+       posición, no por orden DOM). */
+    const rejilla = $("dashboard-rejilla");
+    if (!rejilla) return;
+    const items = [...rejilla.querySelectorAll(
+      ":scope > .grid-stack-item")];
+    const ordenados = items.slice().sort((a, b) => {
+      const pa = piezaPorId(a.getAttribute("gs-id"));
+      const pb = piezaPorId(b.getAttribute("gs-id"));
+      if (!pa || !pb) return 0;
+      return pa.posicion.y - pb.posicion.y ||
+        pa.posicion.x - pb.posicion.x;
+    });
+    ordenados.forEach((item) => rejilla.appendChild(item));
   }
   function capitulosHistoria() {
     /* La historia se lee en capítulos siempre: si el panel trae
@@ -2995,7 +3988,10 @@ const PanelDashboard = (() => {
           capitulo.piezas.map(htmlPieza).join("") + "</section>").join("") +
         "</div>";
     } else {
-      let lista = piezas();
+      /* Orden de Tab = orden visual fila a fila (corrección 2
+         G4 p.1): el DOM en orden de creación recorría las
+         piezas por columnas con saltos entre filas. */
+      let lista = ordenLectura(piezas());
       if (modo === "mando" && !PD.editando) {
         const ordenadas = [...piezas()].sort((a, b) =>
           (b.tipo === "alerta") - (a.tipo === "alerta") ||
@@ -3021,6 +4017,16 @@ const PanelDashboard = (() => {
       if (window.GridStack) {
         PD.rejilla = window.GridStack.init({
           column: 12,
+          /* F8 G4 reflujo (1.4.10): a 720/320 px la rejilla de
+             12 columnas aplastaba las piezas en columnas de
+             ~90 px con el texto en vertical y botones fuera.
+             Bajo 760 px las piezas van en una columna en su
+             orden, sin scroll horizontal de página; el ancho
+             normal no cambia. */
+          columnOpts: {
+            breakpoints: [{ w: 760, c: 1 }],
+            layout: "list",
+          },
           // En lectura la celda usa el alto disponible de la
           // pantalla (re-QA final4, D1/D9): con el tope de 52 los
           // gráficos quedaban a 93 px y el detalle aplastado con
@@ -3143,7 +4149,7 @@ const PanelDashboard = (() => {
             PD.sucioSesion = true;
             pintarEstadoSesion();
           }
-          if (finGesto || !fotoAntesGesto) {
+          if (finGesto && !PD.silenciarAnuncioGesto) {
             anunciar("Pieza movida o redimensionada. Cambios sin " +
               "guardar en esta sesión: pulsa «Guardar» cuando termines.");
           }
@@ -3225,7 +4231,9 @@ const PanelDashboard = (() => {
               }).length;
             }
           }
+          PD.silenciarAnuncioGesto = corridas > 0;
           sincronizarPosiciones(null, true);
+          PD.silenciarAnuncioGesto = false;
           if (corridas) {
             anunciar("Pieza movida donde la soltaste. " +
               corridas + (corridas === 1
@@ -3346,7 +4354,30 @@ const PanelDashboard = (() => {
     return ponerCruce(receta.columna, "Otros", pieza.id,
       excluidosOtros(pieza), ETIQUETA_OTROS, true);
   }
-  function htmlBotonFilas(piezaId, contexto, etiqueta, cifraTexto) {
+  /* Una parada Tab por pieza (corrección 3 F8 G4 p.1): los
+     grupos de opciones de un gráfico (dispersión con 1.000
+     puntos, desglose, anillo y mapa con muchas categorías)
+     llevaban cientos de paradas Tab. Roving tabindex: la
+     elegida o la primera es la parada y las flechas exploran
+     el grupo sin salir de la pieza, anunciado en la ayuda del
+     grupo y en la pista visible del resumen. Enter/Espacio
+     sigue cruzando y «Filas» bajando al detalle. */
+  function attrsRoving(grupo, parada) {
+    return ' data-roving-grupo="' + escapar(grupo) +
+      '" tabindex="' + (parada ? "0" : "-1") +
+      '" aria-describedby="ayuda-roving-' + escapar(grupo) + '"';
+  }
+  function htmlAyudaRoving(grupo, cuantas) {
+    return '<span class="solo-lector" id="ayuda-roving-' +
+      escapar(grupo) + '">Hay ' + cuantas +
+      ' opciones en esta pieza: con las flechas te mueves ' +
+      'entre ellas sin salir de la pieza y Tab sigue a la ' +
+      'siguiente pieza. Enter o Espacio activa la opción ' +
+      'enfocada.</span>';
+  }
+  function htmlBotonFilas(piezaId, contexto, etiqueta, cifraTexto,
+                          roving) {
+    const piezaFilas = piezaPorId(piezaId);
     /* Bajar al detalle desde esta cifra concreta (F3 G3, E2A):
        el contexto viaja en el botón y se valida en el servidor. */
     return '<button type="button" class="boton secundario boton-filas" ' +
@@ -3363,7 +4394,10 @@ const PanelDashboard = (() => {
       'data-detalle-etiqueta="' + escapar(etiqueta || "") + '" ' +
       'data-detalle-cifra-texto="' + escapar(cifraTexto || "") + '" ' +
       'aria-label="Ver las filas detrás de ' + escapar(etiqueta || "esta cifra") +
-      (cifraTexto ? ": " + escapar(cifraTexto) : "") + '">Filas</button>';
+      (cifraTexto ? ": " + escapar(cifraTexto) : "") +
+      (piezaFilas ? " en «" + escapar(piezaFilas.titulo) + "»" : "") +
+      '"' + (roving ? attrsRoving(roving.grupo, roving.parada) : "") +
+      '>Filas</button>';
   }
   function htmlCruceTeclado(pieza, opciones) {
     /* Equivalente de teclado/lector del clic en el gráfico
@@ -3376,9 +4410,18 @@ const PanelDashboard = (() => {
        barras, dispersión y tendencia solo lo decía aria-pressed
        y el foco, y en la captura no se veía selección. */
     const hayElegida = opciones.some((opcion) => opcion.elegida);
+    const grupo = pieza.id + "-cruce";
+    const parada = Math.max(0,
+      opciones.findIndex((opcion) => opcion.elegida));
     return '<div class="cruce-teclado" role="group" aria-label="' +
-      'Filtrar o ver filas sin ratón en «' + escapar(pieza.titulo) + '">' +
-      opciones.map((opcion) =>
+      'Filtrar o ver filas sin ratón en «' + escapar(pieza.titulo) +
+      '»: ' + opciones.length + ' opciones, una parada Tab y ' +
+      'flechas para moverte entre ellas">' +
+      htmlAyudaRoving(grupo, opciones.length) +
+      '<span class="cruce-teclado-ayuda">Flechas para moverte ' +
+      'entre las ' + opciones.length + ' opciones; Tab sigue ' +
+      'a la siguiente pieza.</span>' +
+      opciones.map((opcion, indice) =>
         '<span class="cruce-teclado-opcion' +
         (opcion.elegida ? " cruce-elegida"
           : hayElegida ? " cruce-atenuada" : "") + '">' +
@@ -3388,17 +4431,19 @@ const PanelDashboard = (() => {
             'data-cruce-pieza="' + escapar(pieza.id) + '" ' +
             'aria-pressed="' + String(Boolean(opcion.elegida)) + '" ' +
             'aria-label="Ver solo el periodo ' + escapar(opcion.etiqueta) +
-            (opcion.cifra ? ": " + escapar(opcion.cifra) : "") + '">' +
+            (opcion.cifra ? ": " + escapar(opcion.cifra) : "") + '"' +
+            attrsRoving(grupo, indice === parada) + '>' +
             escapar(opcion.etiqueta) + "</button>"
           : '<button type="button" class="boton secundario" ' +
             'data-cruce-valor="' + escapar(String(opcion.valor)) + '" ' +
             'data-cruce-pieza="' + escapar(pieza.id) + '" ' +
             'aria-pressed="' + String(Boolean(opcion.elegida)) + '" ' +
             'aria-label="Filtrar por ' + escapar(opcion.etiqueta) +
-            (opcion.cifra ? ": " + escapar(opcion.cifra) : "") + '">' +
+            (opcion.cifra ? ": " + escapar(opcion.cifra) : "") + '"' +
+            attrsRoving(grupo, indice === parada) + '>' +
             escapar(opcion.etiqueta) + "</button>") +
         htmlBotonFilas(pieza.id, opcion.contexto, opcion.etiqueta,
-          opcion.cifra) +
+          opcion.cifra, { grupo, parada: false }) +
         "</span>").join("") + "</div>";
   }
   function afectadasArranque(excluirId) {
@@ -3467,7 +4512,7 @@ const PanelDashboard = (() => {
     pintarGraficos([pieza.id]);
     requestAnimationFrame(ajustarTotalesVisibles);
   }
-  async function recalcularAfectadas(ids, motivo) {
+  async function recalcularAfectadas(ids, motivo, opciones) {
     /* Cada interacción responde en el momento o dice que está
        trabajando: las afectadas se marcan «Actualizando…» con
        aria-busy hasta que el productor devuelve sus cifras. */
@@ -3482,6 +4527,17 @@ const PanelDashboard = (() => {
        las cifras del filtro ya puesto (F3 G1: 2 provincias
        elegidas enseñando las cifras de 1). */
     const secuencia = ++PD.recalculoSeq;
+    /* Corrección 5 G3 p.9: abrir un panel aborta la carga de
+       primera pintura del anterior, ya superada, para que sus
+       peticiones no ocupen las conexiones del panel que se
+       mira. Solo quien carga un panel lo pide: el reintento de
+       una pieza no aborta a las demás. */
+    if (opciones && opciones.abortarAnterior &&
+        PD.controlRecalculo) {
+      PD.controlRecalculo.abort();
+    }
+    const control = new AbortController();
+    PD.controlRecalculo = control;
     const desmarcar = (id) => {
       /* Solo desmarca quien marcó: una respuesta superada no quita
          la marca que puso el recálculo que la superó. */
@@ -3508,98 +4564,256 @@ const PanelDashboard = (() => {
       if (tarjeta) {
         tarjeta.classList.add("actualizando");
         tarjeta.setAttribute("aria-busy", "true");
-        if (!tarjeta.querySelector(".marca-actualizando")) {
+        /* Primera pintura (corrección 2 G2 p.1): la pieza
+           calculando ya dice que trabaja con su esqueleto en su
+           hueco; la marca flotante tapaba el título y «De dónde
+           sale». La marca es del recálculo, sobre la cifra
+           anterior que sigue visible (p.5). */
+        const piezaMarca = piezaPorId(id);
+        if (piezaMarca && piezaMarca.datos &&
+            piezaMarca.datos.calculando) {
+          tarjeta.querySelectorAll(".marca-actualizando")
+            .forEach((marca) => marca.remove());
+        } else if (!tarjeta.querySelector(".marca-actualizando")) {
           const marca = document.createElement("span");
           marca.className = "marca-actualizando";
           marca.textContent = "Actualizando…";
+          const filasMarca = filasConocidasPanel();
+          if (filasMarca) {
+            marca.title = textoCalculandoFilas(filasMarca) + " " +
+              textoRestoPanel(id);
+          }
           tarjeta.appendChild(marca);
         }
       }
     }
-    anunciar("Actualizando " + unicas.length +
-      (unicas.length === 1 ? " pieza…" : " piezas…"));
-    try {
-      const respuesta = await apiJson(
-        "/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
-          "/dashboard/recalcular",
-        "POST", { definicion: definicion(), afectadas: unicas });
-      if (secuencia !== PD.recalculoSeq) return "superada";
-      for (const recalculada of respuesta.piezas || []) {
-        const pieza = piezaPorId(recalculada.id);
-        if (pieza) {
-          pieza.datos = recalculada.datos;
-          if (recalculada.titulo) pieza.titulo = recalculada.titulo;
-          /* La marca muere antes de repintar: la tarjeta nueva nace
-             ya con sus cifras y sin «Actualizando…». */
-          if (PD.actualizando.get(pieza.id) === secuencia) {
-            PD.actualizando.delete(pieza.id);
+    /* Política de anuncios (corrección 1 G4 p.14): un cambio
+       anuncia una vez lo útil, el resultado. El «Actualizando…»
+       vive visible en cada pieza con aria-busy; si la espera se
+       hace larga, el aviso en su hueco (G2) sí anuncia. */
+    /* Corrección G2 p.4/p.13: una petición por pieza. Cada una
+       llega en su hueco en cualquier orden, el resto sigue vivo,
+       y el error o la espera larga de una pieza se dicen en su
+       hueco sin tumbar ni congelar a las demás. Sin botón de
+       cancelar: abortar aquí no para el cálculo del servidor
+       (p.7, cancelar solo donde aborta de verdad).
+       Corrección 5 G3 p.9: con más de 12 piezas (panel de 60)
+       una petición por pieza encola 60 tras las del panel
+       anterior con ~6 conexiones y cada una recalcula sobre
+       100.000 filas sin compartir piezas idénticas entre
+       peticiones: primera cifra a ~3,4 s. En tandas de 10 el
+       servidor comparte el cálculo idéntico dentro de la tanda
+       y el aterrizaje sigue siendo progresivo, tanda a tanda,
+       con error y aviso de espera por pieza. */
+    const definicionFoto = definicion();
+    let recalculadas = 0;
+    let noRecalculables = [];
+    let sinDatos = false;
+    let fallidas = 0;
+    const tandas = [];
+    if (unicas.length > 12) {
+      for (let i = 0; i < unicas.length; i += 10) {
+        tandas.push(unicas.slice(i, i + 10));
+      }
+    } else {
+      unicas.forEach((id) => tandas.push([id]));
+    }
+    const pedirTanda = async (tanda) => {
+      const eraCalculando = new Map(tanda.map((id) => {
+        const pieza = piezaPorId(id);
+        return [id, Boolean(pieza && pieza.datos &&
+          pieza.datos.calculando)];
+      }));
+      const temporizadores = tanda.map((id) => setTimeout(() => {
+        if (secuencia !== PD.recalculoSeq) return;
+        if (PD.actualizando.get(id) !== secuencia) return;
+        avisoEsperaPieza(id, eraCalculando.get(id), () =>
+          recalcularAfectadas([id], "Reintento"));
+      }, ESPERA_LARGA_MS));
+      try {
+        const respuesta = await api(
+          "/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
+            "/dashboard/recalcular",
+          { method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(
+              { definicion: definicionFoto, afectadas: tanda }),
+            signal: control.signal });
+        temporizadores.forEach(clearTimeout);
+        if (secuencia !== PD.recalculoSeq) return "superada";
+        noRecalculables = noRecalculables.concat(
+          respuesta.no_recalculables || []);
+        const recibidas = new Set();
+        for (const recalculada of respuesta.piezas || []) {
+          recibidas.add(recalculada.id);
+          const destino = piezaPorId(recalculada.id);
+          if (!destino) continue;
+          destino.datos = recalculada.datos;
+          if (recalculada.titulo) destino.titulo = recalculada.titulo;
+          if (PD.actualizando.get(destino.id) === secuencia) {
+            PD.actualizando.delete(destino.id);
           }
-          repintarPieza(pieza);
+          repintarPieza(destino);
+          recalculadas += 1;
+          const receta = (destino.opciones &&
+            destino.opciones.arranque) || {};
+          if (receta.rol === "indicador_registros" &&
+              recalculada.datos && recalculada.datos.valor === 0) {
+            sinDatos = true;
+          }
+        }
+        tanda.filter((id) => !recibidas.has(id))
+          .forEach((id) => desmarcar(id));
+      } catch (error) {
+        temporizadores.forEach(clearTimeout);
+        if (secuencia !== PD.recalculoSeq) return "superada";
+        /* Error en su hueco (p.10), en llano y sin detalle crudo:
+           en primera pintura la pieza se pinta como aviso con
+           reintentar; en recálculo la cifra anterior se conserva
+           y el aviso vive dentro de su tarjeta. */
+        const detalleLlano = error && error.estadoHttp &&
+            error.estadoHttp < 500
+          ? error.message
+          : "la aplicación no ha respondido. Comprueba que sigue " +
+            "en marcha en este equipo y vuelve a intentarlo.";
+        for (const id of tanda) {
+          fallidas += 1;
+          desmarcar(id);
+          const destino = piezaPorId(id);
+          if (destino && eraCalculando.get(id)) {
+            destino.datos = { error_calculo: true,
+              texto: detalleLlano };
+            repintarPieza(destino);
+          } else if (destino) {
+            avisoErrorPieza(id, detalleLlano, () =>
+              recalcularAfectadas([id], "Reintento"));
+          }
         }
       }
-      /* Las no devueltas (no recalculables) no quedan marcadas
-         «Actualizando…» para siempre (F3 G1). */
-      const devueltas = new Set(
-        (respuesta.piezas || []).map((pieza) => pieza.id));
-      for (const id of unicas) {
-        if (!devueltas.has(id)) desmarcar(id);
-      }
-      pintarContexto();
-      /* El banner de un error de recálculo anterior muere con el
-         primer recálculo correcto: seguir enseñándolo era decir
-         que el filtro no se aplicó cuando ya se aplicó (QA
-         entera F3 0.11.111, G1). Solo se limpia ese banner, no
-         cualquier otro mensaje que la persona esté leyendo. */
-      const cajaMensaje = $("mensaje-informes");
-      if (cajaMensaje && /^No se ha podido recalcular/.test(
-          cajaMensaje.textContent || "")) {
-        mensaje("mensaje-informes", "", "exito");
-      }
-      const noRecalculables = respuesta.no_recalculables || [];
-      const cuantasRecalculadas = (respuesta.piezas || []).length;
-      /* Filtro sin datos lo dice también el anuncio, no solo la
-         tarjeta (F3 G1): 0 filas en el indicador de registros. */
-      const sinDatos = (respuesta.piezas || []).some((recalculada) => {
-        const pieza = piezaPorId(recalculada.id);
-        const receta = (pieza && pieza.opciones &&
-          pieza.opciones.arranque) || {};
-        return receta.rol === "indicador_registros" &&
-          recalculada.datos && recalculada.datos.valor === 0;
-      });
-      anunciar(String(motivo || "Filtro aplicado")
-        .replace(/\.+\s*$/, "") + ": " +
-        cuantasRecalculadas +
-        (cuantasRecalculadas === 1
-          ? " pieza recalculada" : " piezas recalculadas") +
-        (noRecalculables.length
-          ? "; " + noRecalculables.length +
-            (noRecalculables.length === 1
-              ? " no se recorta porque su cifra la calcula su productor"
-              : " no se recortan porque su cifra la calcula su productor")
-          : "") + (sinDatos
-          ? ". Sin datos con los filtros puestos: 0 filas."
-          : ". El resto no se ha movido."));
-      return true;
-    } catch (error) {
-      if (secuencia !== PD.recalculoSeq) return "superada";
-      for (const id of unicas) desmarcar(id);
-      /* Sin texto técnico crudo en el banner (re-QA Grupo 2 F3
-         0.11.120, punto 12): «Failed to fetch» no le dice nada a
-         nadie. Solo se enseña el detalle llano que manda el
-         servidor (estadoHttp); sin respuesta, se dice en llano
-         qué ha pasado y qué puede hacer la persona. */
-      const detalleLlano = error && error.estadoHttp
-        ? error.message
-        : "la aplicación no ha respondido. Comprueba que sigue " +
-          "en marcha en este equipo y vuelve a intentarlo.";
-      mensaje("mensaje-informes",
-        "No se ha podido recalcular: " + detalleLlano +
-        " El filtro no se ha aplicado: las cifras y los filtros " +
-        "que ves son los de antes.", "fallo");
-      anunciar("No se ha podido recalcular. El filtro no se ha " +
-        "aplicado: cifras y filtros son los de antes.");
+    };
+    const resultados = await Promise.all(tandas.map(pedirTanda));
+    if (secuencia !== PD.recalculoSeq ||
+        resultados.includes("superada")) return "superada";
+    pintarContexto();
+    const cajaMensaje = $("mensaje-informes");
+    if (cajaMensaje && /^No se ha podido recalcular/.test(
+        cajaMensaje.textContent || "")) {
+      mensaje("mensaje-informes", "", "exito");
+    }
+    if (fallidas && !recalculadas) {
+      anunciar("No se ha podido recalcular: el aviso está en el " +
+        "hueco de la pieza y el resto del panel sigue igual.");
       return false;
     }
+    anunciar(String(motivo || "Filtro aplicado")
+      .replace(/\.+\s*$/, "") + ": " +
+      recalculadas +
+      (recalculadas === 1
+        ? " pieza recalculada" : " piezas recalculadas") +
+      (fallidas
+        ? "; " + fallidas + (fallidas === 1
+          ? " pieza no se ha podido calcular y lo dice en su hueco"
+          : " piezas no se han podido calcular y lo dicen en su hueco")
+        : "") +
+      (noRecalculables.length
+        ? "; " + noRecalculables.length +
+          (noRecalculables.length === 1
+            ? " no se recorta porque su cifra la calcula su productor"
+            : " no se recortan porque su cifra la calcula su productor")
+        : "") + (sinDatos
+        ? ". Sin datos con los filtros puestos: 0 filas."
+        : ". El resto no se ha movido."));
+    /* Corrección 8 F8 G4 p.14: la fuente tarde se anuncia en
+       su región propia, una vez; este anuncio ya no la pisa
+       ni la lleva pegada. */
+    anunciarFuenteTardePendiente();
+    return true;
+  }
+  function avisoEnHuecoPieza(id, html) {
+    const tarjeta = document.querySelector(
+      '[data-pieza="' + CSS.escape(id) + '"]');
+    if (!tarjeta || tarjeta.querySelector("[data-aviso-hueco]")) {
+      return null;
+    }
+    const aviso = document.createElement("div");
+    aviso.className = "aviso-caja aviso-hueco";
+    aviso.setAttribute("data-aviso-hueco", "1");
+    aviso.setAttribute("role", "alert");
+    aviso.innerHTML = html;
+    const cuerpo = tarjeta.querySelector(".pieza-cuerpo") || tarjeta;
+    cuerpo.appendChild(aviso);
+    return aviso;
+  }
+  function avisoErrorPieza(id, detalle, alReintentar) {
+    const aviso = avisoEnHuecoPieza(id,
+      "<p><strong>No se ha podido recalcular esta pieza.</strong> " +
+      escapar(detalle) + " El filtro no se ha aplicado a esta " +
+      "pieza: la cifra que ves es la anterior.</p>" +
+      '<span class="fila-botones"><button type="button" ' +
+      'class="boton" data-aviso-reintentar="1">Reintentar esta ' +
+      "pieza</button></span>");
+    if (!aviso) return;
+    aviso.querySelector("[data-aviso-reintentar]")
+      .addEventListener("click", (evento) => {
+        evento.stopPropagation();
+        aviso.remove();
+        alReintentar();
+      });
+    anunciar("Una pieza no se ha podido recalcular: su cifra " +
+      "anterior sigue visible y el aviso está en su hueco.");
+  }
+  function avisoEsperaPieza(id, eraCalculando, alReintentar) {
+    /* Tiempo límite con salida en su hueco (G2 p.9, cerrada en
+       G3): qué ha pasado, última cifra buena si la hay, seguir
+       esperando, reintentar, trabajar con muestra declarada
+       (cálculo real sobre la muestra, no fingida) o quitar. */
+    const aviso = avisoEnHuecoPieza(id,
+      "<p><strong>Está tardando más de lo normal.</strong> " +
+      (eraCalculando
+        ? "Sigue calculando y aún no hay cifra anterior suya. "
+        : "La última cifra buena de esta pieza sigue visible " +
+          "marcada «Actualizando…». ") +
+      (eraCalculando
+        ? "No se ha perdido nada.</p>"
+        : "No se ha perdido nada y el resto del panel sigue " +
+          "vivo.</p>") +
+      '<span class="fila-botones">' +
+      '<button type="button" class="boton" ' +
+      'data-aviso-seguir="1">Seguir esperando</button>' +
+      '<button type="button" class="boton secundario" ' +
+      'data-aviso-reintentar="1">Reintentar</button>' +
+      '<button type="button" class="boton secundario" ' +
+      'data-aviso-muestra="1">Trabajar con muestra declarada' +
+      "</button>" +
+      '<button type="button" class="boton secundario" ' +
+      'data-aviso-quitar="1">Quitar la pieza</button></span>');
+    if (!aviso) return;
+    aviso.querySelector("[data-aviso-seguir]")
+      .addEventListener("click", (evento) => {
+        evento.stopPropagation();
+        aviso.remove();
+        anunciar("Sigues esperando: la pieza aparecerá en su " +
+          "hueco en cuanto esté calculada.");
+      });
+    aviso.querySelector("[data-aviso-reintentar]")
+      .addEventListener("click", (evento) => {
+        evento.stopPropagation();
+        aviso.remove();
+        alReintentar();
+      });
+    aviso.querySelector("[data-aviso-muestra]")
+      .addEventListener("click", (evento) => {
+        evento.stopPropagation();
+        aviso.remove();
+        elegirSalidaLimite("muestra", "espera");
+      });
+    aviso.querySelector("[data-aviso-quitar]")
+      .addEventListener("click", (evento) => {
+        evento.stopPropagation();
+        quitarPieza(id);
+      });
+    anunciar("Una pieza está tardando más de lo normal: el aviso " +
+      "con las salidas está en su hueco y el resto sigue vivo.");
   }
   function aplicarInteraccion(mutacion, afectadas, motivo) {
     /* Memoria (bloque 3; QA 0.11.66, F2-22): periodo, filtros y
@@ -3635,8 +4849,37 @@ const PanelDashboard = (() => {
     if (PD.editando) marcarSucioSesion();
     else programarGuardado("Recordar periodo, filtros y objetivo");
     pintarFiltros();
+    /* Deshacer vista (G5 T9): fuera de edición, la vista
+       anterior queda deshacible con su etiqueta en llano. Solo
+       si de verdad cambió y no estamos deshaciendo. */
+    let entradaVista = null;
+    if (!PD.editando && !PD.deshaciendoVista && PD.panel) {
+      const despues = JSON.stringify({
+        filtros: definicion().filtros || [],
+        interaccion: (definicion().arranque || {}).interaccion || null,
+      });
+      if (despues !== JSON.stringify(antes)) {
+        entradaVista = {
+          proyectoId: estado.proyectoId,
+          panelId: PD.panel.id,
+          filtros: antes.filtros,
+          interaccion: antes.interaccion,
+          etiqueta: descripcionVista(antes.filtros, antes.interaccion),
+        };
+        PD.historialVista.push(entradaVista);
+        if (PD.historialVista.length > 50) {
+          PD.historialVista.shift();
+        }
+        actualizarDeshacer();
+      }
+    }
     return recalcularAfectadas(afectadas, motivo).then((resultado) => {
       if (resultado === false) {
+        if (entradaVista) {
+          PD.historialVista = PD.historialVista.filter(
+            (entrada) => entrada !== entradaVista);
+          actualizarDeshacer();
+        }
         definicion().filtros = antes.filtros;
         definicion().arranque = definicion().arranque || {};
         if (antes.interaccion) {
@@ -3683,7 +4926,7 @@ const PanelDashboard = (() => {
              b.dataset.detallePeriodo === focoAntes.detallePeriodo) ||
             (focoAntes.detalleEtiqueta &&
              b.dataset.detalleEtiqueta === focoAntes.detalleEtiqueta));
-          if (destino) destino.focus({ preventScroll: true });
+          if (destino) enfocarVisible(destino);
         }
       }
       return resultado;
@@ -3740,6 +4983,36 @@ const PanelDashboard = (() => {
       ? "Filtro quitado. Sigue puesto: " + puestos.join("; ")
       : "Filtro quitado: todo el dashboard";
   }
+  function destinoChipCruce(cruce) {
+    /* Corrección 9 F8 G4 p.3: el control que puso el cruce, o
+       su equivalente tras repintar, dentro de su pieza y
+       visible. Sin origen guardado (cruce de otra sesión) se
+       busca por el valor cruzado; si no existe, null y quien
+       llama respalda visible, nunca BODY. */
+    if (!cruce) return null;
+    const origen = PD.cruceOrigen || {};
+    const piezaId = cruce.pieza_id || origen.piezaId;
+    if (!piezaId) return null;
+    const tarjeta = document.querySelector(
+      '[data-pieza="' + CSS.escape(piezaId) + '"]');
+    if (!tarjeta) return null;
+    const candidatos = [...tarjeta.querySelectorAll(
+      "button:not([disabled]), [tabindex]")]
+      .filter((nodo) => nodo.getClientRects().length &&
+        !nodo.closest("[hidden]"));
+    const valor = String(cruce.etiqueta || cruce.valor || "");
+    return candidatos.find((nodo) =>
+        origen.etiqueta &&
+        nodo.getAttribute("aria-label") === origen.etiqueta) ||
+      candidatos.find((nodo) =>
+        nodo.dataset.cruceValor === valor ||
+        nodo.dataset.cruceValor === String(cruce.valor)) ||
+      candidatos.find((nodo) => {
+        const nombre = nodo.getAttribute("aria-label") || "";
+        return valor && (nombre.includes("= " + valor) ||
+          nombre.startsWith("Filtrar por " + valor));
+      }) || null;
+  }
   function ponerCruce(columna, valor, piezaId, valores, etiqueta,
                       excluir) {
     /* Pulsar una barra, un tramo o un punto filtra el resto.
@@ -3775,6 +5048,26 @@ const PanelDashboard = (() => {
         recetaCruce.rol === "geo" || recetaCruce.subtipo === "mapa"
       ? afectadasArranque(null) : afectadasArranque(piezaId);
     PD.ultimaPiezaCruce = piezaId;
+    /* Corrección 9 F8 G4 p.3: quién puso el cruce, para que
+       quitarlo desde el chip devuelva el foco a ese control y
+       no al primer filtro de la barra. Solo en memoria, nunca
+       en la definición guardada; con ratón en el canvas no hay
+       control enfocado y el destino se busca por valor. */
+    if (quitar) {
+      PD.cruceOrigen = null;
+    } else {
+      const activo = document.activeElement;
+      const tarjetaActiva = activo && activo.closest
+        ? activo.closest("[data-pieza]") : null;
+      PD.cruceOrigen = {
+        piezaId,
+        valor: String(etiqueta ?? valor),
+        etiqueta: activo && activo !== document.body &&
+            tarjetaActiva &&
+            tarjetaActiva.dataset.pieza === piezaId
+          ? activo.getAttribute("aria-label") : null,
+      };
+    }
     const promesa = aplicarInteraccion((def) => {
       def.arranque = def.arranque || {};
       def.arranque.interaccion = def.arranque.interaccion || {};
@@ -4144,7 +5437,10 @@ const PanelDashboard = (() => {
         const destino = PD.detalleOrigenFoco;
         PD.detalleOrigenFoco = null;
         if (destino && document.body.contains(destino)) {
-          destino.focus({ preventScroll: true });
+          /* Corrección 6 F8 G4 p.3: retorno exacto y a la vista
+             (quedaba en y=933 con viewport 443 hasta el
+             siguiente Tab). */
+          enfocarVisible(destino);
         }
         /* Cerrar también se anuncia (parcial 8 QA Grupo 6 F3):
            el anuncio se quedaba en el de apertura y el lector
@@ -4201,11 +5497,11 @@ const PanelDashboard = (() => {
         if (evento.shiftKey &&
             (!dentro || document.activeElement === primero)) {
           evento.preventDefault();
-          ultimo.focus({ preventScroll: true });
+          enfocarVisible(ultimo);
         } else if (!evento.shiftKey &&
             (!dentro || document.activeElement === ultimo)) {
           evento.preventDefault();
-          primero.focus({ preventScroll: true });
+          enfocarVisible(primero);
         }
       }, true);
       dialogo.ownerDocument.addEventListener("focusin", (evento) => {
@@ -4673,12 +5969,28 @@ const PanelDashboard = (() => {
       : null;
     const valorFoco = focoPrevio ? focoPrevio.value : null;
     const filtros = definicion().filtros || [];
+    /* Nombres duplicados con contexto (corrección 1 G4 p.5): dos
+       «Periodo» se distinguen por su columna/rol en el nombre
+       accesible, sin cambiar el texto visible. */
+    const titulosFiltro = filtros.map((f) => f.titulo);
+    const nombreFiltro = (filtro) => {
+      if (titulosFiltro.filter((t) => t === filtro.titulo).length < 2) {
+        return filtro.titulo;
+      }
+      const recetaF = (filtro.opciones && filtro.opciones.arranque) || {};
+      const contexto = recetaF.columna
+        ? nombreLegible(recetaF.columna)
+        : recetaF.rol === "filtro_periodo" ? "del panel"
+        : "añadido por ti";
+      return filtro.titulo + " (" + contexto + ")";
+    };
     barra.hidden = !filtros.length && !interaccionActual().cruce;
     barra.classList.toggle("con-chip",
       Boolean(interaccionActual().cruce));
     const quitar = (filtro) => PD.editando
       ? '<button type="button" class="boton secundario" data-quitar-filtro="' +
-        escapar(filtro.id) + '">Quitar filtro</button>' : "";
+        escapar(filtro.id) + '" aria-label="Quitar el filtro «' +
+        escapar(nombreFiltro(filtro)) + '»">Quitar filtro</button>' : "";
     const puestos = filtrosPuestos();
     const clavePuestos = (PD.panel ? PD.panel.id : "") + "|" + puestos.join("|");
     if (PD.avisoFiltrosSuprimir) {
@@ -4703,7 +6015,7 @@ const PanelDashboard = (() => {
         puestos.join("; ") + ". Puedes quitarlos en la barra de filtros.");
     }
     const avisoPuestosHtml = mostrarAvisoPuestos
-      ? '<span class="aviso-filtros-persistidos" role="status">' +
+      ? '<span class="aviso-filtros-persistidos">' +
         /* Texto en su propio span flexible: como texto suelto
            en el flex, una banda larga envolvía «Entendido» a
            una segunda fila de botones y robaba ~28 px al
@@ -4760,14 +6072,14 @@ const PanelDashboard = (() => {
           ' <label><span class="solo-lector">' + escapar(filtro.titulo) +
           ' </span>desde <input type="text" inputmode="decimal" ' +
           'data-filtro-rango-desde="' + escapar(filtro.id) +
-          '" aria-label="' + escapar(filtro.titulo) + ' desde" value="' +
+          '" aria-label="' + escapar(nombreFiltro(filtro)) + ' desde" value="' +
           escapar(valorDesde) + '"' +
           (errorRango ? ' aria-invalid="true" aria-describedby="' +
             escapar(idError) + '"' : "") + '></label>' +
           ' <label><span class="solo-lector">' + escapar(filtro.titulo) +
           ' </span>hasta <input type="text" inputmode="decimal" ' +
           'data-filtro-rango-hasta="' + escapar(filtro.id) +
-          '" aria-label="' + escapar(filtro.titulo) + ' hasta" value="' +
+          '" aria-label="' + escapar(nombreFiltro(filtro)) + ' hasta" value="' +
           escapar(valorHasta) + '"' +
           (errorRango ? ' aria-invalid="true" aria-describedby="' +
             escapar(idError) + '"' : "") + '></label>' +
@@ -4776,7 +6088,7 @@ const PanelDashboard = (() => {
               'data-filtro-limpiar="' + escapar(filtro.id) +
               '">Sin filtrar</button>' : "") +
           (errorRango
-            ? ' <span class="filtro-rango-error" role="alert" id="' +
+            ? ' <span class="filtro-rango-error" role="alert" tabindex="-1" id="' +
               escapar(idError) + '">' + escapar(errorRango) + "</span>"
             : "") + "</span>" + quitar(filtro);
       }
@@ -4796,6 +6108,8 @@ const PanelDashboard = (() => {
         return '<span class="filtro-categoria">' +
           '<button type="button" class="filtro-categoria-boton" ' +
           'data-filtro-categoria-boton="' + escapar(filtro.id) +
+          '" aria-label="' + escapar(nombreFiltro(filtro)) + ": " +
+          escapar(resumenCategoria) +
           '" aria-expanded="' + (abierto ? "true" : "false") +
           '" aria-haspopup="true" aria-controls="' + escapar(idPanel) + '">' +
           escapar(filtro.titulo) + ": " + resumenCategoria +
@@ -4836,7 +6150,7 @@ const PanelDashboard = (() => {
       const avisoFiltro = (datos.avisos || [])[0] || "";
       return "<label>" + escapar(filtro.titulo) +
         ' <select data-filtro-panel="' + escapar(filtro.id) +
-        '" aria-label="' + escapar(filtro.titulo) + '"' +
+        '" aria-label="' + escapar(nombreFiltro(filtro)) + '"' +
         (esCaducada ? ' class="filtro-caducado"' : "") +
         (avisoFiltro ? ' title="' + escapar(avisoFiltro) + '"' : "") + ">" +
         (hayTodo ? "" : '<option value="">Sin filtrar</option>') +
@@ -5055,36 +6369,6 @@ const PanelDashboard = (() => {
           if (destino) destino.focus({ preventScroll: true });
         }
       };
-      /* Moverse entre «desde» y «hasta» es el mismo gesto: no se
-         aplica a medias con el otro lado anterior (QA G1 F3 punto
-         4: quedaban cifras intermedias sin declarar). Lo tecleado
-         se conserva y se aplica al salir del grupo o con Enter. */
-      const destinoMismoGrupo = destinoFoco &&
-        (destinoFoco.includes("data-filtro-rango-desde") ||
-         destinoFoco.includes("data-filtro-rango-hasta")) &&
-        destinoFoco.includes('"' + idFiltro + '"');
-      if (destinoMismoGrupo && !enfocarOrigen) {
-        const previo = PD.rangoSinAplicar.get(idFiltro) || {};
-        const yaValido = !Number.isNaN(valorDesde) &&
-          !Number.isNaN(valorHasta) &&
-          !(valorDesde !== null && valorHasta !== null &&
-            valorDesde > valorHasta);
-        PD.rangoSinAplicar.set(idFiltro, {
-          desde: desde.value, hasta: hasta.value,
-          error: yaValido ? "" : (previo.error || "") });
-        /* Al enfocar el otro campo, el navegador dispara el
-           «change» del campo que se deja; sin consumirlo, ese
-           change no conoce destino y aplica el intermedio,
-           repinta la barra y el foco cae a BODY (re-QA acotada
-           0.11.113, punto 8: Tab desde «desde»). Se marca por
-           filtro y campo, con ventana corta: un change del otro
-           campo o posterior sí aplica el gesto entero. */
-        PD.rangoCambioConsumir = { id: idFiltro, campo: origen,
-          cuando: Date.now() };
-        if (previo.error && yaValido) pintarFiltros();
-        enfocarDestinoRango(destinoFoco);
-        return true;
-      }
       const textoSiguePuesto = () => {
         const sel = filtroRango && filtroRango.datos
           ? filtroRango.datos.seleccion : null;
@@ -5101,31 +6385,84 @@ const PanelDashboard = (() => {
             ? " hasta " + formatoNumeroEspanol(sel.hasta) : "") +
           "; las cifras que ves son con ese filtro.";
       };
-      const fallar = (mensaje) => {
-        /* Inválido explicado y valor conservado: nunca se pierde lo
-           tecleado ni se filtra en silencio, y se dice qué filtro
-           sigue puesto tras las cifras que quedan (punto 4). */
-        const completo = mensaje + " " + textoSiguePuesto();
-        PD.rangoSinAplicar.set(idFiltro, {
-          desde: desde.value, hasta: hasta.value, error: completo });
-        pintarFiltros();
-        enfocar();
-        anunciar(completo);
+      /* Corrección 1 G4 p.13/14: el error se compone una vez y
+         vive en una sola región (role=alert asociado a ambos
+         campos); «abc» ya se ve al pasar al otro campo, sin
+         esperar a salir del grupo ni cambiar cifras en silencio. */
+      const mensajeErrorRango = () => {
+        if (Number.isNaN(valorDesde)) {
+          return titulo + " desde: «" + desde.value +
+            "» no es una cifra. Escribe por ejemplo 100 o 100,50. " +
+            textoSiguePuesto();
+        }
+        if (Number.isNaN(valorHasta)) {
+          return titulo + " hasta: «" + hasta.value +
+            "» no es una cifra. Escribe por ejemplo 200 o 200,50. " +
+            textoSiguePuesto();
+        }
+        if (valorDesde !== null && valorHasta !== null &&
+            valorDesde > valorHasta) {
+          return titulo + ": «desde» (" +
+            formatoNumeroEspanol(valorDesde) +
+            ") es mayor que «hasta» (" +
+            formatoNumeroEspanol(valorHasta) +
+            "). Corrige uno de los dos; no se ha filtrado. " +
+            textoSiguePuesto();
+        }
+        return "";
       };
-      if (Number.isNaN(valorDesde)) {
-        fallar(titulo + " desde: «" + desde.value +
-          "» no es una cifra. Escribe por ejemplo 100 o 100,50.");
-        return false;
+      /* Moverse entre «desde» y «hasta» es el mismo gesto: no se
+         aplica a medias con el otro lado anterior (QA G1 F3 punto
+         4). Lo tecleado se conserva y se aplica al salir del
+         grupo o con Enter; el error ya se enseña asociado. */
+      const destinoMismoGrupo = destinoFoco &&
+        (destinoFoco.includes("data-filtro-rango-desde") ||
+         destinoFoco.includes("data-filtro-rango-hasta")) &&
+        destinoFoco.includes('"' + idFiltro + '"');
+      if (destinoMismoGrupo && !enfocarOrigen) {
+        const previo = PD.rangoSinAplicar.get(idFiltro) || {};
+        const errorAhora = mensajeErrorRango();
+        PD.rangoSinAplicar.set(idFiltro, {
+          desde: desde.value, hasta: hasta.value,
+          error: errorAhora });
+        PD.rangoCambioConsumir = { id: idFiltro, campo: origen,
+          cuando: Date.now() };
+        if ((previo.error || "") !== errorAhora) pintarFiltros();
+        /* Error nuevo al pasar al otro campo («abc» en desde y
+           Tab a hasta): el foco va al resumen de error en flujo
+           (corrección 3 F8 G4 p.13), no se queda en «hasta» sin
+           decir nada. Si el error ya estaba, tabular entre
+           campos para corregirlo no roba el foco. */
+        if (errorAhora && (previo.error || "") !== errorAhora) {
+          const cajaError = barra.querySelector(
+            "#error-rango-" + CSS.escape(idFiltro));
+          if (cajaError) {
+            enfocarVisible(cajaError);
+            return true;
+          }
+        }
+        enfocarDestinoRango(destinoFoco);
+        return true;
       }
-      if (Number.isNaN(valorHasta)) {
-        fallar(titulo + " hasta: «" + hasta.value +
-          "» no es una cifra. Escribe por ejemplo 200 o 200,50.");
-        return false;
-      }
-      if (valorDesde !== null && valorHasta !== null && valorDesde > valorHasta) {
-        fallar(titulo + ": «desde» (" + formatoNumeroEspanol(valorDesde) +
-          ") es mayor que «hasta» (" + formatoNumeroEspanol(valorHasta) +
-          "). Corrige uno de los dos; no se ha filtrado.");
+      const fallar = () => {
+        /* Inválido explicado y valor conservado; el foco va al
+           resumen de error (p.13) y el anuncio es solo el
+           role=alert del propio error, sin duplicarlo en la
+           región viva general (p.14). */
+        PD.rangoSinAplicar.set(idFiltro, {
+          desde: desde.value, hasta: hasta.value,
+          error: mensajeErrorRango() });
+        pintarFiltros();
+        const cajaError = barra.querySelector(
+          "#error-rango-" + CSS.escape(idFiltro));
+        if (cajaError) {
+          enfocarVisible(cajaError);
+        } else {
+          enfocar();
+        }
+      };
+      if (mensajeErrorRango()) {
+        fallar();
         return false;
       }
       /* Lo tecleado ya es lo puesto (salir del campo tras Enter, o
@@ -5324,17 +6661,36 @@ const PanelDashboard = (() => {
     const quitarCruce = barra.querySelector("[data-quitar-cruce]");
     if (quitarCruce) {
       const quitarCruceAccion = () => {
-      aplicarInteraccion((def) => {
+      const cruceAntes = interaccionActual().cruce;
+      const promesa = aplicarInteraccion((def) => {
         if (def.arranque && def.arranque.interaccion) {
           delete def.arranque.interaccion.cruce;
         }
       }, afectadasArranque(null), motivoQuitarCruce());
-      /* El chip desaparece con su botón: el foco va al primer
-         filtro de la barra, nunca a BODY (E1A, F3 G1). */
-      const destino = barra.querySelector("[data-filtro-panel]") ||
+      /* El chip desaparece con su botón: el foco vuelve al
+         control que cruzó (corrección 9 F8 G4 p.3; antes caía
+         al primer filtro, Periodo), visible y nunca a BODY.
+         El recálculo repinta la pieza después: asentado, si el
+         foco quedó en BODY o en el nodo sustituido, va al
+         equivalente nuevo sin robarlo si ya se movió. */
+      const respaldo = barra.querySelector("[data-filtro-panel]") ||
         barra.querySelector("[data-filtro-categoria-boton]") ||
         barra.querySelector("button,input,select");
-      if (destino) destino.focus({ preventScroll: true });
+      const destino = destinoChipCruce(cruceAntes) || respaldo;
+      if (destino) enfocarVisible(destino);
+      if (promesa && promesa.then) promesa.then(() => {
+        if (document.activeElement !== document.body &&
+            document.activeElement !== destino) return;
+        const asentado = destinoChipCruce(cruceAntes);
+        if (asentado && asentado !== document.activeElement) {
+          enfocarVisible(asentado);
+        } else if (!asentado &&
+            document.activeElement === document.body && respaldo &&
+            respaldo.isConnected) {
+          enfocarVisible(respaldo);
+        }
+        PD.cruceOrigen = null;
+      });
       };
       /* Enter/Espacio de verdad, sin depender del clic sintético
          (QA F3 G1: Enter sobre la × no quitaba el chip). */
@@ -5853,6 +7209,7 @@ const PanelDashboard = (() => {
        al pulsar Guardar, como el resto de la composición. */
     const original = piezaPorId(piezaId);
     if (!original) return;
+    if (rechazoPieza61()) return;
     const copia = JSON.parse(JSON.stringify(original));
     copia.id = idNuevo("copia");
     copia.titulo = (original.titulo + " (copia)").slice(0, 200);
@@ -5963,7 +7320,9 @@ const PanelDashboard = (() => {
         huecoVistaAmpliada = null;
         tarjetaPantallaCompleta = null;
         const salir = tarjeta.querySelector("[data-completa]");
-        if (salir) salir.focus({ preventScroll: true });
+        /* Corrección 6 F8 G4 p.3: retorno a viewport, sin
+           esperar al siguiente Tab. */
+        if (salir) enfocarVisible(salir);
       });
     for (const grafico of PD.graficos) {
       try { grafico.resize(); } catch (e) { /* fuera */ }
@@ -5993,7 +7352,10 @@ const PanelDashboard = (() => {
          encima; su texto ya vive en «En detalle» y su botón sigue
          dentro de la pieza ampliada. */
       const salir = tarjeta.querySelector("[data-salir-completa]");
-      if (salir) salir.focus({ preventScroll: true });
+      if (salir) {
+        salir.focus({ preventScroll: true });
+        salir.scrollIntoView({ block: "nearest" });
+      }
       requestAnimationFrame(() => {
         for (const grafico of PD.graficos) {
           try { grafico.resize(); } catch (e) { /* fuera */ }
@@ -6032,7 +7394,7 @@ const PanelDashboard = (() => {
     if (!tarjeta) return;
     const estadoDetalle = PD.detalleEstado.get(pieza.id) || {};
     const visibles = filasMuestra.slice(0, FILAS_DETALLE_VISIBLES);
-    const ordenable = { piezaId: pieza.id,
+    const ordenable = { piezaId: pieza.id, titulo: pieza.titulo,
       orden: estadoDetalle.orden ||
         (pieza.datos.extras && pieza.datos.extras.orden_defecto) || null };
     const semantica = pieza.datos.extras &&
@@ -6041,12 +7403,15 @@ const PanelDashboard = (() => {
     if (envoltura) {
       envoltura.innerHTML = tablaHtmlDetalle(
         pieza.datos.columnas, visibles, semantica,
-        { ...ordenable, compacta: true });
+        { ...ordenable, compacta: true,
+          contexto: "en la vista corta de «" + pieza.titulo + "»" });
     }
     const completa = tarjeta.querySelector("[data-tabla-completa]");
     if (completa) {
       completa.innerHTML = tablaHtmlDetalle(
-        pieza.datos.columnas, filasMuestra, semantica, ordenable);
+        pieza.datos.columnas, filasMuestra, semantica,
+        { ...ordenable,
+          contexto: "en todas las filas de «" + pieza.titulo + "»" });
     }
     const resumenDetalle = tarjeta.querySelector(".resumen-detalle");
     if (resumenDetalle) {
@@ -6054,11 +7419,71 @@ const PanelDashboard = (() => {
          vecino re-QA2 0.11.125): con comparación puesta, el
          alcance se sigue declarando en la pieza mientras se
          busca dentro de ella. Antes se ocultaba con texto en
-         el buscador y el alcance dejaba de decirse justo ahí. */
+         el buscador y el alcance dejaba de decirse justo ahí.
+         Corrección 7 F8 G4 p.6: el resumen dice lo de ahora,
+         sin residuales de la búsqueda anterior («Muestra de
+         100 de 2.000» con 0 coincidencias, o «100 de 500» y
+         «100 de 2.000» a la vez buscando «Sevilla»). Al
+         limpiar vuelve el texto de nacimiento. */
+      if (!resumenDetalle.dataset.resumenNacimiento) {
+        resumenDetalle.dataset.resumenNacimiento =
+          resumenDetalle.textContent;
+      }
+      const nacimiento = resumenDetalle.dataset.resumenNacimiento;
+      const buscadoAhora = estadoDetalle.buscado || "";
+      const baseFilas = (pieza.datos.cuentas &&
+        pieza.datos.cuentas.filas_entrada) ??
+        (pieza.datos.filas || []).length;
+      const cuentaFilas = (n) => Number(n)
+        .toLocaleString("es-ES", { useGrouping: "always" });
+      if (buscadoAhora) {
+        resumenDetalle.textContent = totalCoincidencias
+          ? "Buscando «" + buscadoAhora + "»: " +
+            cuentaFilas(totalCoincidencias) +
+            (totalCoincidencias === 1
+              ? " coincidencia de " : " coincidencias de ") +
+            cuentaFilas(baseFilas) +
+            " filas que pasan periodo y filtros; se enseñan " +
+            cuentaFilas(filasMuestra.length) + "."
+          : "Sin filas que coincidan con «" + buscadoAhora +
+            "» entre las " + cuentaFilas(baseFilas) +
+            " filas que pasan periodo y filtros.";
+        if (/Sigue en el total/.test(nacimiento)) {
+          resumenDetalle.textContent +=
+            " Sigue en el total, sin recortar por la comparación.";
+        }
+      } else {
+        resumenDetalle.textContent = nacimiento;
+      }
       resumenDetalle.hidden = false;
+      /* El texto «En detalle» de la pieza tampoco conserva la
+         muestra de nacimiento mientras se busca: dice lo de
+         ahora y al limpiar vuelve. */
+      const detalleTexto = tarjeta.querySelector(
+        ".pieza-ampliada-detalle p");
+      if (detalleTexto) {
+        if (!detalleTexto.dataset.resumenNacimiento) {
+          detalleTexto.dataset.resumenNacimiento =
+            detalleTexto.textContent;
+        }
+        detalleTexto.textContent = buscadoAhora
+          ? resumenDetalle.textContent
+          : detalleTexto.dataset.resumenNacimiento;
+      }
+    }
+    if (!visibles.length && envoltura) {
+      envoltura.innerHTML += '<p class="suave" role="status">' +
+        (estadoDetalle.buscado
+          ? "Sin filas que coincidan con «" +
+            escapar(estadoDetalle.buscado) + "»."
+          : "Sin filas en el recorte que miras.") + "</p>";
     }
     const verTodas = tarjeta.querySelector("[data-ver-todas]");
     if (verTodas) {
+      /* Sin coincidencias no queda acción vacía «Ver todas
+         las filas (0)» (corrección 7 F8 G4 p.6). */
+      const desplegable = verTodas.closest("details");
+      if (desplegable) desplegable.hidden = !totalCoincidencias;
       verTodas.textContent = filasMuestra.length < totalCoincidencias
         ? "Ver la muestra de coincidencias (" + filasMuestra.length +
           " de " + Number(totalCoincidencias).toLocaleString("es-ES") + " filas)"
@@ -6078,8 +7503,16 @@ const PanelDashboard = (() => {
        toca la celda de detrás. */
     if (!tarjeta.classList.contains("vista-ampliada") &&
         !document.fullscreenElement) {
-      requestAnimationFrame(() =>
-        ajustarCeldaLienzo($("dashboard-lienzo")));
+      requestAnimationFrame(() => {
+        ajustarCeldaLienzo($("dashboard-lienzo"));
+        /* Corrección 8 F8 G4 p.2: reajustar la celda movía el
+           buscador enfocado fuera de viewport (y=2353) tras
+           buscar; si el foco sigue en esta pieza, se trae a
+           la vista sin mover el cursor. */
+        if (tarjeta.contains(document.activeElement)) {
+          mantenerFocoEnViewport(document.activeElement);
+        }
+      });
     }
   }
   async function refrescarDetalle(pieza) {
@@ -6172,6 +7605,44 @@ const PanelDashboard = (() => {
     pintarFilasDetalle(pieza, coincidencias, coincidencias.length, sumas);
   }
   function enlazarPiezas(zona) {
+    /* Flechas del grupo roving (corrección 3 F8 G4 p.1): una
+       parada Tab por pieza y exploración por flechas dentro del
+       grupo; la parada se mueve con el foco para volver a la
+       misma opción al tabular de nuevo a la pieza. */
+    zona.addEventListener("keydown", (evento) => {
+      if (evento.__rovingTratado) return;
+      const pasos = { ArrowRight: 1, ArrowDown: 1,
+        ArrowLeft: -1, ArrowUp: -1 };
+      if (!(evento.key in pasos) && evento.key !== "Home" &&
+          evento.key !== "End") return;
+      const boton = evento.target.closest &&
+        evento.target.closest("[data-roving-grupo]");
+      if (!boton) return;
+      evento.__rovingTratado = true;
+      const grupo = [...document.querySelectorAll(
+        '[data-roving-grupo="' +
+        CSS.escape(boton.dataset.rovingGrupo) + '"]')]
+        .filter((nodo) => !nodo.disabled &&
+          nodo.getClientRects().length);
+      const indice = grupo.indexOf(boton);
+      if (indice < 0 || grupo.length < 2) return;
+      evento.preventDefault();
+      evento.stopPropagation();
+      const destino = evento.key === "Home" ? grupo[0]
+        : evento.key === "End" ? grupo[grupo.length - 1]
+        : grupo[(indice + pasos[evento.key] + grupo.length) %
+            grupo.length];
+      grupo.forEach((nodo) => {
+        nodo.tabIndex = nodo === destino ? 0 : -1;
+      });
+      enfocarVisible(destino);
+    });
+    zona.querySelectorAll("[data-reintentar-pieza]").forEach((boton) =>
+      boton.addEventListener("click", (evento) => {
+        evento.stopPropagation();
+        recalcularAfectadas([boton.dataset.reintentarPieza],
+          "Reintento");
+      }));
     zona.querySelectorAll("[data-pieza]").forEach((tarjeta) => {
       tarjeta.addEventListener("click", () => {
         PD.seleccionada = tarjeta.dataset.pieza;
@@ -6202,7 +7673,7 @@ const PanelDashboard = (() => {
           const equivalente = tarjeta && [...tarjeta.querySelectorAll(
             "[data-cruce-valor]")].find((nodo) =>
             nodo.getAttribute("aria-label") === etiquetaBoton);
-          if (equivalente) equivalente.focus({ preventScroll: true });
+          if (equivalente) enfocarVisible(equivalente);
         });
       };
       enlazarActivacion(boton, cruzar);
@@ -6262,7 +7733,7 @@ const PanelDashboard = (() => {
           const equivalente = tarjeta && [...tarjeta.querySelectorAll(
             "[data-geo-filtrar]")].find((nodo) =>
             nodo.getAttribute("aria-label") === etiquetaBoton);
-          if (equivalente) equivalente.focus({ preventScroll: true });
+          if (equivalente) enfocarVisible(equivalente);
         });
       };
       enlazarActivacion(boton, filtrarGeo);
@@ -6357,9 +7828,10 @@ const PanelDashboard = (() => {
               "; deshacer lo devuelve."
             : "") +
           " Cambios sin guardar en esta sesión.");
+        reordenarRejillaPorPantalla();
         const nuevaAsa = document.querySelector(
           '[data-asa-pieza="' + CSS.escape(pieza.id) + '"]');
-        if (nuevaAsa) nuevaAsa.focus({ preventScroll: true });
+        if (nuevaAsa) enfocarVisible(nuevaAsa);
         requestAnimationFrame(ajustarTotalesVisibles);
       }));
     zona.querySelectorAll("[data-descargar-pdf]").forEach((boton) =>
@@ -6415,6 +7887,19 @@ const PanelDashboard = (() => {
           evento.preventDefault();
           evento.stopPropagation();
           abrirProcedencia(boton.dataset.procedencia, boton);
+        }
+      });
+    });
+    zona.querySelectorAll("[data-aviso-pieza]").forEach((boton) => {
+      boton.addEventListener("click", (evento) => {
+        evento.stopPropagation();
+        abrirEditorAviso(boton.dataset.avisoPieza, boton);
+      });
+      boton.addEventListener("keydown", (evento) => {
+        if (evento.key === "Enter" || evento.key === " ") {
+          evento.preventDefault();
+          evento.stopPropagation();
+          abrirEditorAviso(boton.dataset.avisoPieza, boton);
         }
       });
     });
@@ -6652,12 +8137,41 @@ const PanelDashboard = (() => {
     requestAnimationFrame(llevar);
     setTimeout(llevar, 350);
   }
+  function mensajeFalloLimite(texto) {
+    /* Corrección 6 G3 p.1: un aviso de límite que menciona la
+       casa la enlaza en el propio mensaje, no manda a buscarla
+       en Ajustes y ayuda. Sin mención, el mensaje de siempre. */
+    if (String(texto).includes("«Qué promete ETLMaster»") &&
+        typeof mensajeConAccion === "function") {
+      mensajeConAccion("mensaje-informes", texto, "fallo",
+        "Qué promete ETLMaster", abrirQuePromete);
+    } else {
+      mensaje("mensaje-informes", texto, "fallo");
+    }
+  }
+  function rechazoPieza61() {
+    /* G3 p.9: la pieza 61 se rechaza al añadirla en sesión, no al
+       guardar; mismo texto en llano que el servidor, sin añadir
+       nada ni marcar cambios sin guardar. */
+    const maximo = Number(limitesPanel().piezas_por_panel) || 60;
+    if (piezas().length < maximo) return false;
+    const texto = "Un panel resumen admite hasta " + maximo +
+      " piezas en una pantalla; quita una o parte el panel en " +
+      "otro panel nuevo. El detalle vive fuera, en su tabla. " +
+      "El porqué está en «Qué promete ETLMaster», en Ajustes " +
+      "y ayuda. No se ha añadido nada.";
+    mensajeFalloLimite(texto);
+    anunciar(texto);
+    return true;
+  }
   function anadirPieza(pieza) {
+    if (rechazoPieza61()) return false;
     cambiar((def) => { def.piezas.push(pieza); }, "Añadir pieza");
     PD.seleccionada = pieza.id;
     anunciar("Pieza «" + pieza.titulo + "» añadida al panel: " +
       "te llevo a ella. Cambios sin guardar en esta sesión.");
     mostrarPiezaNueva(pieza.id);
+    return true;
   }
   function idNuevo(prefijo) {
     return prefijo + "-" + Math.random().toString(36).slice(2, 10);
@@ -7171,16 +8685,20 @@ const PanelDashboard = (() => {
         "redimensionándola, bloqueándola y renombrándola.</p>";
     }
     $("modificar-pieza-campos").innerHTML = campos;
-    const exacta = datos.tabla_exacta;
+    const exacta = tablaExactaPieza(pieza);
     $("modificar-pieza-procedencia").innerHTML =
       "<h3>De dónde sale</h3><p>" + escapar(textoProcedencia(pieza)) +
       "</p>" +
       (exacta && (exacta.filas || []).length
         ? '<p><strong>Tabla exacta (' + exacta.filas.length +
-          ' filas)</strong></p><div class="tabla-envoltura" tabindex="0" ' +
-          'role="region" aria-label="Tabla exacta">' +
+          ' filas)' + escapar(notaTablaExacta(pieza)) +
+          '</strong></p><div class="tabla-envoltura" tabindex="0" ' +
+          'role="region" aria-label="Tabla exacta de «' +
+          escapar(pieza.titulo) + '»">' +
           tablaHtmlDetalle(exacta.columnas, exacta.filas,
-            (datos.extras || {}).columnas_semantica) + "</div>"
+            (datos.extras || {}).columnas_semantica,
+            { caption: "Cifras exactas de «" + pieza.titulo +
+              "» (" + exacta.filas.length + " filas)" }) + "</div>"
         : "");
     const campoTitulo = $("modificar-titulo");
     const casillaAuto = $("modificar-titulo-automatico");
@@ -7244,7 +8762,12 @@ const PanelDashboard = (() => {
       "[data-productor-actualizar]");
     if (botonActualizar) botonActualizar.addEventListener(
       "click", async () => {
-        botonActualizar.disabled = true;
+        /* Corrección 10 F8 G4 p.2/3 (vecino): aria-disabled y no
+           disabled, patrón «Actualizar ahora»: deshabilitar el
+           botón enfocado echaba el foco a BODY durante la espera. */
+        if (botonActualizar.getAttribute("aria-disabled") ===
+            "true") return;
+        botonActualizar.setAttribute("aria-disabled", "true");
         botonActualizar.textContent = "Actualizando desde el banco…";
         try {
           const respuesta = await apiJson(
@@ -7258,7 +8781,7 @@ const PanelDashboard = (() => {
             "Tarjeta actualizada desde su pieza del banco.");
           await cargarInformes();
         } catch (error) {
-          botonActualizar.disabled = false;
+          botonActualizar.removeAttribute("aria-disabled");
           botonActualizar.textContent = "Actualizar desde el banco";
           mensaje("mensaje-informes",
             "No se ha podido actualizar desde el banco: " +
@@ -7270,6 +8793,7 @@ const PanelDashboard = (() => {
     cerrarMenus();
     cerrarProcedencia();
     if (!dialogo.open) dialogo.show();
+    dialogo.scrollTop = 0;
     const tarjeta = document.querySelector(
       '[data-pieza="' + CSS.escape(piezaId) + '"]');
     posicionarFlotante(dialogo, tarjeta);
@@ -7518,6 +9042,9 @@ const PanelDashboard = (() => {
           PD.fotoInicialSesion = null;
           PD.seleccionada = null;
           limpiarMensajeHeredado();
+          /* D3 también al cambiar de panel: el esqueleto no se
+             enseña antes de 400 ms desde el clic. */
+          iniciarUmbralEsqueleto();
           pintarTodo();
         }
       }));
@@ -7530,7 +9057,7 @@ const PanelDashboard = (() => {
     const zoom = $("dashboard-zoom");
     if (zoom && PD.panel) zoom.value = String(definicion().zoom || 1);
   }
-  function entrarEdicion() {
+  function entrarEdicion(desdeAtajo) {
     PD.editando = true;
     PD.historial = [];
     PD.sucioSesion = false;
@@ -7541,12 +9068,25 @@ const PanelDashboard = (() => {
        «Editar ▾» el botón pulsado queda oculto con el menú
        y el foco caía a BODY. Queda en la primera pieza; si el foco ya
        está en un control vivo (tecla E, propuesta), no se toca. */
-    if (!document.activeElement ||
-        document.activeElement === document.body ||
-        !esVisibleParaFoco(document.activeElement)) {
-      const primera = document.querySelector(
-        "#dashboard-lienzo [data-pieza]") || $("dashboard-anadir");
-      if (primera) primera.focus({ preventScroll: true });
+    /* F8 G4: con la guía minimizada el foco quedaba en su H2 al
+       entrar con la tecla E —un título de la pastilla, no un
+       control de edición—. La guía no es sitio de trabajo: el
+       foco va a la barra de edición (o la primera pieza). */
+    const activo = document.activeElement;
+    /* Corrección 11 F8 G4 p.1: con el atajo E el foco entra
+       en la barra de edición aunque estuviera en un control
+       vivo ajeno («5 · Dashboard»): entrar en edición sin
+       foco útil de edición dejaba a la persona fuera. Las
+       demás entradas (menú, propuesta) conservan su foco. */
+    if (desdeAtajo || !activo || activo === document.body ||
+        !esVisibleParaFoco(activo) ||
+        activo.closest(".dashboard-guia")) {
+      const destino = document.querySelector(
+        ".dashboard-barra-edicion .boton, " +
+        ".dashboard-barra-edicion button") ||
+        document.querySelector("#dashboard-lienzo [data-pieza]") ||
+        $("dashboard-anadir");
+      if (destino) enfocarVisible(destino);
     }
     anunciar("Editando el panel: mueve y redimensiona arrastrando, " +
       "cambia las cifras con «Modificar» y la vista en la barra de " +
@@ -7575,10 +9115,11 @@ const PanelDashboard = (() => {
         dialogo.removeEventListener("cancel", alCancelar);
         dialogo.removeEventListener("close", alCerrar);
         if (dialogo.open) dialogo.close();
-        if (focoPrevio && focoPrevio.isConnected &&
-            typeof focoPrevio.focus === "function") {
-          focoPrevio.focus({ preventScroll: true });
-        }
+        /* Corrección 8 F8 G4 p.3: retorno exacto y visible por
+           la vía central; enfocar el nodo capturado dejaba
+           «Borrar todo» en BODY al abrir desde el menú cerrado
+           (desde el editor sigue volviendo a su botón exacto). */
+        devolverFocoSinCaerEnBody(focoPrevio, null);
         resolver(valor);
       };
       const alCancelar = (evento) => {
@@ -7618,10 +9159,11 @@ const PanelDashboard = (() => {
       const terminar = (valor) => {
         dialogo.removeEventListener("cancel", alCancelar);
         if (dialogo.open) dialogo.close();
-        if (focoPrevio && focoPrevio.isConnected &&
-            typeof focoPrevio.focus === "function") {
-          focoPrevio.focus({ preventScroll: true });
-        }
+        /* Corrección 8 F8 G4 p.3: retorno exacto y visible por
+           la vía central; enfocar el nodo capturado dejaba
+           «Borrar todo» en BODY al abrir desde el menú cerrado
+           (desde el editor sigue volviendo a su botón exacto). */
+        devolverFocoSinCaerEnBody(focoPrevio, null);
         resolver(valor);
       };
       const alCancelar = (evento) => {
@@ -7674,7 +9216,9 @@ const PanelDashboard = (() => {
     const botonEditarMenu = document.querySelector(
       '[data-menu-dashboard="editar"]');
     if (botonEditarMenu) {
-      botonEditarMenu.focus({ preventScroll: true });
+      /* Corrección 5 F8 G4 p.2: terminar con E dejaba «Editar ▾»
+         enfocado fuera de viewport (y=-67); a la vista. */
+      enfocarVisible(botonEditarMenu);
     }
     anunciar(guardar
       ? "Cambios guardados. Sesión de edición cerrada: Deshacer ya " +
@@ -7694,10 +9238,23 @@ const PanelDashboard = (() => {
       ["sin_ejecutar", "cambios_sin_ejecutar", "error", "parcial"]
         .includes(codigo));
     const arranque = estado.dashboard && estado.dashboard.arranque;
-    boton.hidden = !(falta || ejecucion.ejecutando ||
+    const ocultar = !(falta || ejecucion.ejecutando ||
       (arranque && !arranque.hay_datos));
+    /* Corrección 10 F8 G4 p.2/3 (vecino): si se oculta estando
+       enfocado (terminó la ejecución), el foco va visible a
+       «Exportar», su vecino en la barra, nunca a BODY. */
+    if (ocultar && document.activeElement === boton) {
+      enfocarVisible($("dashboard-exportar"));
+    }
+    boton.hidden = ocultar;
     const actualizando = Boolean(actualizacionEnCurso);
-    boton.disabled = Boolean(ejecucion.ejecutando) || actualizando;
+    /* aria-disabled y no disabled: deshabilitarlo ejecutando
+       echaba el foco a BODY a quien lo pulsó con teclado. */
+    if (ejecucion.ejecutando || actualizando) {
+      boton.setAttribute("aria-disabled", "true");
+    } else {
+      boton.removeAttribute("aria-disabled");
+    }
     boton.textContent = actualizando
       ? "◐ Actualizando fuentes…"
       : ejecucion.ejecutando
@@ -7710,6 +9267,16 @@ const PanelDashboard = (() => {
         "de ninguna fuente.";
   }
   function pintarTodo() {
+    /* F7 G3-3: dónde estaba (proyecto y panel), sin datos del
+       trabajo, para volver ahí si la sesión se cierra y se entra
+       de nuevo. El blanco sin guardar no se recuerda: no existe
+       en el servidor y no se finge guardado. */
+    try {
+      if (PD.panel && !PD.blancoSinGuardar && estado.proyectoId) {
+        localStorage.setItem(
+          "etlmaster-panel-" + estado.proyectoId, PD.panel.id);
+      }
+    } catch (error) { /* sin guardar, como siempre */ }
     pintarBotonEjecutar();
     pintarPestanas();
     pintarContexto();
@@ -7727,10 +9294,25 @@ const PanelDashboard = (() => {
       nodo.hidden = !PD.editando;
     });
     pintarEstadoSesion();
+    /* Corrección 5 G3 p.9: un panel pintado con piezas
+       calculando pide sus cifras sea cual sea el camino que lo
+       trajo (abrir, cambiar de pestaña, componer, plantilla);
+       sin esto el esqueleto esperaba una petición que nunca
+       salía. La guardia por panel evita duplicar la carga. */
+    if (PD.panel && piezas().some((pieza) =>
+        pieza.datos && pieza.datos.calculando)) {
+      cargarPiezasCalculando();
+    }
   }
   async function accionPanel(accion) {
+    /* Corrección 7 F8 G4 p.3: quien abre desde el menú se
+       captura antes de cualquier await y de que el menú se
+       cierre; si no, el retorno del historial caía a BODY. */
+    const abridorAccion = document.activeElement &&
+        document.activeElement !== document.body
+      ? document.activeElement : null;
     try {
-      if (accion === "nuevo") { abrirPlantillas(); return; }
+      if (accion === "nuevo") { abrirPlantillas(abridorAccion); return; }
       if (!await asegurarPanelGuardado()) return;
       if (accion === "duplicar") {
         const copia = await apiJson(rutaPaneles() + "/" +
@@ -7767,7 +9349,7 @@ const PanelDashboard = (() => {
           "», sin cifras ni fotos históricas de este proyecto.",
           "exito");
       } else if (accion === "historial") {
-        await abrirHistorial();
+        await abrirHistorial(abridorAccion);
       }
     } catch (error) {
       const que = { duplicar: "duplicar el panel",
@@ -7775,14 +9357,14 @@ const PanelDashboard = (() => {
         copiar: "copiar el panel a otro proyecto",
         historial: "abrir las versiones del panel" }[accion] ||
         "completar la acción";
-      mensaje("mensaje-informes",
+      mensajeFalloLimite(
         "No se ha podido " + que + ": " +
         detalleErrorLlano(error) +
         " Tu panel sigue como estaba en pantalla; " +
-        "vuelve a intentarlo.", "fallo");
+        "vuelve a intentarlo.");
     }
   }
-  function abrirPlantillas() {
+  function abrirPlantillas(abridorExacto) {
     const dialogo = $("dialogo-plantillas-panel");
     const plantillas = (estado.dashboard && estado.dashboard.plantillas_panel) || [];
     $("plantillas-panel-lista").innerHTML = plantillas.map((plantilla) =>
@@ -7805,15 +9387,20 @@ const PanelDashboard = (() => {
             PD.editando = false;
             PD.sucioSesion = false;
             PD.fotoInicialSesion = null;
+            iniciarUmbralEsqueleto();
             pintarTodo();
           }
           mensaje("mensaje-informes",
             "Panel «" + creado.nombre + "» creado desde plantilla.", "exito");
-        } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
+        } catch (error) { mensajeFalloLimite(error.message); }
       }));
-    abrirDialogoDashboard(dialogo);
+    abrirDialogoDashboard(dialogo, abridorExacto);
   }
-  async function abrirHistorial() {
+  async function abrirHistorial(abridorExacto) {
+    const abridorHistorial = abridorExacto ||
+      (document.activeElement &&
+        document.activeElement !== document.body
+        ? document.activeElement : null);
     const dialogo = $("dialogo-historial-panel");
     const versiones = await api(rutaPaneles() + "/" +
       encodeURIComponent(PD.panel.id) + "/versiones");
@@ -7851,9 +9438,9 @@ const PanelDashboard = (() => {
             "Versión restaurada y guardada. Para volver a otra, " +
             "restaura otra versión pasada.", "exito");
           anunciar("Versión pasada restaurada y guardada.");
-        } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
+        } catch (error) { mensajeFalloLimite(error.message); }
       }));
-    abrirDialogoDashboard(dialogo);
+    abrirDialogoDashboard(dialogo, abridorHistorial);
   }
 
 
@@ -7929,7 +9516,12 @@ const PanelDashboard = (() => {
       }
       return;
     }
-    const clave = "falta-r|" + (estadoR.enlace_oficial || "");
+    /* En servidor R vive en el servidor (F7 G3 P13): la banda no
+       ofrece descargar R en tu equipo. El modo lo declara la
+       interfaz desde /api/servidor/estado. */
+    const enServidor = window.modoUsoETLMaster === "servidor";
+    const clave = "falta-r|" + (enServidor ? "servidor|" : "") +
+      (estadoR.enlace_oficial || "");
     if (zona.dataset.clave === clave && !zona.hidden) return;
     zona.dataset.clave = clave;
     zona.hidden = false;
@@ -7943,12 +9535,18 @@ const PanelDashboard = (() => {
       ? estadoR.enlace_oficial : "https://cran.r-project.org/";
     zona.innerHTML = "<span>⏳ Falta R: el resto del panel " +
       "funciona; el contraste espera en ámbar, " +
-      "sin cifra inventada.</span>" +
+      "sin cifra inventada." +
+      (enServidor
+        ? " R vive en el servidor: pide a quien administra que " +
+          "lo instale allí."
+        : "") +
+      "</span>" +
       '<span class="fila-botones">' +
-      '<a class="boton secundario" href="' + escapar(enlaceR) + '" ' +
-      'target="_blank" rel="noopener" ' +
-      'title="Descargar la última versión de R desde CRAN (sitio oficial)">' +
-      "Descargar R desde CRAN (oficial)</a>" +
+      (enServidor ? "" :
+        '<a class="boton secundario" href="' + escapar(enlaceR) + '" ' +
+        'target="_blank" rel="noopener" ' +
+        'title="Descargar la última versión de R desde CRAN (sitio oficial)">' +
+        "Descargar R desde CRAN (oficial)</a>") +
       '<button type="button" class="boton secundario" ' +
       "data-comprobar-r>Comprobar R</button></span>";
     /* Corrección 6 G1 F3: si la banda acaba de aparecer (p. ej.
@@ -8141,6 +9739,50 @@ const PanelDashboard = (() => {
     }
     return [...claves].sort().join(";");
   }
+  /* Anuncio único de fuente tarde al entrar (corrección 3 F8
+     G4 p.14): texto visible y chip ya existían, pero la región
+     viva solo decía «Dashboard listo…». Una vez por visita y
+     por fuente+llegada; tabular o esperar no repite, y los
+     recálculos siguientes no lo vuelven a anunciar. */
+  let tardeAnunciadaEnVisita = null;
+  function textoAnuncioTardePendiente() {
+    const arranque = (estado.dashboard && estado.dashboard.arranque) || {};
+    const contextos = [];
+    if (arranque.contexto) contextos.push(arranque.contexto);
+    for (const propio of Object.values(arranque.por_salida || {})) {
+      if (propio && propio.contexto) contextos.push(propio.contexto);
+    }
+    const tardes = new Map();
+    for (const contexto of contextos) {
+      for (const f of fuentesTardeDeContexto(contexto)) {
+        tardes.set((f.nombre || "") + "|" + (f.llegada_en || ""), f);
+      }
+    }
+    if (!tardes.size) return "";
+    const clave = [...tardes.keys()].sort().join(";");
+    if (clave === tardeAnunciadaEnVisita) return "";
+    tardeAnunciadaEnVisita = clave;
+    return [...tardes.values()].map((f) =>
+      "⚠ «" + (f.nombre || "Fuente") + "» llega tarde: " +
+      "última hora buena el " +
+      momentoMadridLlano(Date.parse(f.llegada_en)) +
+      "; esperabas datos nuevos " +
+      cadenciaLlana(f.cadencia_dias) +
+      ". Las cifras son de esa última llegada.").join(" ");
+  }
+  function anunciarFuenteTardePendiente() {
+    /* Corrección 8 F8 G4 p.14: región viva propia, que ni el
+       recálculo «Dashboard listo» ni la foto automática pisan.
+       Una vez por entrada y por fuente+llegada; si el dato
+       llega después de entrar, se completa entonces y tabular
+       o esperar no repite. */
+    const texto = textoAnuncioTardePendiente();
+    if (!texto) return;
+    const zona = $("anuncio-fuente-tarde");
+    if (!zona) { anunciar(texto); return; }
+    zona.textContent = "";
+    requestAnimationFrame(() => { zona.textContent = texto; });
+  }
   function repintarAvisosTarde() {
     /* Avisos de pieza en sitio, sin reconstruir tarjetas (foco,
        gráficos y filtros intactos): se inserta o retira solo el
@@ -8194,9 +9836,10 @@ const PanelDashboard = (() => {
           if (destino) destino.focus({ preventScroll: true });
         }
         if (clave) {
-          anunciar("Una fuente llega tarde según su cadencia " +
-            "declarada. El chip de la cabecera lo dice con la " +
-            "última hora buena.");
+          /* Corrección 8 F8 G4 p.14: cadencia cumplida con la
+             pantalla abierta, mismo anuncio único con nombre
+             y última hora buena en su región propia. */
+          anunciarFuenteTardePendiente();
         }
       }
       tardeEnPantalla = clave;
@@ -8369,9 +10012,14 @@ const PanelDashboard = (() => {
         html += "<p>Es un archivo: «Actualizar ahora» no lo trae; " +
           "vuelve a cargarlo en «2 · Llegada de datos» si hay uno " +
           "nuevo.</p>";
+      } else if (clase === "contrasena" && fuente.llave_guardada) {
+        html += "<p>«Actualizar ahora» y la pasada automática la " +
+          "traen con su llave guardada, sin pedirla.</p>";
       } else if (clase === "contrasena") {
         html += "<p>«Actualizar ahora» te pedirá su contraseña en " +
-          "el momento para traerla; no se guarda.</p>";
+          "el momento para traerla; si guardas su llave en " +
+          "Ajustes, «Llaves de fuentes», la pasada automática la " +
+          "traerá sola.</p>";
       } else if (clase === "directa") {
         html += "<p>«Actualizar ahora» la vuelve a traer desde " +
           "su origen y después recalcula.</p>";
@@ -8440,12 +10088,6 @@ const PanelDashboard = (() => {
     return rutaPaneles() + "/" + encodeURIComponent(PD.panel.id) +
       "/fotos";
   }
-  function tamanoFotoLlano(bytes) {
-    const valor = Number(bytes || 0);
-    if (valor < 1024) return valor + " bytes";
-    return (valor / 1024).toLocaleString("es-ES",
-      { maximumFractionDigits: 1 }) + " KB";
-  }
   function cifraFotoLlana(cifra, resumen) {
     if (cifra && cifra.valor_formateado) {
       return cifra.valor_formateado +
@@ -8469,7 +10111,9 @@ const PanelDashboard = (() => {
       "<p>" + escapar((datos.automatica || {}).texto || "") + "</p>" +
       "<p>" + escapar(datos.limite_automatica || "") + "</p>" +
       "<p>" + escapar((datos.retencion || {}).texto || "") + "</p>" +
-      "<p>" + escapar((datos.limites || {}).texto || "") + "</p>";
+      "<p>" + escapar((datos.limites || {}).texto || "") + "</p>" +
+      '<button type="button" class="boton secundario" ' +
+      'data-que-promete="1">Qué promete ETLMaster</button>';
     if (Number(panel.num_piezas || 0) > 0) {
       html += '<button type="button" class="boton" ' +
         'data-guardar-foto-hoy>Guardar foto de hoy del panel «' +
@@ -8510,7 +10154,6 @@ const PanelDashboard = (() => {
         return "<li><strong>" + escapar(foto.periodo_etiqueta) +
           "</strong> · foto " + escapar(foto.disparador_texto) +
           " · tomada el " + escapar(foto.tomada_texto) + " · " +
-          escapar(tamanoFotoLlano(foto.tamano_bytes)) + " · " +
           Number(foto.num_piezas || 0) + " piezas" +
           "<p>" + escapar((foto.filtros_declarados || []).join(" · ")) +
           "</p>" +
@@ -8580,6 +10223,8 @@ const PanelDashboard = (() => {
         "fotos de los últimos 13 meses desde su fecha de toma. " +
         "Al pulsar «Guardar foto de hoy» se guarda primero el " +
         "panel y después su foto.</p>" +
+        '<button type="button" class="boton secundario" ' +
+        'data-que-promete="1">Qué promete ETLMaster</button>' +
         '<button type="button" class="boton" ' +
         'data-guardar-foto-hoy>Guardar foto de hoy del panel «' +
         escapar(PD.panel.nombre || "") + "»</button>" +
@@ -8618,6 +10263,24 @@ const PanelDashboard = (() => {
         " Las cifras vivas no se han tocado.</p>";
     }
   }
+  function salirComparacionFoto(zona) {
+    /* Corrección 10 F8 G4 p.3 (vecino QA): la comparación es la
+       capa superior dentro del flotante de procedencia. Salir de
+       ella —botón o Escape— deja la procedencia abierta y el
+       foco visible en «Comparar con hoy» de esa foto. */
+    const fotoId = comparacionFotoAbierta;
+    if (!fotoId || !zona) return false;
+    const destino = zona.querySelector("[data-comparacion-foto]");
+    if (!destino || !destino.innerHTML) return false;
+    comparacionFotoAbierta = null;
+    destino.innerHTML = "";
+    const boton = zona.querySelector(
+      '[data-comparar-foto="' + CSS.escape(fotoId) + '"]');
+    if (boton) enfocarVisible(boton);
+    anunciar("Comparación contra la foto cerrada. La vista " +
+      "viva sigue intacta.");
+    return true;
+  }
   async function mostrarComparacionFoto(zona, fotoId, opciones) {
     const opts = opciones || {};
     const destino = zona.querySelector("[data-comparacion-foto]");
@@ -8631,15 +10294,8 @@ const PanelDashboard = (() => {
       destino.innerHTML = comparacionFotoHtml(datos);
       const salir = destino.querySelector(
         "[data-salir-comparacion-foto]");
-      if (salir) salir.addEventListener("click", () => {
-        comparacionFotoAbierta = null;
-        destino.innerHTML = "";
-        const boton = zona.querySelector(
-          '[data-comparar-foto="' + CSS.escape(fotoId) + '"]');
-        if (boton) boton.focus({ preventScroll: true });
-        anunciar("Comparación contra la foto cerrada. La vista " +
-          "viva sigue intacta.");
-      });
+      if (salir) salir.addEventListener("click", () =>
+        salirComparacionFoto(zona));
       if (!opts.sinFoco) {
         const titulo = destino.querySelector(
           "[data-comparacion-titulo]");
@@ -8654,10 +10310,17 @@ const PanelDashboard = (() => {
     }
   }
   function enlazarBotonesHistorico(zona) {
+    const promete = zona.querySelector("[data-que-promete]");
+    if (promete) promete.addEventListener("click", abrirQuePromete);
     const guardar = zona.querySelector("[data-guardar-foto-hoy]");
     if (guardar && !guardar.disabled) {
       guardar.addEventListener("click", async () => {
-        guardar.disabled = true;
+        /* Corrección 10 F8 G4 p.2/3 (vecino): aria-disabled y no
+           disabled; el foco visible se queda en el botón. */
+        if (guardar.getAttribute("aria-disabled") === "true") {
+          return;
+        }
+        guardar.setAttribute("aria-disabled", "true");
         guardar.textContent = "Guardando foto…";
         try {
           if (!await asegurarPanelGuardado()) {
@@ -8676,7 +10339,7 @@ const PanelDashboard = (() => {
             "[data-historico-mensaje]");
           if (mensaje) mensaje.textContent = texto;
           anunciar(texto);
-          guardar.disabled = false;
+          guardar.removeAttribute("aria-disabled");
           guardar.textContent = "Guardar foto de hoy del panel «" +
             ((PD.panel && PD.panel.nombre) || "") + "»";
           guardar.focus({ preventScroll: true });
@@ -8708,8 +10371,11 @@ const PanelDashboard = (() => {
       historicoFotosPlaceholderHtml();
     enlazarHistoricoFotos();
     zonaFlotante.hidden = false;
+    /* Corrección 7 F8 G4 p.3: sin heredar el scroll de la
+       apertura anterior, «Cerrar» nacía fuera de viewport. */
+    zonaFlotante.scrollTop = 0;
     posicionarFlotante(zonaFlotante, boton);
-    $("procedencia-flotante-cerrar").focus({ preventScroll: true });
+    enfocarVisible($("procedencia-flotante-cerrar"));
     anunciar("Histórico del panel abierto. Ciérralo con Esc o " +
       "con «Cerrar».");
   }
@@ -8852,7 +10518,10 @@ const PanelDashboard = (() => {
         } else if (select.value !== "") {
           dias = Number(select.value);
         }
-        boton.disabled = true;
+        /* Corrección 10 F8 G4 p.2/3 (vecino): aria-disabled y no
+           disabled; el foco visible se queda en el botón. */
+        if (boton.getAttribute("aria-disabled") === "true") return;
+        boton.setAttribute("aria-disabled", "true");
         boton.textContent = "Guardando…";
         try {
           const respuesta = await apiJson(
@@ -8881,11 +10550,12 @@ const PanelDashboard = (() => {
             : "Cadencia quitada de «" + fuente.nombre +
               "»: ya no avisará de que llega tarde.");
         } catch (fallo) {
-          boton.disabled = false;
+          boton.removeAttribute("aria-disabled");
           boton.textContent = "Guardar cadencia";
           mostrarError((fallo && fallo.message) ||
             "No se ha podido guardar la cadencia. " +
             "No se ha guardado nada.");
+          boton.focus({ preventScroll: true });
         }
       }));
   }
@@ -8913,8 +10583,11 @@ const PanelDashboard = (() => {
     enlazarCadenciaFuentes(contexto);
     enlazarHistoricoFotos();
     zonaFlotante.hidden = false;
+    /* Corrección 7 F8 G4 p.3: sin heredar el scroll de la
+       apertura anterior, «Cerrar» nacía fuera de viewport. */
+    zonaFlotante.scrollTop = 0;
     posicionarFlotante(zonaFlotante, boton);
-    $("procedencia-flotante-cerrar").focus({ preventScroll: true });
+    enfocarVisible($("procedencia-flotante-cerrar"));
     anunciar("Fuentes e historial de cargas abierto. " +
       "Ciérralo con Esc o con «Cerrar».");
   }
@@ -9023,10 +10696,14 @@ const PanelDashboard = (() => {
   }
   /* F4 G4 (D2 A): «Actualizar ahora» manual y honesto. Trae datos
      nuevos de las fuentes conectadas que alimentan esta salida
-     (URL/API/Sheets/BD) y después recalcula; los archivos se
-     declaran con enlace a Llegada y la foto fija no se toca. La
-     contraseña de una BD de servidor se pide en el momento, viaja
-     solo en esa petición y no se guarda. Sin tocar Programar. */
+     (URL/API/Sheets/BD y archivo con ruta vigilada declarada,
+     que se relee de su ruta si encaja) y después recalcula; un
+     archivo sin ruta se declara con enlace a Llegada y la foto
+     fija no se toca. La
+     contraseña de una BD de servidor sin llave guardada se pide
+     en el momento, viaja solo en esa petición y la tecleada no
+     se guarda; con llave guardada se usa esa. Sin tocar
+     Programar. */
   function claseReconsulta(fuente) {
     if (fuente && fuente.reconsulta) return fuente.reconsulta;
     if (!fuente) return "sin_conexion";
@@ -9036,7 +10713,7 @@ const PanelDashboard = (() => {
   }
   function textoAyudaActualizar(fuentes) {
     const traibles = fuentes.filter((f) =>
-      ["directa", "contrasena", "sin_conexion"]
+      ["directa", "ruta_vigilada", "contrasena", "sin_conexion"]
         .includes(claseReconsulta(f)));
     const archivos = fuentes.filter((f) =>
       claseReconsulta(f) === "archivo");
@@ -9049,9 +10726,17 @@ const PanelDashboard = (() => {
        palabras del diálogo al pulsar (P6), haya o no traíbles. */
     let declaraciones = "";
     if (archivos.length) {
-      declaraciones += " Los archivos (" + nombres(archivos) +
+      declaraciones += " Los archivos sin ruta vigilada declarada (" +
+        nombres(archivos) +
         ") se vuelven a cargar en «2 · Llegada de datos»: " +
         "desde aquí no se traen.";
+    }
+    const conRuta = fuentes.filter((f) =>
+      claseReconsulta(f) === "ruta_vigilada");
+    if (conRuta.length) {
+      declaraciones += " El archivo con ruta vigilada (" +
+        nombres(conRuta) + ") se relee de su ruta declarada " +
+        "en «6 · Programar» si encaja.";
     }
     if (fotos.length) {
       declaraciones += fotos.length === 1
@@ -9109,7 +10794,9 @@ const PanelDashboard = (() => {
       ' aria-label="' + escapar(enCurso
         ? etiqueta + ". Actualización en curso: el resto de la " +
           "pantalla sigue respondiendo."
-        : "Actualizar ahora. " + textoAyudaActualizar(fuentes)) +
+        : "Actualizar ahora") + '"' +
+      ' aria-description="' +
+      escapar(textoAyudaActualizar(fuentes)) +
       '">' + escapar(etiqueta) + "</button>";
     if (enCurso) {
       html += '<button type="button" class="boton secundario" ' +
@@ -9167,7 +10854,7 @@ const PanelDashboard = (() => {
     }
     const salidaId = reloj.salida_id;
     const traibles = fuentes.filter((f) =>
-      ["directa", "contrasena", "sin_conexion"]
+      ["directa", "ruta_vigilada", "contrasena", "sin_conexion"]
         .includes(claseReconsulta(f)));
     const archivos = fuentes.filter((f) =>
       claseReconsulta(f) === "archivo");
@@ -9199,28 +10886,35 @@ const PanelDashboard = (() => {
       return;
     }
     const bds = fuentes.filter((f) =>
-      claseReconsulta(f) === "contrasena");
+      claseReconsulta(f) === "contrasena" && !f.llave_guardada);
     if (!bds.length) {
       lanzarActualizacion(
         { salida_id: salidaId, contrasenas: [], solo_recalcular: false });
       return;
     }
-    /* BD de servidor: contraseña en el momento, nunca guardada.
+    /* BD de servidor sin llave guardada: contraseña en el
+       momento y la tecleada no se guarda.
        Marcar «No traerla ahora» deja esa fuente sin tocar y
        declarada en el resumen; el resto sigue su curso. */
     const campos = bds.map((fuente, indice) =>
       '<div class="actualizar-fuente-bd">' +
       "<p><strong>«" + escapar(fuente.nombre || "Fuente") +
       "»</strong> (tabla «" + escapar(fuente.tabla_bd || "") +
-      "») es una base de datos de servidor y su contraseña no " +
-      "está guardada.</p>" +
+      (fuente.contrasena_opcional
+        ? "») es un archivo Access que puede llevar contraseña: " +
+          "si la lleva, escríbela; si no, deja el campo vacío y " +
+          "se traerá igual. No está guardada.</p>"
+        : "») es una base de datos de servidor y su contraseña no " +
+          "está guardada: escríbela aquí o guarda su llave en " +
+          "Ajustes, «Llaves de fuentes».</p>") +
       '<label>Contraseña de «' + escapar(fuente.nombre || "Fuente") +
       '» <input type="password" autocomplete="off" ' +
       'data-contrasena-bd="' + indice + '"></label> ' +
       '<label><input type="checkbox" data-no-traer-bd="' + indice +
       '"> No traerla ahora (queda como está)</label></div>').join("");
     const notaArchivos = archivos.length
-      ? "<p>Los archivos (" + archivos.map((f) =>
+      ? "<p>Los archivos sin ruta vigilada declarada (" +
+        archivos.map((f) =>
           "«" + escapar(f.nombre) + "»").join(", ") +
         ") no se traen desde aquí: se vuelven a cargar en " +
         "«2 · Llegada de datos».</p>" : "";
@@ -9232,8 +10926,11 @@ const PanelDashboard = (() => {
       "<p>Para traer datos nuevos de " +
       traibles.map((f) => "«" + escapar(f.nombre) + "»").join(", ") +
       " y recalcular después, hace falta la contraseña de cada " +
-      "base de datos de servidor. Solo se usa para conectar " +
-      "ahora: no se guarda, no queda en registros ni se enseña " +
+      "base de datos de servidor (en un archivo Access, solo si " +
+      "la lleva). Solo se usa para conectar " +
+      "ahora en solo lectura: la que escribas aquí no se " +
+      "guarda, se olvida al terminar " +
+      "o fallar, no queda en registros ni se enseña " +
       "en ningún resumen.</p>" + campos + notaArchivos + notaFotos,
       "Traer datos nuevos y recalcular",
       () => {
@@ -9558,7 +11255,238 @@ const PanelDashboard = (() => {
       }
     } catch (error) { /* sin actualización que reanudar */ }
   }
+
+  function limitesPanel() {
+    /* F8 G3: los números vienen del servidor (una sola fuente de
+       verdad con Ayuda y archivo); el respaldo solo cubre un
+       payload viejo sin declaración. */
+    const limites = (estado.dashboard && estado.dashboard.arranque &&
+      estado.dashboard.arranque.limites) ||
+      (estado.esqueletoLimite && estado.esqueletoLimite.limites);
+    return limites || { filas_prometidas: 200000, filas_muestra: 1000,
+      filas_seguir_seguro: 500000, piezas_por_panel: 60,
+      paneles_por_proyecto: 20 };
+  }
+  function salidaLimiteActual() {
+    const interaccion = (definicion().arranque || {}).interaccion || {};
+    return ["agregar", "muestra", "seguir"].includes(
+      interaccion.salida_limite) ? interaccion.salida_limite : null;
+  }
+  function salidaLimiteOrigenActual() {
+    const interaccion = (definicion().arranque || {}).interaccion || {};
+    return ["limite", "espera"].includes(
+      interaccion.salida_limite_origen)
+      ? interaccion.salida_limite_origen : null;
+  }
+  function elegirSalidaLimite(modo, origen) {
+    /* D4: elegir, cambiar o deshacer la salida sin perder
+       composición ni filtros (matriz p.16). Desde la banda del
+       esqueleto (antes de que cargue el panel) la elección queda
+       pendiente y se aplica en cuanto el panel existe. El origen
+       manda al volver dentro del límite (p.15, corrección 4): la
+       elección de la banda caduca y restaura las cifras enteras;
+       la muestra del aviso de espera G2 sigue dentro, con banda
+       y deshacer en pantalla. */
+    const origenEfectivo = modo
+      ? (origen === "espera" ? "espera" : "limite") : null;
+    if (!PD.panel) {
+      estado.salidaLimitePendiente = modo;
+      estado.salidaLimiteOrigenPendiente = origenEfectivo;
+      if (estado.esqueletoLimite) {
+        estado.esqueletoLimite.salida_limite = modo;
+        estado.esqueletoLimite.salida_limite_origen = origenEfectivo;
+      }
+      pintarLimitePanel();
+      anunciar("Salida elegida: se aplicará en cuanto cargue el panel.");
+      return;
+    }
+    aplicarInteraccion((def) => {
+      def.arranque = def.arranque || {};
+      def.arranque.interaccion = def.arranque.interaccion || {};
+      if (modo) {
+        def.arranque.interaccion.salida_limite = modo;
+        def.arranque.interaccion.salida_limite_origen =
+          origenEfectivo;
+      } else {
+        delete def.arranque.interaccion.salida_limite;
+        delete def.arranque.interaccion.salida_limite_origen;
+      }
+    }, afectadasArranque(null),
+    modo === "agregar" ? "Agregando antes de pintar"
+      : modo === "muestra" ? "Trabajando con muestra declarada"
+      : modo === "seguir" ? "Siguiendo con todas las filas"
+      : "Salida al superar el límite deshecha");
+    /* Cabecera y banda a la vez (corrección 3 G3 p.14). */
+    pintarContexto();
+  }
+  function abrirDeclaracionAccesibilidad() {
+    const boton = document.querySelector(
+      'nav.etapas button[data-etapa="herramientas"]');
+    if (boton) boton.click();
+    const casa = document.getElementById(
+      "declaracion-accesibilidad");
+    if (casa) {
+      casa.open = true;
+      casa.scrollIntoView({ block: "start" });
+      const resumen = casa.querySelector("summary");
+      if (resumen) resumen.focus();
+    }
+  }
+  function abrirQuePromete() {
+    const boton = document.querySelector(
+      'nav.etapas button[data-etapa="herramientas"]');
+    if (boton) boton.click();
+    const casa = document.getElementById("que-promete-etlmaster");
+    if (casa) {
+      casa.open = true;
+      casa.scrollIntoView({ block: "start" });
+      const resumen = casa.querySelector("summary");
+      if (resumen) resumen.focus({ preventScroll: true });
+    }
+  }
+  function pintarLimitePanel() {
+    /* Esencia C (corrección QA 0.11.205): aviso en contexto al
+       superar, también desde el esqueleto antes del cálculo
+       pesado (p.4/p.7). Sin elección manda la muestra guardada
+       declarada (p.3); seguir solo hasta el tope seguro y por
+       encima se dice por qué no. El botón en teal es el elegido. */
+    const zona = $("dashboard-limite");
+    if (!zona) return;
+    if (PD.panel && estado.salidaLimitePendiente !== undefined) {
+      /* Pendiente puede ser deshacer (null): también se aplica. */
+      const pendiente = estado.salidaLimitePendiente;
+      const origenPendiente = estado.salidaLimiteOrigenPendiente;
+      estado.salidaLimitePendiente = undefined;
+      estado.salidaLimiteOrigenPendiente = undefined;
+      if (salidaLimiteActual() !== pendiente ||
+          salidaLimiteOrigenActual() !== (origenPendiente || null)) {
+        setTimeout(
+          () => elegirSalidaLimite(pendiente, origenPendiente), 0);
+      }
+    }
+    const esq = estado.esqueletoLimite || {};
+    const filas = filasConocidasPanel() || esq.filas || null;
+    const limites = limitesPanel();
+    const prometidas = Number(limites.filas_prometidas) || 200000;
+    const seguro = Number(limites.filas_seguir_seguro) || 500000;
+    const fmt0 = (n) => String(Number(n)).replace(
+      /\B(?=(\d{3})+(?!\d))/g, ".");
+    if (!filas || filas <= prometidas) {
+      /* Dentro del límite la elección de la banda caducó y las
+         cifras son enteras (p.15): sin banda. Solo la muestra
+         elegida por la espera G2 sigue puesta, y se declara con
+         su salida a las cifras enteras, nunca atrapada. */
+      const modoDentro = PD.panel ? salidaLimiteActual()
+        : (esq.salida_limite || null);
+      const origenDentro = PD.panel ? salidaLimiteOrigenActual()
+        : (esq.salida_limite_origen || null);
+      if (filas && modoDentro === "muestra" &&
+          origenDentro === "espera") {
+        zona.hidden = false;
+        zona.innerHTML =
+          "<span><strong>Estás trabajando con una muestra " +
+          "declarada de " + fmt0(limites.filas_muestra) +
+          " filas repartidas de las " + fmt0(filas) +
+          " de la salida</strong> por la espera larga: ninguna " +
+          "cifra de la muestra es el total y no se compara " +
+          "contra la muestra.</span>" +
+          '<span class="fila-botones" role="group" ' +
+          'aria-label="Salir de la muestra de espera">' +
+          '<button type="button" class="boton" ' +
+          'data-salida-limite="">Volver a las cifras enteras' +
+          "</button>" +
+          '<button type="button" class="boton secundario" ' +
+          'data-que-promete="1">Qué promete ETLMaster</button>' +
+          "</span>";
+        zona.querySelectorAll("[data-salida-limite]").forEach(
+          (boton) => boton.addEventListener("click", () =>
+            elegirSalidaLimite(boton.dataset.salidaLimite || null)));
+        const prometeDentro = zona.querySelector("[data-que-promete]");
+        if (prometeDentro) prometeDentro.addEventListener(
+          "click", abrirQuePromete);
+        return;
+      }
+      zona.hidden = true;
+      zona.innerHTML = "";
+      return;
+    }
+    const modo = PD.panel ? salidaLimiteActual()
+      : (esq.salida_limite || null);
+    const efectivo = modo === "agregar" ? "agregar"
+      : modo === "seguir" && filas <= seguro ? "seguir" : "muestra";
+    const fmt = (n) => String(Number(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+    const efecto = efectivo === "agregar"
+      ? " Has elegido agregar antes de pintar: las sumas se " +
+        "agrupan por mes y categoría y el total se conserva; el " +
+        "conteo cuenta grupos y los valores distintos cuentan " +
+        "grupos, no clientes ni filas. La comparación es contra " +
+        "el mismo periodo anterior, ya agregado."
+      : efectivo === "seguir"
+        ? " Has elegido seguir con todas las filas asumiendo la " +
+          "espera: las cifras son los totales exactos, pero puede " +
+          "tardar más de lo prometido."
+        : modo === "seguir"
+          ? " Seguir con todas no es seguro con " + fmt(filas) +
+            " filas: el cálculo entero solo se ofrece hasta las " +
+            fmt(seguro) + " filas, porque por encima puede dejar " +
+            "la aplicación sin responder. Quedan agregar antes de " +
+            "pintar (recomendada) o la muestra guardada declarada " +
+            "de " + fmt(limites.filas_muestra) + " filas repartidas: " +
+            "ninguna cifra de la muestra es el total."
+          : modo === "muestra"
+            ? " Has elegido muestra guardada declarada de " +
+              fmt(limites.filas_muestra) + " filas repartidas: " +
+              "ninguna cifra de la muestra es el total y no se " +
+              "compara contra la muestra."
+            : " Sin elegir otra salida se trabaja con una muestra " +
+              "guardada declarada de " + fmt(limites.filas_muestra) +
+              " filas repartidas: ninguna cifra de la muestra es " +
+              "el total y no se compara contra la muestra." +
+              (filas > seguro
+                ? " Seguir con todas no es seguro por encima de " +
+                  fmt(seguro) + " filas, porque el cálculo entero " +
+                  "puede dejar la aplicación sin responder."
+                : "");
+    const clase = (nombre) => efectivo === nombre
+      ? "boton" : "boton secundario";
+    zona.hidden = false;
+    zona.innerHTML =
+      "<span><strong>Esta salida tiene " + fmt(filas) +
+      " filas, por encima de las " + fmt(prometidas) +
+      " probadas.</strong>" + escapar(efecto) + "</span>" +
+      '<span class="fila-botones" role="group" ' +
+      'aria-label="Salidas al superar el límite">' +
+      '<button type="button" class="' + clase("agregar") +
+      '" data-salida-limite="agregar" aria-pressed="' +
+      (efectivo === "agregar") + '">' +
+      "Agregar antes de pintar (recomendada)</button>" +
+      '<button type="button" class="' + clase("muestra") +
+      '" data-salida-limite="muestra" aria-pressed="' +
+      (efectivo === "muestra") + '">Muestra declarada de ' +
+      fmt(limites.filas_muestra) + " filas</button>" +
+      (filas <= seguro
+        ? '<button type="button" class="' + clase("seguir") +
+          '" data-salida-limite="seguir" aria-pressed="' +
+          (efectivo === "seguir") +
+          '">Seguir con todas asumiendo la espera</button>'
+        : '<button type="button" class="boton secundario" disabled ' +
+          'aria-pressed="false" title="No es seguro por encima de ' +
+          fmt(seguro) + ' filas">Seguir con todas (no seguro con ' +
+          fmt(filas) + " filas)</button>") +
+      (modo
+        ? '<button type="button" class="boton secundario" ' +
+          'data-salida-limite="">Deshacer la elección</button>'
+        : "") +
+      '<button type="button" class="boton secundario" ' +
+      'data-que-promete="1">Qué promete ETLMaster</button></span>';
+    zona.querySelectorAll("[data-salida-limite]").forEach((boton) =>
+      boton.addEventListener("click", () =>
+        elegirSalidaLimite(boton.dataset.salidaLimite || null)));
+    const promete = zona.querySelector("[data-que-promete]");
+    if (promete) promete.addEventListener("click", abrirQuePromete);
+  }
   function pintarContexto() {
+    pintarLimitePanel();
     const zona = $("dashboard-contexto");
     if (!zona) return;
     if (!PD.panel) { zona.hidden = true; return; }
@@ -9584,10 +11512,30 @@ const PanelDashboard = (() => {
       pieza.opciones && pieza.opciones.arranque &&
       pieza.opciones.arranque.rol === "alertas" &&
       pieza.datos && pieza.datos.nivel);
-    const alerta = piezaAlertas
+    let alerta = piezaAlertas
       ? { nivel: piezaAlertas.datos.nivel,
           mensaje: piezaAlertas.datos.mensaje }
       : (contexto.alerta || null);
+    /* Corrección 3 G3 p.14: el chip de volumen sigue la salida
+       elegida en cuanto se elige, aunque la pieza alertas aún esté
+       recalculando o el contexto naciera sin elección: cabecera y
+       banda dicen lo mismo. */
+    if (alerta && /^Volumen grande:/.test(alerta.mensaje || "")) {
+      const filasChip = filasConocidasPanel();
+      const limitesChip = limitesPanel();
+      if (filasChip > (Number(limitesChip.filas_prometidas) || 200000)) {
+        const modoChip = salidaLimiteActual();
+        const efectivoChip = modoChip === "agregar" ? "agregar"
+          : modoChip === "seguir" &&
+            filasChip <= (Number(limitesChip.filas_seguir_seguro) || 500000)
+            ? "seguir" : "muestra";
+        alerta = { ...alerta, mensaje: efectivoChip === "agregar"
+          ? "Volumen grande: agregado antes de pintar"
+          : efectivoChip === "seguir"
+            ? "Volumen grande: siguiendo con todas las filas"
+            : "Volumen grande: muestra declarada" };
+      }
+    }
     const salidas = arranque.salidas || [];
     const textoReloj = textoRelojLlegada(contexto);
     /* F4 G3: chip ámbar de fuente tarde (visual A) tras el reloj,
@@ -9626,6 +11574,8 @@ const PanelDashboard = (() => {
         ? '<button type="button" class="boton secundario" ' +
           'data-procedencia-contexto="' + escapar(contexto.procedencia) +
           '" aria-haspopup="dialog">De dónde sale</button>' : "") +
+      '<button type="button" class="boton secundario" ' +
+      'data-que-promete-contexto="1">Qué promete ETLMaster</button>' +
       /* F4 G4 (D2 A): «Actualizar ahora» en la cabecera del panel
          de arranque, junto a reloj y chip, sin abrir menús. */
       botonActualizarHtml(contexto);
@@ -9635,6 +11585,10 @@ const PanelDashboard = (() => {
     const botonContexto = texto.querySelector("[data-procedencia-contexto]");
     if (botonContexto) botonContexto.addEventListener("click", () =>
       abrirDetalleFuentes(botonContexto));
+    const botonPromete = texto.querySelector(
+      "[data-que-promete-contexto]");
+    if (botonPromete) botonPromete.addEventListener(
+      "click", abrirQuePromete);
     const botonChip = texto.querySelector("[data-chip-tarde]");
     if (botonChip) botonChip.addEventListener("click", () =>
       abrirDetalleFuentes(botonChip));
@@ -9647,6 +11601,10 @@ const PanelDashboard = (() => {
       detenerActualizacion());
     if (focoCabecera) restaurarFocoActualizacion(focoCabecera);
     tardeEnPantalla = claveTardeEnPantalla();
+    /* Corrección 8 F8 G4 p.14: si el chip de tarde nace al
+       repintar la cabecera (dato recién llegado), su anuncio
+       único se completa aquí; ya anunciado, no repite. */
+    anunciarFuenteTardePendiente();
     programarRelojLlegada();
   }
   function propuestasVisibles() {
@@ -9707,11 +11665,18 @@ const PanelDashboard = (() => {
                       "dashboard-propuestas-edicion"]) {
       const boton = $(id);
       if (!boton) continue;
+      /* Corrección 11 F8 G4 p.1/3 (vecino): si se oculta
+         estando enfocado (la cuenta bajó a 0 al repintar), el
+         foco va visible a «Exportar», su vecino en la barra,
+         nunca a BODY. */
+      if (!cuenta && document.activeElement === boton) {
+        enfocarVisible($("dashboard-exportar"));
+      }
       boton.hidden = !cuenta;
       boton.textContent = "✦ Propuestas según tus datos (" + cuenta + ")";
       boton.setAttribute("aria-label",
-        "Ver " + cuenta + " propuestas según tus datos para añadir, " +
-        "quitar o cambiar en el panel");
+        "Propuestas según tus datos (" + cuenta + "): verlas para " +
+        "añadir, quitar o cambiar en el panel");
     }
   }
   function pintarPropuestas() {
@@ -9762,10 +11727,13 @@ const PanelDashboard = (() => {
           escapar(propuesta.motivo) + "</p>" +
           '<span class="fila-botones">' +
           '<button type="button" class="boton secundario" data-aceptar-propuesta="' +
-          escapar(propuesta.clave) + '">' +
+          escapar(propuesta.clave) + '" aria-label="' +
+          (propuesta.cambia ? "Cambiar por la propuesta «" : "Añadir la propuesta «") +
+          escapar(propuesta.titulo) + '»">' +
           (propuesta.cambia ? "Cambiar" : "Añadir") + "</button>" +
           '<button type="button" class="boton secundario" data-quitar-propuesta="' +
-          escapar(propuesta.clave) + '">Quitar propuesta</button></span></div>'
+          escapar(propuesta.clave) + '" aria-label="Quitar la propuesta «' +
+          escapar(propuesta.titulo) + '»">Quitar propuesta</button></span></div>'
         ).join("")
       : '<p class="suave">Sin propuestas nuevas: el armazón ya cubre ' +
         "lo que tus datos dan de sí.</p>");
@@ -9782,6 +11750,7 @@ const PanelDashboard = (() => {
   async function aceptarPropuesta(clave) {
     const propuesta = propuestasVisibles().find((p) => p.clave === clave);
     if (!propuesta) return;
+    if (!propuesta.cambia && rechazoPieza61()) return;
     // Aceptar/quitar es editar: entra en sesión y no guarda solo.
     if (!PD.editando) entrarEdicion();
     const pieza = JSON.parse(JSON.stringify(propuesta.pieza));
@@ -9865,11 +11834,30 @@ const PanelDashboard = (() => {
       pieza.opciones && pieza.opciones.arranque &&
       pieza.opciones.arranque.rol === "tendencia");
     const hayFiltro = (definicion().filtros || []).length > 0;
-    const hayPeriodo = (definicion().filtros || []).some((filtro) =>
+    const filtroPeriodo = (definicion().filtros || []).find((filtro) =>
       filtro.opciones && filtro.opciones.arranque &&
       filtro.opciones.arranque.rol === "filtro_periodo" &&
       filtro.datos && filtro.datos.seleccion &&
       filtro.datos.seleccion !== "todo");
+    const hayPeriodo = Boolean(filtroPeriodo);
+    /* F8 G5 hueco 2: la cifra es del periodo elegido en el filtro,
+       no del rango entero de los datos. Se nombra el periodo
+       verdadero desde la seleccion y las etiquetas del perfil, sin
+       tocar calculo; si no se resuelve (seleccion caducada) no se
+       afirma periodo. */
+    const seleccionPeriodo = filtroPeriodo
+      ? filtroPeriodo.datos.seleccion : null;
+    const periodosPerfil = perfil.periodos || [];
+    const periodoElegido = seleccionPeriodo === "ultimo"
+      ? periodosPerfil[periodosPerfil.length - 1]
+      : periodosPerfil.find((periodo) =>
+          periodo.valor === seleccionPeriodo);
+    const frasePeriodo = periodoElegido
+      ? (seleccionPeriodo === "ultimo"
+          ? " son del último periodo («" + periodoElegido.etiqueta + "»)"
+          : " son del periodo elegido en el filtro («" +
+            periodoElegido.etiqueta + "»)")
+      : "";
     const desglose = piezas().find((pieza) =>
       pieza.opciones && pieza.opciones.arranque &&
       ["desglose", "segunda_dimension", "geo"].includes(
@@ -9898,7 +11886,7 @@ const PanelDashboard = (() => {
            "de datos, aún sin anterior con el que comparar. " +
            "Arriba dice qué miras y cuándo se actualizó."
          : hayPeriodo
-         ? "Las cifras grandes" + fechas + ", con su comparación " +
+         ? "Las cifras grandes" + frasePeriodo + ", con su comparación " +
            "contra el periodo anterior. Arriba dice qué miras y " +
            "cuándo se actualizó."
          : rota
@@ -10028,6 +12016,32 @@ const PanelDashboard = (() => {
        decisión de Angel intacta. */
     const zona = $("dashboard-guia");
     if (!zona || zona.hidden) return;
+    if (PD.guiaMinimizada) {
+      /* Barra minimizada persistente en flujo (corrección 2 G4
+         p.1/2/3/9/17): la excepción decidida es la guía
+         expandida de primera visita; la barra minimizada no
+         puede tapar contenido ni foco a 320 px ni al 200 %.
+         Vive en su hueco del DOM entre contexto y lienzo, con
+         espacio reservado: empuja el lienzo, no lo tapa, y el
+         orden de Tab sigue la pantalla. */
+      zona.classList.add("guia-minimizada");
+      zona.classList.add("guia-minimizada-en-flujo");
+      zona.style.position = "static";
+      zona.style.transform = "none";
+      zona.style.margin = "";
+      zona.style.zIndex = "";
+      zona.style.left = "";
+      zona.style.right = "";
+      zona.style.top = "";
+      zona.style.bottom = "";
+      zona.style.width = "";
+      zona.dataset.lado = "flujo";
+      zona.dataset.solapeControles = "0";
+      zona.dataset.solapeAvisos = "0";
+      zona.dataset.areaTapada = "0";
+      return;
+    }
+    zona.classList.remove("guia-minimizada-en-flujo");
     zona.style.position = "fixed";
     zona.style.transform = "none";
     zona.style.margin = "0";
@@ -10080,152 +12094,6 @@ const PanelDashboard = (() => {
       ".dashboard-barra-edicion > .suave, " +
       "#dashboard-estado-sesion, #dashboard-una-pantalla, " +
       "#dashboard-guardado, .pieza-aviso");
-    /* D1 re-QA 0.11.107: tarjeta ancha y baja sobre la zona de
-       contexto (barra/banda/contexto no son piezas del lienzo)
-       en vez de alta sobre piezas no enseñadas; y minimizable a
-       pastilla sobre el contexto sin salir de la guía. */
-    if (PD.guiaMinimizada) {
-      zona.classList.add("guia-minimizada");
-      zona.style.width = "auto";
-      zona.style.bottom = "auto";
-      const contexto = $("dashboard-contexto");
-      const cajaContexto = contexto && !contexto.hidden
-        ? contexto.getBoundingClientRect() : null;
-      /* La pastilla no tapa controles (QA G1 F3 punto 15: tapaba
-         parte de «Aplicar»): candidatos sobre el contexto y justo
-         encima de él, a derecha e izquierda, puntuados por solape
-         con controles interactivos; a igualdad, el sitio de
-         siempre (derecha del contexto). */
-      zona.style.left = "auto";
-      zona.style.right = "12px";
-      zona.style.top = Math.max(8,
-        cajaContexto ? cajaContexto.top : 64) + "px";
-      const anchoP = zona.offsetWidth || 288;
-      const altoP = zona.offsetHeight || 51;
-      /* Corrección 4 G1 F3: la pastilla puntúa todos los
-         controles visibles y los avisos flotantes enteros, no
-         solo contexto/barra: con la página desplazada la banda
-         del contexto cae sobre la cabecera y la pastilla tapaba
-         controles de la cabecera diciendo solape 0. */
-      const controles = rectsVisibles(
-        "button, select, input, a[href], label, .chip-cruce");
-      /* Corrección 2 G6 F3 (parcial 6): el elemento enfocado es
-         intocable aunque no sea botón/select/input (tarjeta
-         [tabindex], summary, región de tabla), con 6 px de
-         margen para su contorno de foco: la pastilla minimizada
-         se aparta de él igual que de un control. */
-      if (elementoFoco && !zona.contains(elementoFoco)) {
-        const cajaFoco = elementoFoco.getBoundingClientRect();
-        if (cajaFoco.width && cajaFoco.height) {
-          controles.push({
-            left: cajaFoco.left - 6, right: cajaFoco.right + 6,
-            top: cajaFoco.top - 6, bottom: cajaFoco.bottom + 6,
-          });
-        }
-      }
-      /* Sin controles medibles (barra aún sin asentar al repintar
-         tras quitar el chip) no se mueve: con la lista vacía todo
-         candidato parecía libre y la píldora caía sobre
-         «Aplicar». El siguiente repintado la recoloca. */
-      if (!controles.length) return;
-      const solapeCon = (lista) => (x, y) => lista.reduce((suma, r) => {
-        const ax = Math.min(x + anchoP, r.right) - Math.max(x, r.left);
-        const ay = Math.min(y + altoP, r.bottom) - Math.max(y, r.top);
-        return suma + (ax > 0 && ay > 0 ? ax * ay : 0);
-      }, 0);
-      const solapeControlesP = solapeCon(controles);
-      const solapeAvisosP = solapeCon(avisosFlotantes);
-      /* El texto de estado («Guardado automático…») también se
-         evita, pero nunca a costa de tapar un control. */
-      const textos = [...document.querySelectorAll("#dashboard-guardado")]
-        .filter((el) => el.offsetParent !== null)
-        .map((el) => el.getBoundingClientRect())
-        .filter((r) => r.width && r.height);
-      const solapeTextos = solapeCon(textos);
-      const topContexto = cajaContexto ? cajaContexto.top : 64;
-      /* Rejilla fina sobre el contexto o justo encima, nunca
-         sobre el lienzo: la pastilla vive en la zona de contexto
-         (decisión D1). Con chip, los 3 sitios de antes tapaban
-         todos algo y ganaba el menor solape sobre «Aplicar»;
-         entre filas hay sitio libre y la rejilla lo encuentra.
-         A igualdad de solape manda el sitio de siempre (derecha,
-         sobre el contexto): penalización leve por alejarse. */
-      const sitioSiempre = [window.innerWidth - anchoP - 12,
-        topContexto];
-      const candidatos = [];
-      const maxX = Math.max(8, window.innerWidth - anchoP - 8);
-      for (let y = topContexto - altoP - 8; y <= topContexto; y += 4) {
-        for (let x = 8; x <= maxX; x += 24) {
-          candidatos.push([x, Math.max(8, y)]);
-        }
-        candidatos.push([maxX, Math.max(8, y)]);
-      }
-      candidatos.push([Math.max(8, sitioSiempre[0]),
-        Math.max(8, sitioSiempre[1])]);
-      let mejor = candidatos[0];
-      let mejorPuntos = Infinity;
-      let mejorSolape = Infinity;
-      let mejorSolapeAvisos = Infinity;
-      const puntuar = (lista) => {
-        for (const candidato of lista) {
-          const solape = solapeControlesP(candidato[0], candidato[1]);
-          const solapeAvisos = solapeAvisosP(candidato[0], candidato[1]);
-          /* El solape duro (controles + avisos flotantes) manda
-             sobre todo: cualquier rincón tapado pierde contra
-             cualquier sitio libre; después el texto de estado, y
-             luego la cercanía al sitio de siempre. */
-          const puntos = (solape + solapeAvisos) * 1000 +
-            solapeTextos(candidato[0], candidato[1]) +
-            Math.abs(candidato[0] - sitioSiempre[0]) * 0.5 +
-            Math.abs(candidato[1] - sitioSiempre[1]) * 2;
-          if (puntos < mejorPuntos) {
-            mejor = candidato; mejorPuntos = puntos;
-            mejorSolape = solape;
-            mejorSolapeAvisos = solapeAvisos;
-          }
-        }
-      };
-      puntuar(candidatos);
-      if (mejorSolape + mejorSolapeAvisos > 0) {
-        /* Sin sitio libre en la banda del contexto (página
-           desplazada: la banda cae sobre la cabecera llena de
-           controles): busca por toda la pantalla prefiriendo
-           cerca del contexto, antes que tapar un control o el
-           texto de un aviso. La esencia no cambia: pastilla
-           opaca adaptativa que se mueve; en el estado normal su
-           sitio sigue siendo el contexto. */
-        const maxY = Math.max(8, window.innerHeight - altoP - 8);
-        const porPantalla = [];
-        for (let y = 8; y <= maxY; y += 12) {
-          for (let x = 8; x <= maxX; x += 24) {
-            porPantalla.push([x, y]);
-          }
-          porPantalla.push([maxX, y]);
-        }
-        porPantalla.push([8, maxY], [maxX, maxY]);
-        for (const caja of controles.concat(avisosFlotantes)) {
-          porPantalla.push(
-            [Math.max(8, Math.min(caja.right + 2, maxX)),
-             Math.max(8, Math.min(caja.top, maxY))],
-            [Math.max(8, Math.min(caja.left - anchoP - 2, maxX)),
-             Math.max(8, Math.min(caja.top, maxY))],
-            [Math.max(8, Math.min(caja.left, maxX)),
-             Math.max(8, Math.min(caja.bottom + 2, maxY))],
-            [Math.max(8, Math.min(caja.left, maxX)),
-             Math.max(8, Math.min(caja.top - altoP - 2, maxY))]);
-        }
-        puntuar(porPantalla);
-      }
-      zona.style.right = "auto";
-      zona.style.left = mejor[0] + "px";
-      zona.style.top = mejor[1] + "px";
-      zona.dataset.lado = "contexto";
-      zona.dataset.solapeControles = String(Math.round(mejorSolape));
-      zona.dataset.solapeAvisos = String(Math.round(mejorSolapeAvisos));
-      zona.dataset.areaTapada = String(
-        Math.round(mejorSolape + mejorSolapeAvisos));
-      return;
-    }
     zona.classList.remove("guia-minimizada");
     zona.style.width = "min(560px, 94vw)";
     const rect = destacada ? destacada.getBoundingClientRect() : null;
@@ -10423,7 +12291,7 @@ const PanelDashboard = (() => {
       posicionarGuia(null);
       const mostrar = zona.querySelector("[data-guia-mostrar]");
       if (mostrar) {
-        mostrar.focus({ preventScroll: true });
+        enfocarVisible(mostrar);
         mostrar.addEventListener("click", () => {
           PD.guiaMinimizada = false;
           pintarGuia();
@@ -10511,10 +12379,8 @@ const PanelDashboard = (() => {
     });
     zona.querySelectorAll("[data-guia-fin]").forEach((boton) =>
       conTeclado(boton, terminarGuia));
-    conTeclado(zona.querySelector("[data-guia-minimizar]"), () => {
-      PD.guiaMinimizada = true;
-      pintarGuia();
-    });
+    conTeclado(zona.querySelector("[data-guia-minimizar]"),
+      minimizarGuia);
   }
   function terminarGuia() {
     const zona = $("dashboard-guia");
@@ -10522,20 +12388,62 @@ const PanelDashboard = (() => {
     const destinoFoco = document.querySelector(
       "[data-menu-dashboard=\"editar\"]") ||
       document.querySelector("[data-pieza]");
-    if (destinoFoco) destinoFoco.focus({ preventScroll: true });
+    if (destinoFoco) enfocarVisible(destinoFoco);
     const fondo = $("dashboard-guia-fondo");
     if (fondo) fondo.hidden = true;
     destacarGuia(null);
     PD.guiaPara = null;
     PD.guiaManual = false;
     PD.guiaMinimizada = false;
-    if (definicion().arranque && !definicion().arranque.primera_visita_hecha) {
-      /* Se recuerda en silencio: nada de «Guardando…/Guardado»
-         al abrir o saltar la guía sin guardar nada (Extra QA). */
+    registrarGuiaHecha("terminada");
+  }
+  function guiaHechaProyecto() {
+    /* F8 G5 P4: la primera visita es por proyecto. Manda lo
+       registrado en el proyecto (payload), lo hecho en esta sesion
+       y, de respaldo, la bandera de cualquier panel del proyecto
+       (quien la termino antes de esta version). */
+    if (estado.proyectoId &&
+        PD.guiaHechaProyectos.has(estado.proyectoId)) return true;
+    const declarada = estado.dashboard &&
+      estado.dashboard.guia_proyecto;
+    if (declarada && declarada.hecha) return true;
+    const paneles = (estado.dashboard &&
+      estado.dashboard.paneles) || [];
+    return paneles.some((panel) => panel.definicion &&
+      panel.definicion.arranque &&
+      panel.definicion.arranque.primera_visita_hecha);
+  }
+  function registrarGuiaHecha(resultado) {
+    /* Minimizar y terminar se recuerdan por proyecto en silencio:
+       sin «Guardando…/Guardado» encubierto (Extra QA). La bandera
+       del panel actual queda de respaldo si el registro del
+       proyecto no llega; repetirla a peticion no consulta esto. */
+    if (estado.proyectoId) {
+      PD.guiaHechaProyectos.add(estado.proyectoId);
+      if (estado.dashboard) {
+        estado.dashboard.guia_proyecto = {
+          hecha: true, resultado,
+        };
+      }
+      apiJson("/api/proyectos/" +
+        encodeURIComponent(estado.proyectoId) +
+        "/dashboard/guia", "POST", { resultado })
+        .catch(() => {});
+    }
+    if (PD.panel && definicion().arranque &&
+        !definicion().arranque.primera_visita_hecha) {
       definicion().arranque.primera_visita_hecha = true;
       if (PD.editando) marcarSucioSesion();
       else programarGuardado("Primera visita guiada", true);
     }
+  }
+  function minimizarGuia() {
+    /* La pastilla sigue en esta vista con «Mostrar» al mismo paso;
+       lo que se recuerda es no reabrirla en panel nuevo, al volver
+       al proyecto ni en sesion nueva (F8 G5 P4). */
+    PD.guiaMinimizada = true;
+    registrarGuiaHecha("minimizada");
+    pintarGuia();
   }
   function claveGuia() {
     return estado.proyectoId + "|" + (PD.panel && PD.panel.id);
@@ -10551,7 +12459,8 @@ const PanelDashboard = (() => {
     const arranque = arranqueActual();
     const memoria = definicion().arranque;
     const toca = Boolean(arranque && arranque.hay_datos && memoria &&
-      !memoria.primera_visita_hecha && piezas().length);
+      !memoria.primera_visita_hecha && !guiaHechaProyecto() &&
+      piezas().length);
     if (!toca) {
       // La guía es de un panel: al cambiar a otro que ya la hizo
       // (o a uno en blanco) se va, no reaparece con texto ajeno.
@@ -10673,6 +12582,246 @@ const PanelDashboard = (() => {
     return true;
   }
 
+  /* ---------- F8 G2 · Pieza lenta en su hueco (visual A) ----------
+     Esqueleto con la forma de la pieza y texto llano con lo que se
+     sabe de verdad, sin porcentaje inventado. Primera pintura: el
+     esqueleto sale de la definición guardada (endpoint barato, sin
+     calcular) y solo si la espera pasa de 400 ms (D3, anti-parpadeo;
+     el temporizador vive en cargarInformes). Si el panel ya está
+     pintado con cifras verdaderas, nunca se sustituyen por un
+     esqueleto: eso es recálculo y conserva su cifra marcada.
+     Honestidad: en primera pintura el resto del panel aún no está
+     listo (llega en la misma petición), así que el texto dice que
+     se puede seguir con el resto de la aplicación; «el resto del
+     panel ya está listo» solo se dice en recálculo, donde es verdad. */
+  const ESPERA_LARGA_MS = 30000;
+  const UMBRAL_ESQUELETO_MS = 400;
+  function filasConocidasPanel() {
+    const arranque = (typeof arranqueActual === "function"
+      ? arranqueActual() : null) || {};
+    const perfil = arranque.perfil || {};
+    if (Number(perfil.num_filas) > 0) return Number(perfil.num_filas);
+    const salidas = (estado.dashboard && estado.dashboard.arranque &&
+      estado.dashboard.arranque.salidas) || [];
+    const maximo = salidas.reduce((max, salida) =>
+      Math.max(max, Number(salida.num_filas) || 0), 0);
+    return maximo || null;
+  }
+  function textoCalculandoFilas(filas) {
+    return filas
+      ? "Calculando con " + Number(filas).toLocaleString("es-ES") +
+        " filas…"
+      : "Calculando tu panel…";
+  }
+  function textoRestoPanel(exceptoId) {
+    /* Texto verdadero (corrección 5 G3 p.9): «el resto ya está
+       listo» solo si ninguna otra pieza sigue calculando o
+       actualizando; en primera pintura de muchas piezas no lo
+       está y se dice lo que sí pasa. */
+    const quedaOtra = (PD.panel ? piezas() : []).some((otra) =>
+      otra.id !== exceptoId &&
+      ((otra.datos && otra.datos.calculando) ||
+        PD.actualizando.has(otra.id)));
+    return quedaOtra
+      ? "Cada pieza aparecerá en su hueco en cuanto esté calculada."
+      : "El resto del panel ya está listo.";
+  }
+  function formaEsqueletoHtml(tipo, subtipo, rol) {
+    /* Forma de verdad (corrección G2 p.1): mapa como mapa, línea
+       como línea, anillo como anillo; nunca barras para todo. */
+    const forma = subtipo || (rol === "alertas" ? "alerta" : tipo);
+    if (forma === "mapa" || forma === "mapa_puntos" ||
+        forma === "mapa_calor" || rol === "geo") {
+      return '<div class="esqueleto-forma esqueleto-mapa" ' +
+        'aria-hidden="true"><svg viewBox="0 0 100 70" ' +
+        'class="esqueleto-svg"><path d="M8 18 L34 8 L62 12 L88 20 ' +
+        'L92 44 L74 62 L44 66 L16 56 L6 36 Z" ' +
+        'class="esqueleto-siluetas"/><circle cx="34" cy="30" r="4" ' +
+        'class="esqueleto-punto"/><circle cx="58" cy="24" r="3" ' +
+        'class="esqueleto-punto"/><circle cx="66" cy="44" r="5" ' +
+        'class="esqueleto-punto"/><circle cx="42" cy="50" r="3" ' +
+        'class="esqueleto-punto"/></svg></div>';
+    }
+    if (forma === "linea" || rol === "tendencia") {
+      return '<div class="esqueleto-forma esqueleto-linea" ' +
+        'aria-hidden="true"><svg viewBox="0 0 100 60" ' +
+        'class="esqueleto-svg"><polyline points="4,48 22,36 40,42 ' +
+        '58,22 76,28 96,12" class="esqueleto-trazo"/></svg></div>';
+    }
+    if (forma === "anillo" || rol === "proporcion") {
+      return '<div class="esqueleto-forma esqueleto-anillo" ' +
+        'aria-hidden="true"><svg viewBox="0 0 60 60" ' +
+        'class="esqueleto-svg"><circle cx="30" cy="30" r="22" ' +
+        'class="esqueleto-anillo-circulo"/></svg></div>';
+    }
+    if (forma === "dispersion") {
+      return '<div class="esqueleto-forma" aria-hidden="true">' +
+        '<svg viewBox="0 0 100 60" class="esqueleto-svg">' +
+        [[18,44],[34,30],[48,38],[62,20],[78,26],[88,12]].map(
+          (pt) => '<circle cx="' + pt[0] + '" cy="' + pt[1] +
+            '" r="3.5" class="esqueleto-punto"/>').join("") +
+        "</svg></div>";
+    }
+    if (tipo === "alerta" || forma === "alerta") {
+      return '<div class="esqueleto-forma esqueleto-alerta" ' +
+        'aria-hidden="true"><span class="esqueleto-semaforo"></span>' +
+        '<span class="esqueleto-barra"></span>' +
+        '<span class="esqueleto-barra esqueleto-corta"></span></div>';
+    }
+    if (tipo === "indicador") {
+      return '<div class="esqueleto-forma" aria-hidden="true">' +
+        '<span class="esqueleto-barra esqueleto-valor"></span>' +
+        '<span class="esqueleto-barra esqueleto-corta"></span></div>';
+    }
+    if (tipo === "tabla") {
+      return '<div class="esqueleto-forma" aria-hidden="true">' +
+        '<span class="esqueleto-barra"></span>'.repeat(5) + "</div>";
+    }
+    if (tipo === "grafico") {
+      return '<div class="esqueleto-forma esqueleto-grafico" ' +
+        'aria-hidden="true">' +
+        [45, 70, 55, 90, 65, 80].map((alto) =>
+          '<span class="esqueleto-columna" style="height:' + alto +
+          '%"></span>').join("") + "</div>";
+    }
+    return '<div class="esqueleto-forma" aria-hidden="true">' +
+      '<span class="esqueleto-barra"></span>' +
+      '<span class="esqueleto-barra esqueleto-corta"></span></div>';
+  }
+  function pintarEsqueleto(datos) {
+    const zona = $("dashboard-lienzo");
+    if (!zona) return false;
+    /* Cifras verdaderas ya pintadas: no se borran por un esqueleto. */
+    if (zona.querySelector("[data-pieza]")) return false;
+    const paneles = (datos && datos.paneles) || [];
+    let recordado = null;
+    try {
+      recordado = paneles.find((panel) => panel.id ===
+        localStorage.getItem(
+          "etlmaster-panel-" + estado.proyectoId)) || null;
+    } catch (error) { recordado = null; }
+    const panel = recordado || paneles[0] || null;
+    const filas = ((datos && datos.salidas) || []).reduce(
+      (max, salida) => Math.max(max, Number(salida.num_filas) || 0), 0);
+    estado.esqueletoLimite = {
+      filas: filas || null,
+      limites: (datos && datos.limites) || null,
+      salida_limite: (panel && panel.salida_limite) || null,
+      salida_limite_origen:
+        (panel && panel.salida_limite_origen) || null,
+    };
+    pintarLimitePanel();
+    const texto = textoCalculandoFilas(filas || null) +
+      " Cada pieza aparecerá en su hueco en cuanto esté calculada; " +
+      "puedes seguir usando el resto de la aplicación.";
+    const piezasEsqueleto = panel && panel.piezas && panel.piezas.length
+      ? panel.piezas
+      : [
+          { titulo: "Indicador", tipo: "indicador",
+            posicion: { x: 0, y: 0, ancho: 4, alto: 2 } },
+          { titulo: "Indicador", tipo: "indicador",
+            posicion: { x: 4, y: 0, ancho: 4, alto: 2 } },
+          { titulo: "Indicador", tipo: "indicador",
+            posicion: { x: 8, y: 0, ancho: 4, alto: 2 } },
+          { titulo: "Gráfico", tipo: "grafico",
+            posicion: { x: 0, y: 2, ancho: 8, alto: 4 } },
+          { titulo: "Detalle", tipo: "tabla",
+            posicion: { x: 8, y: 2, ancho: 4, alto: 4 } },
+        ];
+    zona.innerHTML =
+      '<p class="esqueleto-texto" role="status">' + escapar(texto) +
+      "</p>" +
+      (panel ? "" :
+        '<p class="suave">Componiendo tu panel desde tus salidas ' +
+        "finales…</p>") +
+      '<div class="esqueleto-rejilla" aria-busy="true" ' +
+      'aria-label="Panel calculando">' +
+      piezasEsqueleto.map((pieza) => {
+        const pos = pieza.posicion || {};
+        const x = Math.min(11, Math.max(0, Number(pos.x) || 0));
+        const y = Math.max(0, Number(pos.y) || 0);
+        const ancho = Math.min(12 - x, Math.max(1,
+          Number(pos.ancho) || 4));
+        const alto = Math.max(1, Number(pos.alto) || 2);
+        return '<article class="tarjeta pieza-dashboard ' +
+          'pieza-esqueleto" data-esqueleto-pieza="' +
+          escapar(pieza.id || "") + '" style="grid-column:' +
+          (x + 1) + " / span " + ancho + ";grid-row:" + (y + 1) +
+          " / span " + alto + '">' +
+          "<h3>" + escapar(pieza.titulo || "Pieza") + "</h3>" +
+          formaEsqueletoHtml(pieza.tipo, pieza.subtipo, pieza.rol) + "</article>";
+      }).join("") + "</div>";
+    anunciar(texto);
+    return true;
+  }
+  function marcarEsperaLarga(alReintentar) {
+    /* Tiempo límite con salida (matriz p.9): no se aborta en
+       silencio ni se mata un cálculo legítimo; se dice qué ha
+       pasado y qué puede hacer, y el resto sigue vivo. */
+    const zona = $("dashboard-lienzo");
+    if (!zona || zona.querySelector("[data-espera-larga]")) return;
+    /* Con piezas ya pintadas en su hueco (corrección 2 G2 p.9)
+       manda el aviso de cada pieza a los 30 s, con quitar la
+       pieza; el aviso de panel solo queda si el armazón aún no
+       ha llegado y no hay hueco donde decirlo. Muestra no se
+       ofrece: no existe cálculo con muestra de pieza (G3). */
+    if (zona.querySelector("[data-pieza]")) return;
+    const aviso = document.createElement("div");
+    aviso.className = "tarjeta aviso-espera-larga";
+    aviso.setAttribute("data-espera-larga", "1");
+    aviso.setAttribute("role", "alert");
+    aviso.innerHTML =
+      "<h3>Está tardando más de lo normal</h3>" +
+      "<p>El panel sigue calculando y no se ha perdido nada. " +
+      "Puedes seguir esperando, seguir usando el resto de la " +
+      "aplicación o reintentar la carga." +
+      ((estado.esqueletoLimite && estado.esqueletoLimite.filas >
+        (Number((estado.esqueletoLimite.limites || {})
+          .filas_prometidas) || 200000))
+        ? " Esta salida supera el límite probado: en la banda de " +
+          "arriba tienes las salidas (agregar antes de pintar, " +
+          "muestra declarada o seguir donde es seguro)."
+        : "") + "</p>" +
+      '<span class="fila-botones">' +
+      '<button type="button" class="boton" ' +
+      'data-espera-seguir="1">Seguir esperando</button>' +
+      '<button type="button" class="boton secundario" ' +
+      'data-espera-reintentar="1">Reintentar</button></span>';
+    zona.prepend(aviso);
+    aviso.querySelector("[data-espera-seguir]")
+      .addEventListener("click", () => {
+        aviso.remove();
+        anunciar("Sigues esperando: el panel aparecerá en cuanto " +
+          "esté calculado.");
+      });
+    aviso.querySelector("[data-espera-reintentar]")
+      .addEventListener("click", () => {
+        if (typeof alReintentar === "function") alReintentar();
+      });
+    anunciar("El panel está tardando más de lo normal. Sigue " +
+      "calculando y no se ha perdido nada: puedes seguir " +
+      "esperando o reintentar.");
+  }
+  function pintarErrorEspera(texto, alReintentar) {
+    /* Error en su hueco, no pantalla caída (matriz p.10). */
+    const zona = $("dashboard-lienzo");
+    if (!zona) return;
+    zona.innerHTML =
+      '<div class="tarjeta aviso-espera-larga" role="alert" ' +
+      'data-error-panel="1">' +
+      "<h3>No se ha podido cargar el panel</h3><p>" +
+      escapar(texto || "La aplicación no ha respondido.") +
+      "</p><p>No se ha perdido nada: tus datos siguen guardados. " +
+      "Puedes reintentar o seguir con el resto de la aplicación.</p>" +
+      '<span class="fila-botones"><button type="button" ' +
+      'class="boton" data-espera-reintentar="1">Reintentar</button>' +
+      "</span></div>";
+    const boton = zona.querySelector("[data-espera-reintentar]");
+    if (boton) boton.addEventListener("click", () => {
+      if (typeof alReintentar === "function") alReintentar();
+    });
+  }
+
   /* ---------- Entrada: pintar desde el dashboard cargado ---------- */
   function limpiarParaProyecto(proyectoId) {
     if (PD.proyectoId === proyectoId && PD.panel) return;
@@ -10702,6 +12851,10 @@ const PanelDashboard = (() => {
   }
   function pintar(dashboard) {
     const paneles = dashboard.paneles || [];
+    if (dashboard.guia_proyecto && dashboard.guia_proyecto.hecha &&
+        estado.proyectoId) {
+      PD.guiaHechaProyectos.add(estado.proyectoId);
+    }
     // El panel activo pertenece a un proyecto: al cambiar de proyecto
     // nunca se conserva el anterior, aunque ambos tengan panel por
     // defecto con el mismo id «por-defecto» (contaminaría el destino
@@ -10721,7 +12874,14 @@ const PanelDashboard = (() => {
     const blancoVivo = PD.blancoSinGuardar && PD.editando && !cambioProyecto;
     if (!blancoVivo && (cambioProyecto || !PD.panel ||
         !paneles.some((p) => p.id === PD.panel.id))) {
-      const primero = paneles.length ? paneles[0] : null;
+      let recordado = null;
+      try {
+        recordado = paneles.find((p) => p.id ===
+          localStorage.getItem(
+            "etlmaster-panel-" + estado.proyectoId)) || null;
+      } catch (error) { recordado = null; }
+      const primero = recordado ||
+        (paneles.length ? paneles[0] : null);
       const pendiente = primero
         ? PD.pendientes.get(claveGuardado(estado.proyectoId, primero.id))
         : null;
@@ -10764,6 +12924,10 @@ const PanelDashboard = (() => {
         : "";
     }
     pintarTodo();
+    /* F6 G4: chip de avisos al entrar en el proyecto; si la
+       cuenta subió con el panel abierto se anuncia sin mover
+       el foco ni tapar controles (G4-13). */
+    refrescarChipAvisos(true);
   }
   async function cargarCalidad() {
     const zona = $("calidad-proyecto-activo");
@@ -10802,9 +12966,10 @@ const PanelDashboard = (() => {
         // El mensaje empuja el lienzo: nace antes de medirlo.
         mensaje("mensaje-informes",
           "Panel compuesto desde tus salidas: «" + creado.nombre + "».", "exito");
+        iniciarUmbralEsqueleto();
         pintarTodo();
       }
-    } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
+    } catch (error) { mensajeFalloLimite(error.message); }
   }
   async function crearPanelEnBlanco() {
     /* F2-11/D1: panel nuevo en blanco a un clic, sin heredar
@@ -10816,6 +12981,22 @@ const PanelDashboard = (() => {
     if (PD.blancoSinGuardar) {
       anunciar("Ya estás en un panel en blanco sin guardar: " +
         "guárdalo o sal sin guardar para retirarlo.");
+      return;
+    }
+    /* G3 p.10: el panel 21 se rechaza al pedirlo en sesión, no al
+       guardar; mismo texto en llano que el servidor y sin crear
+       nada ni tocar el panel que se mira. */
+    const maxPaneles = Number(limitesPanel().paneles_por_proyecto) || 20;
+    const guardados = ((estado.dashboard && estado.dashboard.paneles) || [])
+      .filter((p) => p.guardado !== false && p.id !== "por-defecto").length;
+    if (guardados >= maxPaneles) {
+      const texto = "Este proyecto ya tiene " + maxPaneles +
+        " paneles, el máximo por proyecto: borra uno antes de " +
+        "crear, duplicar o copiar otro. No se ha creado nada. " +
+        "El porqué está en «Qué promete ETLMaster», en Ajustes " +
+        "y ayuda.";
+      mensajeFalloLimite(texto);
+      anunciar(texto);
       return;
     }
     if (PD.editando && PD.sucioSesion) {
@@ -10877,9 +13058,2635 @@ const PanelDashboard = (() => {
     }, "Borrar todo y empezar en blanco");
     PD.seleccionada = null;
     pintarTodo();
+    /* Corrección 8 F8 G4 p.3: aceptado desde el editor, cerrar
+       el editor dejaba el foco en BODY; queda en un control
+       visible de la edición. */
+    if (!document.activeElement ||
+        document.activeElement === document.body) {
+      devolverFocoSinCaerEnBody($("dashboard-anadir"), null);
+    }
     anunciar("Panel en blanco en esta sesión. Deshacer lo devuelve; " +
       "guarda el panel para que quede así.");
   }
+  /* ---------- F6 G3 · Editor flotante A «Avisarme cuando…» ----------
+     Visual A elegida por Angel: desde el indicador, frase por
+     piezas, propuesta desde el histórico explicada, «dentro de
+     ETLMaster al entrar» y silencio salvo urgente. El editor solo
+     presenta y recoge: frase, propuesta, vista previa y evaluación
+     salen del servidor (mismo productor que el panel); aquí no se
+     calcula ningún umbral ni episodio. El resultado de guardar
+     se dice en este flotante y en la pieza, y queda en el
+     centro de avisos B de la barra (G4). Sin correo, sin
+     aviso con la app cerrada y sin tocar Programar. */
+  const ROLES_ALERTABLES_AVISO = [
+    "indicador_medida", "indicador_media", "indicador_maximo",
+    "indicador_registros", "indicador_booleana", "indicador_distintos",
+  ];
+  const editorAviso = {
+    pieza: null, receta: null, salidaId: null, recorte: null,
+    recorteDeclarado: "", contexto: null, editandoId: null,
+    focoPrevio: null, secuencia: 0, secuenciaPropuesta: 0,
+    temporizador: null,
+    deshacerToken: null, deshacerProyectoId: null,
+    confirmandoBorrarId: null, propuestaAplicada: false, propuestaValores: {},
+    desdeCentro: false, origenPanelId: undefined,
+    origenPiezaId: undefined,
+  };
+  function recetaPieza(pieza) {
+    return (pieza && pieza.opciones && pieza.opciones.arranque) || {};
+  }
+  function esAlertableAviso(pieza) {
+    const receta = recetaPieza(pieza);
+    return Boolean(pieza && !pieza.informe_id &&
+      ROLES_ALERTABLES_AVISO.includes(receta.rol) &&
+      (receta.salida_id || definicion().salida_id));
+  }
+  function botonAvisoHtml(pieza) {
+    /* A un gesto desde la cifra que se mira (matriz G3-1); en la
+       pieza no alertable la misma entrada declara qué cifras
+       pueden avisar en v1, sin fingir (G3-2). */
+    return '<button type="button" class="boton secundario boton-aviso" ' +
+      'data-aviso-pieza="' + escapar(pieza.id) + '" aria-haspopup="dialog" ' +
+      'aria-label="Avisarme cuando… en «' + escapar(pieza.titulo) +
+      '»">' + "Avisarme cuando…</button>";
+  }
+  function recorteCongeladoDePieza(pieza) {
+    /* El recorte que de verdad recorta esta cifra ahora mismo
+       (D1 solo fijo): filtros de la barra + cruce aplicable, con
+       la misma regla que el productor (pulsar una barra filtra el
+       resto; la pieza pulsada sigue enseñando su reparto). El
+       periodo que se mira hoy no se congela como mes concreto:
+       se vigila cada ventana que se elija en la frase. */
+    const filtros = [];
+    const declarados = [];
+    for (const filtro of definicion().filtros || []) {
+      const receta = recetaPieza(filtro);
+      const seleccion = (filtro.datos || {}).seleccion;
+      if (receta.rol === "filtro_categoria" && seleccion &&
+          seleccion.length) {
+        filtros.push({ columna: receta.columna,
+          valores: [...seleccion] });
+        declarados.push(receta.columna);
+      } else if (receta.rol === "filtro_rango" && seleccion &&
+          (seleccion.desde !== null && seleccion.desde !== undefined ||
+           seleccion.hasta !== null && seleccion.hasta !== undefined)) {
+        const rango = { columna: receta.columna };
+        if (seleccion.desde !== null && seleccion.desde !== undefined) {
+          rango.desde = Number(seleccion.desde);
+        }
+        if (seleccion.hasta !== null && seleccion.hasta !== undefined) {
+          rango.hasta = Number(seleccion.hasta);
+        }
+        filtros.push(rango);
+        declarados.push(receta.columna);
+      }
+    }
+    const cruce = interaccionActual().cruce;
+    let cruceCongelado = null;
+    let cruceNoRecorta = false;
+    if (cruce && cruce.columna &&
+        (cruce.valor !== null && cruce.valor !== undefined ||
+         (cruce.valores || []).length)) {
+      const receta = recetaPieza(pieza);
+      if (cruce.pieza_id === pieza.id && receta.columna &&
+          receta.columna === cruce.columna) {
+        cruceNoRecorta = true;
+      } else {
+        cruceCongelado = {
+          columna: cruce.columna,
+          valores: [...(cruce.valores || [cruce.valor])],
+          ...(cruce.excluir ? { excluir: true } : {}),
+          ...(cruce.pieza_id ? { pieza_id: cruce.pieza_id } : {}),
+        };
+        declarados.push(cruce.columna);
+      }
+    }
+    return {
+      recorte: { filtros,
+        ...(cruceCongelado ? { cruce: cruceCongelado } : {}) },
+      columnas: declarados, cruceNoRecorta,
+    };
+  }
+  function textoRecorteEditor() {
+    /* Recorte declarado en llano antes de guardar (G3-4), con los
+       valores personales tapados en cuanto el servidor dice qué
+       columnas lo son (G3-19): la columna se nombra, el valor no. */
+    const personales = new Set(
+      (editorAviso.contexto || {}).columnas_personales || []);
+    const partes = [];
+    const valorTexto = (columna, valores) => personales.has(columna)
+      ? "un cliente (dato personal oculto)"
+      : valores.map(String).join(", ");
+    for (const filtro of editorAviso.recorte.filtros || []) {
+      if (filtro.valores) {
+        partes.push((filtro.excluir ? "sin " : "con ") + filtro.columna +
+          " = " + valorTexto(filtro.columna, filtro.valores) +
+          (filtro.excluir ? " (el resto)" : ""));
+      } else {
+        partes.push("con " + filtro.columna +
+          (filtro.desde !== undefined ? " desde " + filtro.desde : "") +
+          (filtro.hasta !== undefined ? " hasta " + filtro.hasta : ""));
+      }
+    }
+    const cruce = editorAviso.recorte.cruce;
+    if (cruce) {
+      partes.push("con el cruce " + (cruce.excluir ? "sin " : "") +
+        cruce.columna + " = " + valorTexto(cruce.columna, cruce.valores) +
+        (cruce.excluir ? " (el resto)" : ""));
+    }
+    if (!partes.length) {
+      return "Sin filtros ni cruce: se vigila la cifra entera de " +
+        "la salida. El recorte queda fijo tal cual al guardar; " +
+        "mirar el panel de otra forma después no lo cambia.";
+    }
+    return "Recorte que quedará fijo al guardar: " + partes.join(", ") +
+      ". Mirar el panel de otra forma después no lo cambia; el " +
+      "periodo concreto que miras hoy no se congela: se vigila " +
+      "periodo a periodo, como elijas abajo (cada día, cada " +
+      "semana, cada mes o cada año).";
+  }
+  function rutaAvisos(sufijo) {
+    return "/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
+      "/dashboard/avisos" + sufijo;
+  }
+  function errorEditorAviso(texto, campoId) {
+    const caja = $("aviso-editor-error");
+    if (caja) {
+      caja.textContent = texto || "";
+      caja.hidden = !texto;
+    }
+    if (texto) anunciar(texto);
+    if (campoId) {
+      const campo = $(campoId);
+      if (campo) {
+        campo.setAttribute("aria-invalid", "true");
+        campo.focus({ preventScroll: true });
+      }
+    }
+  }
+  function limpiarErroresEditorAviso() {
+    errorEditorAviso("");
+    document.querySelectorAll("#dialogo-aviso-editor [aria-invalid]")
+      .forEach((campo) => campo.removeAttribute("aria-invalid"));
+    document.querySelectorAll("#dialogo-aviso-editor .aviso-campo-error")
+      .forEach((nodo) => { nodo.textContent = ""; });
+  }
+  function errorCampoAviso(campoId, texto) {
+    /* Error que enseña junto al campo, sin perder lo escrito y
+       con el foco en el problema (matriz G3-8). */
+    const campo = $(campoId);
+    const zona = $(campoId + "-error");
+    if (zona) zona.textContent = texto;
+    if (campo) {
+      campo.setAttribute("aria-invalid", "true");
+      enfocarVisible(campo);
+    }
+    anunciar(texto);
+  }
+  function numeroEditorAviso(id) {
+    const campo = $(id);
+    if (!campo) return null;
+    const texto = String(campo.value || "").trim().replace(/\./g, "")
+      .replace(",", ".");
+    if (!texto) return null;
+    const numero = Number(texto);
+    return Number.isFinite(numero) ? numero : NaN;
+  }
+  function familiaEditorAviso() {
+    const elegido = document.querySelector(
+      'input[name="aviso-familia"]:checked');
+    return elegido ? elegido.value : "umbral";
+  }
+  function reglaDesdeEditorAviso() {
+    /* La regla tal cual la enseña la frase por piezas: guardar
+       manda esto y nada más (matriz G3-20). */
+    const familia = familiaEditorAviso();
+    const ventana = ($("aviso-ventana") || {}).value || "dia";
+    let condicion;
+    if (familia === "fuente") {
+      const fuentes = [...document.querySelectorAll(
+        'input[name="aviso-fuente"]:checked')].map((c) => c.value);
+      condicion = { tipo: "fuente", fuentes };
+    } else if (familia === "ausencia") {
+      const modo = document.querySelector(
+        'input[name="aviso-ausencia-modo"]:checked');
+      const concreta = modo && modo.value === "concreta";
+      const entidad = concreta
+        ? String(($("aviso-entidad-valor") || {}).value || "").trim()
+        : "";
+      condicion = {
+        tipo: "ausencia",
+        columna_entidad: ($("aviso-columna-entidad") || {}).value || "",
+        entidad_valor: entidad || null,
+        umbral_importancia: numeroEditorAviso("aviso-importancia"),
+        periodos_ausencia: numeroEditorAviso("aviso-periodos"),
+      };
+    } else if (familia === "variacion") {
+      condicion = {
+        tipo: "variacion",
+        comparador: ($("aviso-comparador") || {}).value || "menor",
+        umbral: numeroEditorAviso("aviso-umbral"),
+        unidad: ($("aviso-unidad") || {}).value || "porcentaje",
+        persistencia: numeroEditorAviso("aviso-persistencia"),
+      };
+    } else {
+      condicion = {
+        tipo: "umbral",
+        comparador: ($("aviso-comparador") || {}).value || "menor",
+        umbral: numeroEditorAviso("aviso-umbral"),
+        persistencia: numeroEditorAviso("aviso-persistencia"),
+      };
+    }
+    const sinSilencio = ($("aviso-sin-silencio") || {}).checked;
+    const urgencia = document.querySelector(
+      'input[name="aviso-urgencia"]:checked');
+    const receta = { ...editorAviso.receta };
+    delete receta.comparacion;
+    return {
+      panel_id: editorAviso.origenPanelId !== undefined
+        ? editorAviso.origenPanelId
+        : (PD.panel ? PD.panel.id : null),
+      pieza_id: editorAviso.origenPiezaId !== undefined
+        ? editorAviso.origenPiezaId
+        : (editorAviso.pieza ? editorAviso.pieza.id : null),
+      salida_id: editorAviso.salidaId,
+      titulo_cifra: editorAviso.tituloCifra || null,
+      receta: familia === "fuente" ? null : receta,
+      recorte: familia === "fuente"
+        ? { filtros: [] } : editorAviso.recorte,
+      ventana: { granularidad: familia === "fuente" ? "total" : ventana },
+      condicion,
+      urgencia: urgencia ? urgencia.value : "menor",
+      silencio: sinSilencio ? null : {
+        desde: ($("aviso-silencio-desde") || {}).value || "22:00",
+        hasta: ($("aviso-silencio-hasta") || {}).value || "08:00",
+      },
+      ...(editorAviso.estadoEditando
+        ? { estado: editorAviso.estadoEditando } : {}),
+    };
+  }
+  function validarEditorAviso() {
+    /* Lo que se puede decir sin servidor se dice junto al campo;
+       el servidor sigue validando en el borde con sus errores. */
+    limpiarErroresEditorAviso();
+    const familia = familiaEditorAviso();
+    if (familia === "umbral" || familia === "variacion") {
+      const umbral = numeroEditorAviso("aviso-umbral");
+      if (umbral === null || Number.isNaN(umbral)) {
+        errorCampoAviso("aviso-umbral",
+          "Pon la cifra a partir de la que quieres que avise: " +
+          "sin cifra no hay aviso que guardar.");
+        return false;
+      }
+      if (umbral <= 0) {
+        errorCampoAviso("aviso-umbral",
+          "Esa cifra tiene que ser mayor que cero para vigilar " +
+          "una bajada o una subida que importe. Pon la cifra a " +
+          "partir de la que quieres que avise.");
+        return false;
+      }
+      const persistencia = numeroEditorAviso("aviso-persistencia");
+      if (!Number.isInteger(persistencia) || persistencia < 1 ||
+          persistencia > 31) {
+        errorCampoAviso("aviso-persistencia",
+          "«Durante cuántos seguidos» tiene que ser un número " +
+          "entero de 1 a 31.");
+        return false;
+      }
+      if (persistencia > 1 &&
+          ($("aviso-ventana") || {}).value === "total") {
+        errorCampoAviso("aviso-ventana",
+          "«Durante varios seguidos» se mira por periodos: elige " +
+          "cada día, cada semana, cada mes o cada año.");
+        return false;
+      }
+      if (familia === "variacion" &&
+          ($("aviso-ventana") || {}).value === "total") {
+        errorCampoAviso("aviso-ventana",
+          "La variación frente al periodo anterior se mira por " +
+          "periodos: elige cada día, cada semana, cada mes o cada " +
+          "año.");
+        return false;
+      }
+    }
+    if (familia === "ausencia") {
+      if (!($("aviso-columna-entidad") || {}).value) {
+        errorCampoAviso("aviso-columna-entidad",
+          "Elige de qué columna sale la entidad: por ejemplo, " +
+          "el cliente o el almacén.");
+        return false;
+      }
+      const modo = document.querySelector(
+        'input[name="aviso-ausencia-modo"]:checked');
+      const concreta = modo && modo.value === "concreta";
+      const importancia = numeroEditorAviso("aviso-importancia");
+      if (!concreta && (importancia === null ||
+          Number.isNaN(importancia))) {
+        errorCampoAviso("aviso-importancia",
+          "«Importante» lo defines tú con una cifra: pon a partir " +
+          "de qué cifra por periodo una entidad cuenta como " +
+          "importante.");
+        return false;
+      }
+      if (importancia !== null && (Number.isNaN(importancia) ||
+          importancia <= 0)) {
+        errorCampoAviso("aviso-importancia",
+          "La importancia tiene que ser mayor que cero: es la " +
+          "cifra por periodo a partir de la que una entidad " +
+          "cuenta como importante.");
+        return false;
+      }
+      if (concreta &&
+          !String(($("aviso-entidad-valor") || {}).value || "").trim()) {
+        errorCampoAviso("aviso-entidad-valor",
+          "Escribe qué entidad concreta quieres vigilar, o elige " +
+          "«cualquier entidad importante».");
+        return false;
+      }
+      const periodos = numeroEditorAviso("aviso-periodos");
+      if (!Number.isInteger(periodos) || periodos < 1 || periodos > 31) {
+        errorCampoAviso("aviso-periodos",
+          "«Durante cuántos periodos sin actividad» tiene que " +
+          "ser un número entero de 1 a 31.");
+        return false;
+      }
+      if (($("aviso-ventana") || {}).value === "total") {
+        errorCampoAviso("aviso-ventana",
+          "La ausencia se cuenta por periodos: elige cada día, " +
+          "cada semana, cada mes o cada año.");
+        return false;
+      }
+    }
+    if (!($("aviso-sin-silencio") || {}).checked) {
+      const desde = ($("aviso-silencio-desde") || {}).value || "";
+      const hasta = ($("aviso-silencio-hasta") || {}).value || "";
+      if (!desde || !hasta) {
+        errorCampoAviso(desde ? "aviso-silencio-hasta"
+          : "aviso-silencio-desde",
+          "Pon las dos horas del silencio, o marca «sin silencio».");
+        return false;
+      }
+      if (desde === hasta) {
+        errorCampoAviso("aviso-silencio-hasta",
+          "El silencio no puede empezar y terminar a la misma " +
+          "hora (" + desde + "): elige dos horas distintas o " +
+          "marca «sin silencio».");
+        return false;
+      }
+    }
+    return true;
+  }
+  function pintarFamiliaEditorAviso() {
+    const familia = familiaEditorAviso();
+    for (const tipo of ["umbral", "variacion", "fuente", "ausencia"]) {
+      const zona = $("aviso-familia-" + tipo);
+      if (!zona) continue;
+      /* La frase de comparación/cifra/seguidos es la misma para
+         umbral y variación: nunca queda escondida tras la familia
+         elegida. */
+      zona.hidden = tipo === "umbral"
+        ? !["umbral", "variacion"].includes(familia)
+        : tipo !== familia;
+    }
+    const ventanaZona = $("aviso-ventana-zona");
+    if (ventanaZona) ventanaZona.hidden = familia === "fuente";
+  }
+  function opcionesVentanaAviso(elegida) {
+    const opciones = [
+      ["dia", "cada día"], ["semana", "cada semana"],
+      ["mes", "cada mes"], ["ano", "cada año"],
+      ["total", "en total"],
+    ];
+    return opciones.map(([valor, texto]) =>
+      '<option value="' + valor + '"' +
+      (valor === elegida ? " selected" : "") + ">" + texto +
+      "</option>").join("");
+  }
+  function htmlEditorAviso() {
+    const pieza = editorAviso.pieza;
+    const contexto = editorAviso.contexto || {};
+    const columnas = contexto.columnas_entidad || [];
+    const fuentes = contexto.fuentes || [];
+    const receta = editorAviso.receta || {};
+    const ausenciaPosible = ["indicador_medida", "indicador_registros"]
+      .includes(receta.rol) &&
+      ["suma", "conteo", undefined].includes(receta.agregacion);
+    return "" +
+      '<p>Estás mirando «' + escapar(pieza.titulo) + '». Elige qué ' +
+      "quieres que te avise: la frase se lee tal cual se guardará.</p>" +
+      (PD.panel && (!PD.panel.guardado ||
+          (PD.editando && PD.sucioSesion))
+        ? '<p id="aviso-panel-sin-guardar">Este panel aún no está ' +
+          "guardado tal cual lo ves. Al " +
+          "crear el aviso se guarda primero el panel, para que el " +
+          "aviso quede ligado a esta cifra; cancelar no guarda ni " +
+          "el panel ni el aviso.</p>"
+        : "") +
+      '<fieldset class="aviso-fila" style="border:0;padding:0;margin:0">' +
+      "<legend><strong>¿Qué quieres vigilar?</strong></legend>" +
+      [["umbral", "Que la cifra baje o suba de una cantidad"],
+       ["variacion", "Que varíe frente al periodo anterior"],
+       ["fuente", "Que la fuente deje de actualizar"],
+       ["ausencia", "Que una entidad importante deje de tener actividad"]]
+        .map(([valor, texto], indice) =>
+          '<label><input type="radio" name="aviso-familia" value="' +
+          valor + '"' + (indice === 0 ? " checked" : "") + "> " +
+          escapar(texto) + "</label>").join("") +
+      "</fieldset>" +
+      '<div id="aviso-familia-umbral">' +
+      '<p class="aviso-frase">Avísame si esta cifra ' +
+      '<label class="solo-lector" for="aviso-comparador">Comparación</label>' +
+      '<select id="aviso-comparador">' +
+      '<option value="menor">baja de</option>' +
+      '<option value="menor_igual">llega a … o menos</option>' +
+      '<option value="mayor">sube de</option>' +
+      '<option value="mayor_igual">llega a … o más</option>' +
+      "</select> " +
+      '<label class="solo-lector" for="aviso-umbral">Cifra del aviso</label>' +
+      '<input type="text" inputmode="decimal" id="aviso-umbral" ' +
+      'aria-describedby="aviso-umbral-error" autocomplete="off"> ' +
+      'durante <label class="solo-lector" for="aviso-persistencia">' +
+      "Cuántos seguidos</label>" +
+      '<input type="number" id="aviso-persistencia" min="1" max="31" ' +
+      'step="1" value="1" aria-describedby="aviso-persistencia-error"> ' +
+      "seguidos.</p>" +
+      '<p class="aviso-campo-error" id="aviso-umbral-error"></p>' +
+      '<p class="aviso-campo-error" id="aviso-persistencia-error"></p>' +
+      "</div>" +
+      '<div id="aviso-familia-variacion" hidden>' +
+      '<p class="aviso-frase">…frente al periodo anterior, ' +
+      "contado así: " +
+      '<label class="solo-lector" for="aviso-unidad">Unidad de la variación</label>' +
+      '<select id="aviso-unidad">' +
+      '<option value="porcentaje">en porcentaje (%)</option>' +
+      '<option value="cifra">en cifra</option></select>.</p>' +
+      "<p>Con el periodo en curso se compara el tramo equivalente " +
+      "del anterior y se declara la cobertura: un martes flojo no " +
+      "es una alarma.</p></div>" +
+      '<div id="aviso-familia-fuente" hidden>' +
+      '<p class="aviso-frase">Avísame si la fuente deja de ' +
+      "actualizar según su cadencia declarada.</p>" +
+      (fuentes.length
+        ? '<div class="aviso-fila">' + fuentes.map((fuente) =>
+            '<label><input type="checkbox" name="aviso-fuente" value="' +
+            escapar(fuente.nombre) + '"> «' + escapar(fuente.nombre) +
+            "»" + (fuente.cadencia_dias
+              ? " (cadencia declarada: cada " + fuente.cadencia_dias +
+                (fuente.cadencia_dias === 1 ? " día" : " días") + ")"
+              : " (sin cadencia declarada: no se puede saber si va " +
+                "tarde; declárala en «De dónde sale»)") +
+            "</label>").join("") + "</div>" +
+          "<p>Si no marcas ninguna, se vigilan todas las fuentes " +
+          "de esta salida. Sin cadencia declarada no se inventa " +
+          "«tarde».</p>"
+        : "<p>Esta salida no declara fuentes alimentadoras: no " +
+          "hay llegada que vigilar.</p>") +
+      "</div>" +
+      '<div id="aviso-familia-ausencia" hidden>' +
+      (ausenciaPosible
+        ? '<p class="aviso-frase">Avísame si ' +
+          '<label><input type="radio" name="aviso-ausencia-modo" ' +
+          'value="importante" checked> cualquier entidad importante' +
+          "</label> " +
+          '<label><input type="radio" name="aviso-ausencia-modo" ' +
+          'value="concreta"> una entidad concreta</label> de ' +
+          '<label class="solo-lector" for="aviso-columna-entidad">' +
+          "Columna de la entidad</label>" +
+          '<select id="aviso-columna-entidad" ' +
+          'aria-describedby="aviso-columna-entidad-error">' +
+          '<option value="">elige la columna…</option>' +
+          columnas.map((columna) =>
+            '<option value="' + escapar(columna.nombre) + '">' +
+            escapar(nombreLegible(columna.nombre)) +
+            (columna.personal ? " (dato personal: se ocultará)" : "") +
+            "</option>").join("") +
+          "</select> deja de tener actividad durante " +
+          '<label class="solo-lector" for="aviso-periodos">' +
+          "Periodos sin actividad</label>" +
+          '<input type="number" id="aviso-periodos" min="1" max="31" ' +
+          'step="1" value="2" aria-describedby="aviso-periodos-error"> ' +
+          "periodos seguidos.</p>" +
+          '<p class="aviso-campo-error" ' +
+          'id="aviso-columna-entidad-error"></p>' +
+          '<p class="aviso-campo-error" id="aviso-periodos-error"></p>' +
+          '<div class="aviso-fila"><label>Entidad concreta ' +
+          '<input type="text" id="aviso-entidad-valor" ' +
+          'aria-describedby="aviso-entidad-valor-error" ' +
+          'autocomplete="off"></label></div>' +
+          '<p class="aviso-campo-error" ' +
+          'id="aviso-entidad-valor-error"></p>' +
+          '<div class="aviso-fila"><label>Importante es: esta cifra ' +
+          'de <input type="text" inputmode="decimal" ' +
+          'id="aviso-importancia" ' +
+          'aria-describedby="aviso-importancia-error" ' +
+          'autocomplete="off"> o más en un periodo</label></div>' +
+          '<p class="aviso-campo-error" id="aviso-importancia-error"></p>' +
+          "<p>La importancia se juzga en el último periodo con " +
+          "actividad: quien fue importante y dejó de serlo antes " +
+          "de irse no salta. El periodo en curso no completa una " +
+          "ausencia. Si la columna es personal, la frase dirá «un " +
+          "cliente (dato personal oculto)» y nunca el nombre.</p>"
+        : "<p>Con esta cifra no se puede vigilar la ausencia: la " +
+          "actividad de una entidad se mide sumando una medida o " +
+          "contando filas. Crea el aviso desde un indicador de " +
+          "suma o de número de filas de esta salida.</p>") +
+      "</div>" +
+      '<div class="aviso-fila" id="aviso-ventana-zona">' +
+      '<label>Cada cuánto se mira <select id="aviso-ventana" ' +
+      'aria-describedby="aviso-ventana-error">' +
+      opcionesVentanaAviso("dia") + "</select></label></div>" +
+      '<p class="aviso-campo-error" id="aviso-ventana-error"></p>' +
+      '<div class="aviso-editor-caja" id="aviso-recorte"><h3>Qué cifra ' +
+      "exactamente</h3><p>" + escapar(textoRecorteEditor()) + "</p>" +
+      (editorAviso.cruceNoRecorta
+        ? "<p>El cruce que pusiste desde esta misma pieza no " +
+          "recorta esta cifra (filtra el resto), así que no entra " +
+          "en el recorte fijo.</p>" : "") +
+      "</div>" +
+      '<div class="aviso-editor-caja" id="aviso-propuesta"><h3>Propuesta ' +
+      "desde el histórico</h3><p>Comprobando el histórico…</p></div>" +
+      '<div class="aviso-editor-caja" id="aviso-previa"><h3>Con los datos ' +
+      "de hoy</h3><p>Escribe la cifra y te digo si saltaría, sin " +
+      "guardar nada.</p></div>" +
+      "<h3>Dónde y cuándo avisa</h3>" +
+      "<p><strong>Dentro de ETLMaster al entrar.</strong> Se " +
+      "comprueba cuando llegan datos nuevos o al entrar; con " +
+      "ETLMaster cerrado no avisa, y al volver te lo enseña con " +
+      "su fecha. Todavía no hay correo ni mensaje.</p>" +
+      '<fieldset class="aviso-fila" style="border:0;padding:0;margin:0">' +
+      "<legend><strong>Urgencia</strong></legend>" +
+      '<label><input type="radio" name="aviso-urgencia" ' +
+      'value="menor" checked> Menor: irá al resumen de lo menor ' +
+      "(propuesta por defecto)</label>" +
+      '<label><input type="radio" name="aviso-urgencia" ' +
+      'value="urgente"> Urgente: se verá aunque sea hora de ' +
+      "silencio</label></fieldset>" +
+      '<div class="aviso-fila"><label><input type="checkbox" ' +
+      'id="aviso-sin-silencio"' +
+      ((editorAviso.contexto &&
+        "silencio_proyecto" in editorAviso.contexto &&
+        !editorAviso.contexto.silencio_proyecto)
+        ? " checked" : "") +
+      '> Sin silencio</label>' +
+      '<label>Silencio de <input type="time" ' +
+      'id="aviso-silencio-desde" value="' +
+      escapar(((editorAviso.contexto || {}).silencio_proyecto ||
+        {}).desde || "22:00") + '" ' +
+      'aria-describedby="aviso-silencio-desde-error"></label>' +
+      '<label>a <input type="time" id="aviso-silencio-hasta" ' +
+      'value="' + escapar(((editorAviso.contexto || {})
+        .silencio_proyecto || {}).hasta || "08:00") +
+      '" aria-describedby="aviso-silencio-hasta-error">' +
+      "</label></div>" +
+      '<p class="aviso-campo-error" id="aviso-silencio-desde-error"></p>' +
+      '<p class="aviso-campo-error" id="aviso-silencio-hasta-error"></p>' +
+      "<p>El silencio es del proyecto entero y es el mismo aquí " +
+      "y en el centro de avisos. En horas de silencio lo menor " +
+      "no subirá al aviso de la barra ni se anunciará al entrar, " +
+      "salvo lo urgente, que se verá siempre; irá agrupado en el " +
+      "resumen diario. El silencio nunca esconde el aviso a " +
+      "quien viene a mirar el centro.</p>" +
+      '<div id="aviso-reglas-zona"></div>' +
+      "<details><summary>¿Y si quiero otra condición?</summary>" +
+      "<p>Todavía no existe: combinar varias cifras, escribir una " +
+      "fórmula, anomalía o estacionalidad automática, banda de " +
+      "dos cantidades, previsión, comparar con el año anterior o " +
+      "con un objetivo con fecha, y avisar por correo o mensaje " +
+      "están apuntados como pendientes de valor, sin fecha " +
+      "prometida. De momento se puede avisar si una cifra baja o " +
+      "sube de una cantidad, si varía frente al periodo anterior, " +
+      "si la fuente deja de actualizar o si una entidad " +
+      "importante deja de tener actividad.</p></details>";
+  }
+  function pintarReglasEditorAviso() {
+    const zona = $("aviso-reglas-zona");
+    if (!zona) return;
+    const reglas = (editorAviso.contexto || {}).reglas_de_esta_cifra || [];
+    let html = "<h3>Avisos ya creados sobre esta cifra</h3>";
+    if (editorAviso.deshacerToken &&
+        editorAviso.deshacerProyectoId === estado.proyectoId) {
+      html += '<div class="aviso-resultado"><p>Aviso borrado. ' +
+        '<button type="button" class="boton secundario" ' +
+        'id="aviso-deshacer-borrado">Deshacer el borrado</button>' +
+        "</p></div>";
+    }
+    if (!reglas.length) {
+      html += "<p>Todavía no hay ningún aviso sobre esta cifra " +
+        "con este recorte fijo.</p>";
+    } else {
+      html += '<ul class="aviso-reglas">' + reglas.map((regla) => {
+        const estado = regla.estado === "pausada"
+          ? "Pausada: no se comprueba hasta reactivarla"
+          : regla.pasando_ahora
+            ? "Activa y pasando ahora"
+            : "Activa, hoy no pasa";
+        const urgencia = regla.urgencia === "urgente"
+          ? "Urgente" : "Menor";
+        /* Silencio del proyecto, misma verdad que campos y
+           centro (G5-8): la fila no declara el guardado en la
+           regla al crearla tras cambiar el del proyecto. */
+        const silencioFila = "silencio_proyecto" in regla
+          ? (regla.silencio_proyecto
+            ? "Silencio de " + regla.silencio_proyecto.desde +
+              " a " + regla.silencio_proyecto.hasta +
+              " salvo lo urgente."
+            : "Sin silencio: lo menor agrupado y lo urgente se " +
+              "ven al entrar a cualquier hora.")
+          : (regla.silencio_declarado || "");
+        const confirmando =
+          editorAviso.confirmandoBorrarId === regla.id;
+        return "<li><p>" + escapar(regla.frase || "") + "</p>" +
+          '<p><span class="aviso-estado">' + escapar(estado) +
+          "</span> · " + escapar(urgencia) + ". " +
+          escapar(silencioFila) + "</p>" +
+          '<div class="fila-botones">' +
+          '<button type="button" class="boton secundario" ' +
+          'data-aviso-editar="' + escapar(regla.id) + '">Editar</button>' +
+          '<button type="button" class="boton secundario" ' +
+          'data-aviso-estado="' + escapar(regla.id) + '">' +
+          (regla.estado === "pausada" ? "Reactivar" : "Pausar") +
+          "</button>" +
+          (confirmando
+            ? '<button type="button" class="boton peligro" ' +
+              'data-aviso-borrar-confirmar="' + escapar(regla.id) +
+              '">Sí, borrar este aviso</button>' +
+              '<button type="button" class="boton secundario" ' +
+              'data-aviso-borrar-cancelar="1">No borrar</button>' +
+              "<p>Se borrará solo este aviso, con sus episodios. " +
+              "Podrás deshacerlo justo después y volverá tal " +
+              "cual estaba, con sus episodios; si no lo " +
+              "deshaces, los episodios se borran con él.</p>"
+            : '<button type="button" class="boton peligro" ' +
+              'data-aviso-borrar="' + escapar(regla.id) +
+              '">Borrar</button>') +
+          "</div></li>";
+      }).join("") + "</ul>";
+    }
+    zona.innerHTML = html;
+    zona.querySelectorAll("[data-aviso-editar]").forEach((boton) =>
+      boton.addEventListener("click", () =>
+        cargarReglaEnEditorAviso(boton.dataset.avisoEditar)));
+    zona.querySelectorAll("[data-aviso-estado]").forEach((boton) =>
+      boton.addEventListener("click", () =>
+        cambiarEstadoReglaEditorAviso(boton.dataset.avisoEstado)));
+    zona.querySelectorAll("[data-aviso-borrar]").forEach((boton) =>
+      boton.addEventListener("click", () => {
+        editorAviso.confirmandoBorrarId = boton.dataset.avisoBorrar;
+        pintarReglasEditorAviso();
+        const confirmar = zona.querySelector(
+          "[data-aviso-borrar-confirmar]");
+        if (confirmar) confirmar.focus({ preventScroll: true });
+      }));
+    zona.querySelectorAll("[data-aviso-borrar-cancelar]")
+      .forEach((boton) => boton.addEventListener("click", () => {
+        editorAviso.confirmandoBorrarId = null;
+        pintarReglasEditorAviso();
+      }));
+    zona.querySelectorAll("[data-aviso-borrar-confirmar]")
+      .forEach((boton) => boton.addEventListener("click", () =>
+        borrarReglaEditorAviso(boton.dataset.avisoBorrarConfirmar)));
+    const deshacer = $("aviso-deshacer-borrado");
+    if (deshacer) deshacer.addEventListener("click",
+      deshacerBorradoEditorAviso);
+  }
+  async function refrescarContextoEditorAviso() {
+    const respuesta = await apiJson(rutaAvisos("/contexto-editor"),
+      "POST", { datos: {
+        regla_id: editorAviso.editandoId || null,
+        salida_id: editorAviso.salidaId,
+        panel_id: PD.panel ? PD.panel.id : null,
+        pieza_id: editorAviso.pieza.id,
+        titulo_cifra: editorAviso.tituloCifra || null,
+        receta: editorAviso.receta,
+        recorte: editorAviso.recorte,
+      } });
+    editorAviso.contexto = respuesta;
+    const recorte = $("aviso-recorte");
+    if (recorte) {
+      recorte.innerHTML = "<h3>Qué cifra exactamente</h3><p>" +
+        escapar(textoRecorteEditor()) + "</p>" +
+        (editorAviso.cruceNoRecorta
+          ? "<p>El cruce que pusiste desde esta misma pieza no " +
+            "recorta esta cifra (filtra el resto), así que no " +
+            "entra en el recorte fijo.</p>" : "");
+    }
+    pintarReglasEditorAviso();
+    return respuesta;
+  }
+  function direccionPropuestaAviso() {
+    const comparador = ($("aviso-comparador") || {}).value || "menor";
+    return comparador.startsWith("menor") ? "baja" : "sube";
+  }
+  async function pedirPropuestaEditorAviso() {
+    const zona = $("aviso-propuesta");
+    if (!zona) return;
+    const familia = familiaEditorAviso();
+    if (familia === "fuente") {
+      editorAviso.secuenciaPropuesta += 1;
+      zona.innerHTML = "<h3>Propuesta desde el histórico</h3><p>" +
+        "Para la fuente no hay cifra que proponer: manda la " +
+        "cadencia declarada.</p>";
+      return;
+    }
+    if (familia === "variacion") {
+      /* La propuesta del histórico es una cifra absoluta (baja de
+         243 €): ponerla como variación la leería como 243 % y la
+         previa nacería en error (matriz G3-21). Sin propuesta de
+         variación se dice en llano y la cifra la pone la persona. */
+      editorAviso.secuenciaPropuesta += 1;
+      zona.innerHTML = "<h3>Propuesta desde el histórico</h3><p>" +
+        "Para la variación frente al periodo anterior no hay " +
+        "propuesta automática todavía: pon tú cuánto tiene que " +
+        "variar y la vista previa de abajo te dice si con los " +
+        "datos de hoy saltaría.</p>";
+      return;
+    }
+    const secuencia = ++editorAviso.secuenciaPropuesta;
+    try {
+      let datos;
+      if (familia === "ausencia") {
+        const columna = ($("aviso-columna-entidad") || {}).value;
+        if (!columna) {
+          zona.innerHTML = "<h3>Propuesta desde el histórico</h3>" +
+            "<p>Elige la columna de la entidad y te propongo una " +
+            "importancia desde el histórico, con su cuenta.</p>";
+          return;
+        }
+        datos = { ...reglaDesdeEditorAviso(),
+          regla_id: editorAviso.editandoId || null,
+          condicion: { tipo: "ausencia", columna_entidad: columna,
+            entidad_valor: null, umbral_importancia: 1,
+            periodos_ausencia:
+              numeroEditorAviso("aviso-periodos") || 2 } };
+      } else {
+        datos = {
+          regla_id: editorAviso.editandoId || null,
+          salida_id: editorAviso.salidaId,
+          panel_id: PD.panel ? PD.panel.id : null,
+          pieza_id: editorAviso.pieza.id,
+          titulo_cifra: editorAviso.tituloCifra || null,
+          receta: editorAviso.receta,
+          recorte: editorAviso.recorte,
+          ventana: { granularidad:
+            ($("aviso-ventana") || {}).value || "dia" },
+          direccion: direccionPropuestaAviso(),
+          persistencia: numeroEditorAviso("aviso-persistencia") || 1,
+        };
+      }
+      const propuesta = await apiJson(rutaAvisos("/propuesta"),
+        "POST", { datos });
+      if (secuencia !== editorAviso.secuenciaPropuesta) return;
+      if (!propuesta.hay_propuesta) {
+        zona.innerHTML = "<h3>Propuesta desde el histórico</h3><p>" +
+          escapar(propuesta.motivo || "No hay propuesta.") + "</p>";
+        return;
+      }
+      const cifra = familia === "ausencia"
+        ? propuesta.umbral_importancia_propuesto
+        : propuesta.umbral_propuesto;
+      zona.innerHTML = "<h3>Propuesta desde el histórico</h3><p>" +
+        escapar(propuesta.explicacion || "") + "</p><p>" +
+        escapar(propuesta.declaracion || "") + "</p>" +
+        '<div class="fila-botones"><button type="button" ' +
+        'class="boton secundario" id="aviso-usar-propuesta">' +
+        "Usar esta propuesta</button></div>";
+      const usar = $("aviso-usar-propuesta");
+      if (usar) usar.addEventListener("click", () => {
+        const campo = $(familia === "ausencia"
+          ? "aviso-importancia" : "aviso-umbral");
+        if (campo && cifra !== null && cifra !== undefined) {
+          campo.value = String(cifra).replace(".", ",");
+          editorAviso.propuestaAplicada = true;
+          editorAviso.propuestaValores[campo.id] = campo.value;
+          anunciar("Propuesta puesta en la frase: sigue siendo " +
+            "editable antes de guardar y no se guarda sola.");
+          programarPreviaEditorAviso();
+        }
+      });
+      /* En un aviso nuevo, la propuesta nace puesta en la frase
+         y declarada como propuesta editable (muestra A); guardar
+         explícito es aceptarla, nunca se guarda sola. */
+      const campo = $(familia === "ausencia"
+        ? "aviso-importancia" : "aviso-umbral");
+      if (!editorAviso.editandoId && campo && !campo.value &&
+          cifra !== null && cifra !== undefined) {
+        campo.value = String(cifra).replace(".", ",");
+        editorAviso.propuestaAplicada = true;
+        editorAviso.propuestaValores[campo.id] = campo.value;
+        programarPreviaEditorAviso();
+      }
+    } catch (error) {
+      if (secuencia !== editorAviso.secuenciaPropuesta) return;
+      zona.innerHTML = "<h3>Propuesta desde el histórico</h3><p>" +
+        escapar(error.message || "No se ha podido proponer.") +
+        "</p>";
+    }
+  }
+  async function pedirPreviaEditorAviso() {
+    const zona = $("aviso-previa");
+    if (!zona) return;
+    const familia = familiaEditorAviso();
+    if ((familia === "umbral" || familia === "variacion") &&
+        (numeroEditorAviso("aviso-umbral") === null ||
+         Number.isNaN(numeroEditorAviso("aviso-umbral")))) {
+      /* «abc» no viaja al servidor: NaN se volvía null y la
+         previa enseñaba «se ha recibido None» (corrección 2 G4
+         p.13). En llano aquí, y el error de campo al guardar. */
+      zona.innerHTML = "<h3>Con los datos de hoy</h3><p>Escribe la " +
+        "cifra a partir de la que quieres que avise, por ejemplo " +
+        "100 o 100,50, y te digo si saltaría, sin guardar nada.</p>";
+      return;
+    }
+    if (familia === "ausencia" &&
+        !($("aviso-columna-entidad") || {}).value) {
+      zona.innerHTML = "<h3>Con los datos de hoy</h3><p>Elige la " +
+        "columna de la entidad y te digo si saltaría, sin " +
+        "guardar nada.</p>";
+      return;
+    }
+    const secuencia = ++editorAviso.secuencia;
+    try {
+      const previa = await apiJson(rutaAvisos("/vista-previa"),
+        "POST", { regla: reglaDesdeEditorAviso(),
+          regla_id: editorAviso.editandoId || null });
+      if (secuencia !== editorAviso.secuencia) return;
+      zona.innerHTML = "<h3>Con los datos de hoy</h3>" +
+        (previa.frase
+          ? '<p class="aviso-frase">' + escapar(previa.frase) + "</p>"
+          : "") +
+        "<p>" + escapar(previa.declaracion || "") + "</p>" +
+        (previa.frescura && previa.frescura.declaracion
+          ? "<p>" + escapar(previa.frescura.declaracion) + "</p>" : "") +
+        "<p>" + escapar(previa.declaracion_sin_episodio || "") + "</p>";
+    } catch (error) {
+      if (secuencia !== editorAviso.secuencia) return;
+      zona.innerHTML = "<h3>Con los datos de hoy</h3><p>" +
+        escapar(error.message ||
+          "No se ha podido mirar con los datos de hoy.") + "</p>";
+    }
+  }
+  function programarPreviaEditorAviso() {
+    clearTimeout(editorAviso.temporizador);
+    editorAviso.temporizador = setTimeout(
+      pedirPreviaEditorAviso, 350);
+  }
+  function cargarReglaEnEditorAviso(reglaId) {
+    const payload = ((editorAviso.contexto || {})
+      .reglas_de_esta_cifra || []).find((r) => r.id === reglaId);
+    if (!payload) return;
+    const regla = payload.regla;
+    editorAviso.editandoId = reglaId;
+    editorAviso.propuestaAplicada = false;
+    editorAviso.propuestaValores = {};
+    editorAviso.estadoEditando = regla.estado;
+    editorAviso.confirmandoBorrarId = null;
+    const familia = regla.condicion.tipo;
+    document.querySelectorAll('input[name="aviso-familia"]')
+      .forEach((radio) => { radio.checked = radio.value === familia; });
+    pintarFamiliaEditorAviso();
+    const ventana = $("aviso-ventana");
+    if (ventana) ventana.value = regla.ventana.granularidad;
+    if (familia === "umbral" || familia === "variacion") {
+      $("aviso-comparador").value = regla.condicion.comparador;
+      $("aviso-umbral").value =
+        String(regla.condicion.umbral).replace(".", ",");
+      $("aviso-persistencia").value = regla.condicion.persistencia || 1;
+      if (familia === "variacion") {
+        $("aviso-unidad").value = regla.condicion.unidad || "porcentaje";
+      }
+    } else if (familia === "fuente") {
+      const fuentes = new Set(regla.condicion.fuentes || []);
+      document.querySelectorAll('input[name="aviso-fuente"]')
+        .forEach((caja) => { caja.checked = fuentes.has(caja.value); });
+    } else if (familia === "ausencia") {
+      const columna = $("aviso-columna-entidad");
+      if (columna) columna.value = regla.condicion.columna_entidad;
+      const concreta = regla.condicion.entidad_valor !== null &&
+        regla.condicion.entidad_valor !== undefined;
+      document.querySelectorAll('input[name="aviso-ausencia-modo"]')
+        .forEach((radio) => {
+          radio.checked = radio.value ===
+            (concreta ? "concreta" : "importante");
+        });
+      const entidad = $("aviso-entidad-valor");
+      if (entidad) {
+        /* El valor personal nunca viaja al editor (G3-19): si es
+           el marcador, se deja vacío y el servidor conserva el
+           guardado al editar. */
+        entidad.value = concreta &&
+          regla.condicion.entidad_valor !== "(dato personal oculto)"
+          ? String(regla.condicion.entidad_valor) : "";
+        entidad.placeholder = concreta && !entidad.value
+          ? "entidad guardada (dato personal oculto)" : "";
+      }
+      const importancia = $("aviso-importancia");
+      if (importancia) {
+        importancia.value = regla.condicion.umbral_importancia
+          ? String(regla.condicion.umbral_importancia).replace(".", ",")
+          : "";
+      }
+      const periodos = $("aviso-periodos");
+      if (periodos) periodos.value = regla.condicion.periodos_ausencia;
+    }
+    document.querySelectorAll('input[name="aviso-urgencia"]')
+      .forEach((radio) => {
+        radio.checked = radio.value === regla.urgencia;
+      });
+    const sinSilencio = $("aviso-sin-silencio");
+    if (sinSilencio) {
+      /* G5-8: editor y centro leen el silencio del proyecto. */
+      const silencio = "silencio_proyecto" in payload
+        ? payload.silencio_proyecto : regla.silencio;
+      sinSilencio.checked = !silencio;
+      $("aviso-silencio-desde").disabled = !silencio;
+      $("aviso-silencio-hasta").disabled = !silencio;
+      if (silencio) {
+        $("aviso-silencio-desde").value = silencio.desde;
+        $("aviso-silencio-hasta").value = silencio.hasta;
+      }
+    }
+    $("aviso-editor-guardar").textContent = "Guardar cambios";
+    $("aviso-editor-titulo").textContent =
+      "Editar aviso: " + (payload.frase || "");
+    limpiarErroresEditorAviso();
+    anunciar("Editando el aviso: " + (payload.frase || "") +
+      " Guardar reevalúa al momento y declara el resultado.");
+    pedirPropuestaEditorAviso();
+    programarPreviaEditorAviso();
+    $("aviso-editor-titulo").focus({ preventScroll: true });
+  }
+  async function cambiarEstadoReglaEditorAviso(reglaId) {
+    const payload = ((editorAviso.contexto || {})
+      .reglas_de_esta_cifra || []).find((r) => r.id === reglaId);
+    if (!payload) return;
+    const accion = payload.estado === "pausada" ? "reactivar" : "pausar";
+    try {
+      const respuesta = await apiJson(
+        rutaAvisos("/reglas/" + encodeURIComponent(reglaId) + "/" +
+          accion), "POST", {});
+      await refrescarContextoEditorAviso();
+      const texto = respuesta.declaracion ||
+        (accion === "pausar" ? "Aviso pausado." : "Aviso reactivado.");
+      const resultado = $("aviso-editor-resultado");
+      resultado.textContent = texto;
+      resultado.hidden = false;
+      anunciar(texto);
+    } catch (error) {
+      errorEditorAviso(error.message ||
+        "No se ha podido cambiar el estado del aviso.");
+    }
+  }
+  async function borrarReglaEditorAviso(reglaId) {
+    try {
+      const respuesta = await api(
+        rutaAvisos("/reglas/" + encodeURIComponent(reglaId) +
+          "?confirmar=true"), { method: "DELETE" });
+      editorAviso.confirmandoBorrarId = null;
+      editorAviso.deshacerToken = respuesta.deshacer_token || null;
+      editorAviso.deshacerProyectoId = estado.proyectoId;
+      if (editorAviso.editandoId === reglaId) {
+        editorAviso.editandoId = null;
+        editorAviso.estadoEditando = null;
+        $("aviso-editor-guardar").textContent = "Crear aviso";
+      }
+      await refrescarContextoEditorAviso();
+      const resultado = $("aviso-editor-resultado");
+      resultado.textContent = respuesta.declaracion || "Aviso borrado.";
+      resultado.hidden = false;
+      anunciar(resultado.textContent);
+      /* Como en el centro (QA G4 P14): el foco trae el deshacer
+         a la vista, no lo deja enfocado fuera de pantalla. */
+      const deshacer = $("aviso-deshacer-borrado");
+      if (deshacer) {
+        deshacer.scrollIntoView({ block: "nearest" });
+        deshacer.focus({ preventScroll: true });
+      }
+    } catch (error) {
+      errorEditorAviso(error.message ||
+        "No se ha podido borrar el aviso.");
+    }
+  }
+  async function deshacerBorradoEditorAviso() {
+    if (!editorAviso.deshacerToken ||
+        editorAviso.deshacerProyectoId !== estado.proyectoId) return;
+    try {
+      const respuesta = await apiJson(rutaAvisos("/deshacer-borrado"),
+        "POST", { datos: { token: editorAviso.deshacerToken } });
+      editorAviso.deshacerToken = null;
+      editorAviso.deshacerProyectoId = null;
+      await refrescarContextoEditorAviso();
+      const resultado = $("aviso-editor-resultado");
+      resultado.textContent = respuesta.declaracion ||
+        "Borrado deshecho.";
+      resultado.hidden = false;
+      anunciar(resultado.textContent);
+    } catch (error) {
+      errorEditorAviso(error.message ||
+        "Ya no se puede deshacer ese borrado.");
+    }
+  }
+  function notaEnPiezaAviso(texto) {
+    /* El resultado también se dice en la pieza (plan G3), no solo
+       en el flotante: nota visible en su tarjeta hasta el próximo
+       repintado, y el centro B recoge el episodio (G4). */
+    if (!editorAviso.pieza) return;
+    const tarjeta = document.querySelector(
+      '[data-pieza="' + CSS.escape(editorAviso.pieza.id) + '"]');
+    if (!tarjeta) return;
+    tarjeta.querySelectorAll(".aviso-creado-nota")
+      .forEach((nota) => nota.remove());
+    const nota = document.createElement("p");
+    nota.className = "aviso-creado-nota";
+    /* Sin role=status (corrección 4 F8 G4 p.14): el anuncio va
+       una sola vez por la región viva #anuncio; la nota es el
+       resultado visible en la pieza, no otro anuncio. */
+    nota.textContent = texto;
+    const cuerpo = tarjeta.querySelector(".pieza-cuerpo");
+    (cuerpo || tarjeta).prepend(nota);
+  }
+  async function guardarEditorAviso() {
+    if (!validarEditorAviso()) return;
+    const regla = reglaDesdeEditorAviso();
+    /* Duplicada avisada en el editor con ir a ella (G3-15): misma
+       ventana y condición entre las reglas de esta cifra. El
+       servidor sigue rechazando la gemela si algo se escapa. */
+    const personales = new Set(
+      (editorAviso.contexto || {}).columnas_personales || []);
+    const clave = (r) => {
+      const condicion = { ...r.condicion };
+      if (condicion.tipo === "umbral") delete condicion.unidad;
+      if (condicion.umbral !== undefined) {
+        condicion.umbral = Number(condicion.umbral);
+      }
+      if (condicion.umbral_importancia) {
+        condicion.umbral_importancia =
+          Number(condicion.umbral_importancia);
+      }
+      if (condicion.fuentes) {
+        condicion.fuentes = [...condicion.fuentes].sort();
+      }
+      /* La entidad personal viaja tapada en la lista y real en la
+         frase nueva: sin normalizar, la duplicada personal no se
+         detectaba en el editor y no salía «ir a ese aviso»
+         (matriz G3-15). */
+      if (condicion.entidad_valor !== null &&
+          condicion.entidad_valor !== undefined &&
+          (personales.has(condicion.columna_entidad) ||
+           condicion.entidad_valor === "(dato personal oculto)")) {
+        condicion.entidad_valor = "(dato personal oculto)";
+      }
+      return JSON.stringify({ ventana: r.ventana, condicion });
+    };
+    const duplicada = ((editorAviso.contexto || {})
+      .reglas_de_esta_cifra || []).find((payload) =>
+        payload.id !== editorAviso.editandoId &&
+        clave(payload.regla) === clave(regla));
+    if (duplicada) {
+      const caja = $("aviso-editor-error");
+      caja.innerHTML = "Ya existe un aviso igual: «" +
+        escapar(duplicada.frase || "") + "» No se ha creado una " +
+        "gemela. Cambia la cifra o " +
+        '<button type="button" class="boton secundario" ' +
+        'id="aviso-ir-duplicada">ir a ese aviso</button>';
+      caja.hidden = false;
+      anunciar("Ya existe un aviso igual; no se ha creado una gemela.");
+      const ir = $("aviso-ir-duplicada");
+      if (ir) {
+        ir.addEventListener("click", () =>
+          cargarReglaEnEditorAviso(duplicada.id));
+        ir.focus({ preventScroll: true });
+      }
+      return;
+    }
+    const boton = $("aviso-editor-guardar");
+    /* Corrección 10 F8 G4 p.2/3 (vecino): aria-disabled y no
+       disabled; el foco visible se queda en el botón durante la
+       espera, no cae a BODY hasta el finally. */
+    if (boton.getAttribute("aria-disabled") === "true") return;
+    boton.setAttribute("aria-disabled", "true");
+    let avisoGuardado = false;
+    try {
+      /* Primer aviso en panel de arranque sin guardar (G3-11):
+         se guarda primero el panel tal cual se ve —declarado en
+         el editor— y el aviso nace ligado a su id real; si ese
+         guardado falla, no se crea aviso y se dice. */
+      if (PD.panel && editorAviso.origenPanelId === undefined &&
+          (!PD.panel.guardado ||
+          (PD.editando && PD.sucioSesion))) {
+        const panelOk = await asegurarPanelGuardado();
+        if (!panelOk) {
+          errorEditorAviso("No se ha podido guardar primero este " +
+            "panel, así que no se ha creado el aviso. Tu frase " +
+            "sigue puesta: vuelve a pulsar «Crear aviso» cuando " +
+            "el panel se pueda guardar.");
+          return;
+        }
+      }
+      const notaPanel = $("aviso-panel-sin-guardar");
+      if (notaPanel) notaPanel.remove();
+      const reglaGuardada = reglaDesdeEditorAviso();
+      const respuesta = editorAviso.editandoId
+        ? await apiJson(rutaAvisos("/reglas/" +
+            encodeURIComponent(editorAviso.editandoId)), "PUT",
+            { regla: reglaGuardada })
+        : await apiJson(rutaAvisos("/reglas"), "POST",
+            { regla: reglaGuardada });
+      const texto = (respuesta.declaracion ||
+        respuesta.cambio_declarado || "Aviso guardado.") +
+        (respuesta.frase ? " «" + respuesta.frase + "»" : "") +
+        " Queda en el centro de avisos de la barra, con su " +
+        "cuenta al día.";
+      const resultado = $("aviso-editor-resultado");
+      resultado.textContent = texto;
+      resultado.hidden = false;
+      notaEnPiezaAviso(texto);
+      editorAviso.editandoId = respuesta.id;
+      editorAviso.estadoEditando = respuesta.estado;
+      boton.textContent = "Guardar cambios";
+      await refrescarContextoEditorAviso();
+      refrescarChipAvisos(false);
+      /* Anuncio una sola vez por la región viva (corrección 4
+         F8 G4 p.14): el resultado visible ya no lleva
+         role=status ni recibe el foco, y la nota en la pieza
+         tampoco anuncia. El foco va visible a «Guardar
+         cambios» en el pie del diálogo, con el resultado
+         justo encima (p.2 conservado). */
+      avisoGuardado = true;
+      anunciar(texto);
+    } catch (error) {
+      errorEditorAviso(error.message ||
+        "No se ha podido guardar el aviso; no se ha guardado nada.");
+    } finally {
+      boton.removeAttribute("aria-disabled");
+      const dialogoAviso = $("dialogo-aviso-editor");
+      if (avisoGuardado && dialogoAviso && dialogoAviso.open) {
+        enfocarVisible(boton);
+      } else if (dialogoAviso && dialogoAviso.open &&
+          (!document.activeElement ||
+           document.activeElement === document.body)) {
+        /* Guarda anti-BODY dentro del diálogo (p.3): vuelve a
+           «Guardar cambios». */
+        enfocarVisible(boton);
+      }
+    }
+  }
+  function htmlNoAlertableAviso(pieza) {
+    const alertables = piezas().filter(esAlertableAviso);
+    return "<p>«" + escapar(pieza.titulo) + "» todavía no puede " +
+      "vigilarse con un aviso: de momento avisan los indicadores " +
+      "(una cifra de una salida). Gráficos, tablas, textos, " +
+      "filtros y piezas manuales o del banco no avisan en esta " +
+      "versión, y no se finge que sí.</p>" +
+      (alertables.length
+        ? "<p>Crea el aviso desde uno de estos indicadores:</p>" +
+          '<div class="fila-botones">' + alertables.map((otra) =>
+            '<button type="button" class="boton secundario" ' +
+            'data-aviso-desde="' + escapar(otra.id) + '">' +
+            escapar(otra.titulo) + "</button>").join("") + "</div>"
+        : "<p>Este panel no tiene indicadores de una salida: " +
+          "añade uno y crea el aviso desde él.</p>");
+  }
+  async function abrirEditorAviso(piezaId, boton) {
+    const pieza = piezaPorId(piezaId);
+    const dialogo = $("dialogo-aviso-editor");
+    if (!pieza || !dialogo) return;
+    cerrarMenus();
+    const procedencia = $("dashboard-procedencia-flotante");
+    if (procedencia) procedencia.hidden = true;
+    flotanteProcedenciaModo = null;
+    editorAviso.focoPrevio = boton || document.activeElement;
+    editorAviso.desdeCentro = false;
+    editorAviso.origenPanelId = undefined;
+    editorAviso.origenPiezaId = undefined;
+    editorAviso.pieza = pieza;
+    editorAviso.editandoId = null;
+    editorAviso.estadoEditando = null;
+    editorAviso.deshacerToken = null;
+    editorAviso.confirmandoBorrarId = null;
+    editorAviso.propuestaAplicada = false;
+    editorAviso.propuestaValores = {};
+    const resultado = $("aviso-editor-resultado");
+    resultado.hidden = true;
+    resultado.textContent = "";
+    limpiarErroresEditorAviso();
+    const guardar = $("aviso-editor-guardar");
+    if (!esAlertableAviso(pieza)) {
+      editorAviso.receta = null;
+      $("aviso-editor-titulo").textContent = "Avisarme cuando…";
+      $("aviso-editor-cuerpo").innerHTML = htmlNoAlertableAviso(pieza);
+      guardar.hidden = true;
+      $("aviso-editor-cuerpo")
+        .querySelectorAll("[data-aviso-desde]").forEach((nodo) =>
+          nodo.addEventListener("click", () =>
+            abrirEditorAviso(nodo.dataset.avisoDesde,
+              editorAviso.focoPrevio)));
+      if (!dialogo.open) dialogo.showModal();
+      $("aviso-editor-titulo").focus({ preventScroll: true });
+      anunciar("Esta pieza todavía no puede vigilarse con un aviso; " +
+        "se declara qué cifras pueden avisar.");
+      return;
+    }
+    guardar.hidden = false;
+    guardar.textContent = "Crear aviso";
+    const receta = { ...recetaPieza(pieza) };
+    editorAviso.receta = receta;
+    editorAviso.salidaId = receta.salida_id || definicion().salida_id;
+    const congelado = recorteCongeladoDePieza(pieza);
+    editorAviso.recorte = congelado.recorte;
+    editorAviso.cruceNoRecorta = congelado.cruceNoRecorta;
+    /* Título de cifra solo si es nombre de negocio corto puesto a
+       mano; una pregunta no entra en la frase como sujeto. */
+    editorAviso.tituloCifra = receta.titulo_manual &&
+      pieza.titulo && !pieza.titulo.includes("?")
+      ? pieza.titulo : null;
+    editorAviso.contexto = null;
+    $("aviso-editor-titulo").textContent = "Avisarme cuando…";
+    $("aviso-editor-cuerpo").innerHTML = htmlEditorAviso();
+    enlazarCamposEditorAviso();
+    if (!dialogo.open) dialogo.showModal();
+    $("aviso-editor-titulo").focus({ preventScroll: true });
+    anunciar("Editor de aviso abierto para «" + pieza.titulo +
+      "». Cancelar o Escape no guarda nada.");
+    try {
+      await refrescarContextoEditorAviso();
+      /* Columnas de entidad y fuentes llegan con el contexto: se
+         repinta el cuerpo conservando lo ya escrito si la persona
+         fue más rápida que la red. */
+      const escrito = {
+        umbral: ($("aviso-umbral") || {}).value || "",
+        familia: familiaEditorAviso(),
+      };
+      if (!editorAviso.editandoId) {
+        $("aviso-editor-cuerpo").innerHTML = htmlEditorAviso();
+        enlazarCamposEditorAviso();
+        if (escrito.umbral) $("aviso-umbral").value = escrito.umbral;
+        document.querySelectorAll('input[name="aviso-familia"]')
+          .forEach((radio) => {
+            radio.checked = radio.value === escrito.familia;
+          });
+        pintarFamiliaEditorAviso();
+        /* Repintar el cuerpo borra la lista ya pintada: se vuelve
+           a pintar desde el contexto recién leído. */
+        pintarReglasEditorAviso();
+      }
+      pedirPropuestaEditorAviso();
+      programarPreviaEditorAviso();
+    } catch (error) {
+      errorEditorAviso(error.message ||
+        "No se ha podido preparar el editor de aviso.");
+    }
+  }
+  function enlazarCamposEditorAviso() {
+    document.querySelectorAll('input[name="aviso-familia"]')
+      .forEach((radio) => radio.addEventListener("change", () => {
+        /* La propuesta puesta en la frase es de su familia: al
+           cambiar, no se arrastra con otro significado (243 €
+           leídos como 243 %, matriz G3-21). Lo escrito a mano se
+           conserva tal cual (G3-8). */
+        const campo = $("aviso-umbral");
+        if (campo && campo.value &&
+            campo.value ===
+              editorAviso.propuestaValores["aviso-umbral"] &&
+            radio.value !== "umbral") {
+          campo.value = "";
+          delete editorAviso.propuestaValores["aviso-umbral"];
+          anunciar("La cifra propuesta era para avisar si la " +
+            "cantidad baja o sube de ella; para esta otra " +
+            "condición pon tú la cifra.");
+        }
+        pintarFamiliaEditorAviso();
+        pedirPropuestaEditorAviso();
+        programarPreviaEditorAviso();
+      }));
+    for (const id of ["aviso-comparador", "aviso-ventana",
+                      "aviso-unidad", "aviso-columna-entidad"]) {
+      const campo = $(id);
+      if (campo) campo.addEventListener("change", () => {
+        /* Cambiar comparación, periodo o columna cambia la
+           propuesta: la anterior puesta y no tocada se retira
+           para que nazca la nueva; lo escrito a mano se queda. */
+        if (id !== "aviso-unidad") {
+          for (const campoId of ["aviso-umbral",
+                                 "aviso-importancia"]) {
+            const cifra = $(campoId);
+            if (cifra && cifra.value &&
+                cifra.value ===
+                  editorAviso.propuestaValores[campoId]) {
+              cifra.value = "";
+              delete editorAviso.propuestaValores[campoId];
+            }
+          }
+        }
+        pedirPropuestaEditorAviso();
+        programarPreviaEditorAviso();
+      });
+    }
+    for (const id of ["aviso-umbral", "aviso-persistencia",
+                      "aviso-importancia", "aviso-periodos",
+                      "aviso-entidad-valor"]) {
+      const campo = $(id);
+      if (campo) campo.addEventListener("input", () => {
+        /* Tocar la cifra la hace tuya: ya no es la propuesta
+           arrastrada y cambiar de familia no la borra. */
+        if ((id === "aviso-umbral" || id === "aviso-importancia") &&
+            campo.value !== editorAviso.propuestaValores[id]) {
+          delete editorAviso.propuestaValores[id];
+        }
+        programarPreviaEditorAviso();
+      });
+    }
+    document.querySelectorAll('input[name="aviso-ausencia-modo"]')
+      .forEach((radio) => radio.addEventListener("change",
+        programarPreviaEditorAviso));
+    const sinSilencio = $("aviso-sin-silencio");
+    if (sinSilencio) sinSilencio.addEventListener("change", () => {
+      $("aviso-silencio-desde").disabled = sinSilencio.checked;
+      $("aviso-silencio-hasta").disabled = sinSilencio.checked;
+    });
+  }
+  function enlazarEditorAviso() {
+    const dialogo = $("dialogo-aviso-editor");
+    if (!dialogo || dialogo.dataset.enlazado) return;
+    dialogo.dataset.enlazado = "1";
+    /* Corrección 5 F8 G4 p.2/3: el ciclo nativo del modal
+       pasaba por BODY sin contorno cada vuelta. Misma trampa
+       que el centro de avisos: Tab/Shift+Tab entre controles
+       reales, envolviendo, foco siempre visible. Vive en el
+       documento: si el foco ya está en BODY, el keydown no
+       llega al diálogo; solo actúa con este diálogo abierto. */
+    document.addEventListener("keydown",
+      (evento) => tabularSinSaltoEn(dialogo, evento));
+    $("aviso-editor-guardar").addEventListener("click",
+      guardarEditorAviso);
+    $("aviso-editor-cancelar").addEventListener("click", () => {
+      dialogo.close();
+    });
+    dialogo.addEventListener("close", async () => {
+      clearTimeout(editorAviso.temporizador);
+      editorAviso.secuencia += 1;
+      editorAviso.secuenciaPropuesta += 1;
+      anunciar("Editor de aviso cerrado; cancelar no guarda nada " +
+        "de lo no guardado.");
+      if (editorAviso.desdeCentro) {
+        editorAviso.desdeCentro = false;
+        try { await refrescarCentroAvisos(); } catch (e) { /* declarado */ }
+        const centro = $("dialogo-centro-avisos");
+        if (centro && centro.open) {
+          $("centro-avisos-titulo").focus({ preventScroll: true });
+          return;
+        }
+      }
+      devolverFocoSinCaerEnBody(editorAviso.focoPrevio,
+        editorAviso.pieza
+          ? '[data-aviso-pieza="' +
+            CSS.escape(editorAviso.pieza.id) + '"]' : null);
+    });
+  }
+
+
+  /* ---------- F6 G4 · Centro de avisos B + chip ----------
+     Visual B elegida por Angel: chip en la barra con la cuenta
+     verdadera («1 aviso: ticket medio»), centro con tarjetas
+     semáforo (qué ha pasado, cuánto vale, umbral, desde cuándo y
+     frescura), «Ver en el panel» reaplicando el recorte fijo
+     declarado con deshacer, visto/posponer/ajustar desde el
+     propio aviso (D7) y «Avisos que vigilas». G5 añade la
+     tarjeta de resumen diario de lo menor y el silencio del
+     proyecto (D8 A: ordena el chip, nunca esconde el centro).
+     El cliente solo presenta: cuenta, resumen, tarjetas y
+     estados salen del servidor (mismos episodios de G2); aquí
+     no se calcula ningún aviso. G6 añade histórico y registro
+     con retención de 13 meses en el propio centro. Sin correo
+     y sin tocar Programar. La alerta generada de salud y el
+     chip de fuente tarde conviven sin contarse dos veces. */
+  const centroAvisos = {
+    datos: null, focoPrevio: null, secuencia: 0,
+    cuentaAnunciada: null, proyectoId: null,
+    confirmandoBorrarId: null, deshacerToken: null,
+    deshacerProyectoId: null,
+    vistaAnterior: null, temporizadorChip: null,
+    historicoFiltro: "todos", historicoDatos: null,
+  };
+  function pintarChipAvisos(chip) {
+    const boton = $("dashboard-avisos-chip");
+    if (!boton || !chip) return;
+    boton.textContent = chip.texto;
+    boton.className = "boton secundario chip-avisos nivel-" +
+      (chip.nivel || "verde");
+    boton.setAttribute("aria-label", chip.texto +
+      ". Abrir el centro de avisos");
+  }
+  async function refrescarChipAvisos(anunciarSiSube) {
+    /* Al entrar y tras cada acción: la cuenta sale del servidor,
+       sin robar el foco ni tapar nada si llega un aviso nuevo
+       con el panel abierto (G4-13): solo cambia el chip y se
+       anuncia. */
+    if (!estado.proyectoId) return;
+    const proyectoId = estado.proyectoId;
+    const secuencia = ++centroAvisos.secuencia;
+    try {
+      const datos = await api(rutaAvisos("/centro"));
+      if (secuencia !== centroAvisos.secuencia ||
+          estado.proyectoId !== proyectoId) return;
+      centroAvisos.datos = datos;
+      centroAvisos.proyectoId = proyectoId;
+      pintarChipAvisos(datos.chip);
+      /* G5-1/7: lo menor suelto no se anuncia uno a uno; se
+         anuncia lo urgente, lo empeorado y el resumen agrupado
+         una sola vez (también al terminar el silencio). */
+      const cuenta = datos.chip.cuenta_anunciable !== undefined
+        ? datos.chip.cuenta_anunciable : datos.chip.cuenta;
+      if (anunciarSiSube && centroAvisos.cuentaAnunciada !== null &&
+          cuenta > centroAvisos.cuentaAnunciada &&
+          datos.chip.anuncio_texto) {
+        anunciar(datos.chip.anuncio_texto +
+          ". Está en el centro de avisos, en la barra del panel.");
+      }
+      centroAvisos.cuentaAnunciada = cuenta;
+    } catch (error) { /* el chip conserva su última verdad */ }
+  }
+  function arrancarSondeoChipAvisos() {
+    /* Aviso nuevo con el panel abierto (G4-13): el chip se
+       actualiza solo cada pocos segundos y se anuncia si la
+       cuenta sube, sin mover el foco ni tapar controles. Solo
+       repinta el texto del chip; con el centro abierto no se
+       toca lo que se está mirando, y con la pestaña oculta no
+       se pide nada. La cuenta sigue saliendo del servidor. */
+    if (centroAvisos.temporizadorChip) return;
+    centroAvisos.temporizadorChip = setInterval(() => {
+      if (!estado.proyectoId || document.hidden) return;
+      const dialogo = $("dialogo-centro-avisos");
+      if (dialogo && dialogo.open) return;
+      if (!$("dashboard-avisos-chip")) return;
+      refrescarChipAvisos(true);
+    }, 5000);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && estado.proyectoId) {
+        refrescarChipAvisos(true);
+      }
+    });
+    window.addEventListener("focus", () => {
+      if (estado.proyectoId) refrescarChipAvisos(true);
+    });
+  }
+  function htmlTarjetaCentro(tarjeta) {
+    const esFuente = tarjeta.tipo === "fuente";
+    const cifra = tarjeta.cifra_texto
+      ? "<p><strong>" + (tarjeta.no_evaluable
+          ? "Última cifra conocida " : "Ahora vale ") +
+        escapar(tarjeta.cifra_texto) +
+        "</strong>" +
+        (tarjeta.umbral_texto
+          ? " (avisa al pasar de " + escapar(tarjeta.umbral_texto) + ")"
+          : "") +
+        (tarjeta.periodo
+          ? " en " + escapar(tarjeta.periodo) : "") + ".</p>"
+      : "";
+    const desde = tarjeta.desde_cuando
+      ? "<p>Desde cuándo: " + escapar(tarjeta.desde_cuando) +
+        " (abierto el " + escapar(tarjeta.abierta_texto || "") + ").</p>"
+      : "<p>Abierto el " + escapar(tarjeta.abierta_texto || "") + ".</p>";
+    const acciones = [];
+    if (esFuente) {
+      acciones.push('<button type="button" class="boton secundario" ' +
+        'data-centro-fuentes="' + escapar(tarjeta.id) +
+        '">Ver fuentes</button>');
+    } else if (tarjeta.ver_en_panel) {
+      acciones.push('<button type="button" class="boton secundario" ' +
+        'data-centro-ver="' + escapar(tarjeta.id) +
+        '">Ver en el panel</button>');
+    }
+    if (tarjeta.no_evaluable) {
+      /* No cuenta ni se presenta como aviso de hoy (G4-12/20):
+         sin visto/posponer que fingir; ajustar sigue en su fila
+         de «Avisos que vigilas» si la regla se puede editar. */
+    } else if (tarjeta.estado_presentacion === "visto" ||
+        tarjeta.estado_presentacion === "pospuesto") {
+      acciones.push('<button type="button" class="boton secundario" ' +
+        'data-centro-deshacer="' + escapar(tarjeta.id) +
+        '">Deshacer</button>');
+    } else {
+      acciones.push('<button type="button" class="boton secundario" ' +
+        'data-centro-visto="' + escapar(tarjeta.id) +
+        '">Visto</button>');
+      acciones.push('<button type="button" class="boton secundario" ' +
+        'data-centro-posponer="manana" data-centro-episodio="' +
+        escapar(tarjeta.id) + '">Posponer hasta mañana</button>');
+      acciones.push('<button type="button" class="boton secundario" ' +
+        'data-centro-posponer="semana" data-centro-episodio="' +
+        escapar(tarjeta.id) + '">Posponer una semana</button>');
+    }
+    if (!tarjeta.regla_corrupta) {
+      acciones.push('<button type="button" class="boton secundario" ' +
+        'data-centro-ajustar="' + escapar(tarjeta.regla_id) +
+        '">Ajustar aviso</button>');
+    }
+    return '<article class="centro-aviso-tarjeta nivel-' +
+      escapar(tarjeta.nivel) + '" data-centro-tarjeta="' +
+      escapar(tarjeta.id) + '">' +
+      '<div class="centro-aviso-cabecera">' +
+      '<span class="centro-aviso-nivel">' +
+      escapar(tarjeta.nivel_texto) + ":</span> <strong>" +
+      escapar(tarjeta.titulo_corto) + "</strong></div>" +
+      "<p>" + escapar(tarjeta.declaracion || "") + "</p>" +
+      cifra + desde +
+      (tarjeta.frase
+        ? '<p class="suave">«' + escapar(tarjeta.frase) + "»</p>" : "") +
+      "<p>Frescura: " + escapar(tarjeta.frescura_texto || "") +
+      " Última comprobación: " +
+      escapar(tarjeta.ultima_comprobacion_texto || "") + ".</p>" +
+      "<p><strong>" + escapar(tarjeta.presentacion_texto || "") +
+      "</strong></p>" +
+      '<div class="fila-botones">' + acciones.join("") + "</div>" +
+      "</article>";
+  }
+  function htmlVigilasCentro(regla) {
+    if (regla.corrupta) {
+      const confirmando =
+        centroAvisos.confirmandoBorrarId === regla.id;
+      return "<li><p><strong>" + escapar(regla.estado_texto || "") +
+        "</strong>" +
+        (regla.ultima_comprobacion_texto
+          ? " Última comprobación: " +
+            escapar(regla.ultima_comprobacion_texto) + "."
+          : " Todavía sin comprobación registrada.") +
+        '</p><div class="fila-botones">' +
+        (confirmando
+          ? "<span>¿Borrar este aviso? Se borra con sus " +
+            "episodios; su historia quedará en el histórico " +
+            "declarada como de regla borrada. Podrás " +
+            "deshacerlo justo después y " +
+            "volverá tal cual estaba. Las demás reglas no se " +
+            "tocan.</span>" +
+            '<button type="button" class="boton peligro" ' +
+            'data-centro-borrar-confirmar="' + escapar(regla.id) +
+            '">Confirmar borrado</button>' +
+            '<button type="button" class="boton secundario" ' +
+            'data-centro-borrar-cancelar>Cancelar</button>'
+          : '<button type="button" class="boton secundario" ' +
+            'data-centro-borrar="' + escapar(regla.id) +
+            '">Borrar</button>') + "</div></li>";
+    }
+    const confirmando = centroAvisos.confirmandoBorrarId === regla.id;
+    const comprobacion = regla.ultima_comprobacion;
+    return "<li><p>«" + escapar(regla.frase || "") + "»</p>" +
+      "<p><strong>" + escapar(regla.estado_texto || "") + "</strong>" +
+      (comprobacion && comprobacion.comprobada_en
+        ? " Última comprobación: " +
+          escapar(momentoMadridLlano(
+            Date.parse(comprobacion.comprobada_en))) + "."
+        : "") + "</p>" +
+      '<div class="fila-botones">' +
+      '<button type="button" class="boton secundario" ' +
+      'data-centro-editar="' + escapar(regla.id) + '">Editar</button>' +
+      '<button type="button" class="boton secundario" ' +
+      'data-centro-estado="' + escapar(regla.id) + '">' +
+      (regla.estado === "pausada" ? "Reactivar" : "Pausar") +
+      "</button>" +
+      (confirmando
+        ? '<span>¿Borrar este aviso? Se borra con sus ' +
+          'episodios (visto o pospuesto y «desde cuándo» ' +
+          'incluidos); su historia quedará en el histórico ' +
+          'declarada como de regla borrada. Podrás ' +
+          'deshacerlo justo después y ' +
+          'volverá tal cual estaba. Las demás reglas no se ' +
+          'tocan.</span>' +
+          '<button type="button" class="boton peligro" ' +
+          'data-centro-borrar-confirmar="' + escapar(regla.id) +
+          '">Confirmar borrado</button>' +
+          '<button type="button" class="boton secundario" ' +
+          'data-centro-borrar-cancelar>Cancelar</button>'
+        : '<button type="button" class="boton secundario" ' +
+          'data-centro-borrar="' + escapar(regla.id) +
+          '">Borrar</button>') +
+      "</div></li>";
+  }
+  function htmlResumenCentro(resumen) {
+    /* Tarjeta de resumen B (G5-3/4/5/15/17): vive en el centro,
+       no flota ni roba el foco; el lector oye día, cuentas y si
+       hay algo urgente en su etiqueta. */
+    if (!resumen) return "";
+    const lista = (items) => "<ul>" + items.map((item) =>
+      "<li><strong>" + escapar(item.titulo_corto || "un aviso") +
+      "</strong>" +
+      (item.desde_cuando
+        ? " · desde " + escapar(item.desde_cuando) : "") +
+      (item.resuelta_texto
+        ? " · resuelto el " + escapar(item.resuelta_texto) : "") +
+      (item.bloqueo_texto
+        ? "<br>" + escapar(item.bloqueo_texto) : "") +
+      "</li>").join("") + "</ul>";
+    let html = '<article class="centro-aviso-tarjeta ' +
+      'centro-resumen nivel-' + escapar(resumen.nivel || "verde") +
+      '" data-centro-resumen="' + escapar(resumen.id) +
+      '" aria-label="' + escapar(resumen.lectura_lector || "") +
+      '"><div class="centro-aviso-cabecera">' +
+      '<span class="centro-aviso-nivel">' +
+      escapar(resumen.nada_urgente ? "Nada urgente:"
+        : (resumen.urgentes_sin_comprobar &&
+           !resumen.hay_urgente_abierto)
+          ? "Urgente sin comprobar:" : "Resumen:") +
+      "</span> <strong>" + escapar(resumen.titulo) +
+      "</strong></div><p>" + escapar(resumen.declaracion || "") +
+      "</p>";
+    if (resumen.menores.length) {
+      html += "<h4>Avisos menores nuevos</h4>" +
+        lista(resumen.menores);
+    }
+    if (resumen.menores_pendientes.length) {
+      html += "<h4>Menores pendientes del resumen anterior</h4>" +
+        lista(resumen.menores_pendientes);
+    }
+    if (resumen.fuente_tarde.length) {
+      html += "<h4>Fuentes tarde conocidas</h4>" +
+        lista(resumen.fuente_tarde);
+    }
+    if (resumen.resueltos.length) {
+      html += "<h4>Resueltos</h4>" + lista(resumen.resueltos);
+    }
+    if (resumen.no_evaluables.length) {
+      html += "<h4>No se ha podido comprobar</h4><ul>" +
+        resumen.no_evaluables.map((fila) => "<li>" +
+          escapar(fila.frase || "un aviso") + " — " +
+          escapar(fila.motivo || "") +
+          (fila.ultima_comprobacion_texto
+            ? " Última comprobación: " +
+              escapar(fila.ultima_comprobacion_texto) + "." : "") +
+          "</li>").join("") + "</ul>";
+    }
+    if (resumen.urgentes.length) {
+      html += "<h4>Urgentes, declarados aparte</h4>" +
+        lista(resumen.urgentes);
+    }
+    html += resumen.visto
+      ? "<p><strong>Resumen visto el " +
+        escapar(resumen.visto_texto || "") +
+        ": no vuelve al aviso de la barra por comprobar lo " +
+        "mismo.</strong></p>"
+      : '<div class="fila-botones"><button type="button" ' +
+        'class="boton secundario" data-centro-resumen-visto="' +
+        escapar(resumen.id) +
+        '">Marcar resumen como visto</button></div>';
+    return html + "</article>";
+  }
+  function htmlSilencioCentro(datos) {
+    /* Silencio del proyecto editable desde el centro con la
+       misma verdad que el editor (G5-6/8/18). */
+    const silencio = datos.silencio;
+    return "<h3>Silencio y resumen</h3><p>" +
+      escapar(datos.silencio_declarado || "") + "</p>" +
+      (datos.silencio_aviso
+        ? '<p class="aviso-campo-error">' +
+          escapar(datos.silencio_aviso) + "</p>" : "") +
+      '<div class="aviso-fila"><label><input type="checkbox" ' +
+      'id="centro-sin-silencio"' + (silencio ? "" : " checked") +
+      "> Sin silencio</label>" +
+      '<label>Silencio de <input type="time" ' +
+      'id="centro-silencio-desde" value="' +
+      escapar((silencio || {}).desde || "22:00") + '"' +
+      (silencio ? "" : " disabled") + "></label>" +
+      '<label>a <input type="time" id="centro-silencio-hasta" ' +
+      'value="' + escapar((silencio || {}).hasta || "08:00") +
+      '"' + (silencio ? "" : " disabled") + "></label>" +
+      '<button type="button" class="boton secundario" ' +
+      'id="centro-guardar-silencio">Guardar silencio</button></div>' +
+      '<p class="aviso-campo-error" id="centro-silencio-error"></p>';
+  }
+  function htmlHistoricoCentro() {
+    /* Histórico y registro (G6-4/17): filtros llanos con nombre,
+       lista recorrible con teclado y lector que oye episodio,
+       fechas y estado. El cliente solo presenta lo que el
+       servidor declara; al listar se purga lo caducado. */
+    const datos = centroAvisos.datos || {};
+    const resumen = datos.historico || {};
+    const cuentas = resumen.cuentas || {};
+    const filtros = [
+      ["todos", "Todos"], ["abiertos", "Abiertos"],
+      ["resueltos", "Resueltos"], ["fuente", "De fuente"],
+    ];
+    let html = '<section class="centro-historico" ' +
+      'aria-labelledby="centro-historico-titulo">' +
+      '<h3 id="centro-historico-titulo">Histórico y registro</h3>' +
+      "<p>Qué avisó, cuándo, con qué cifra y umbral, cuándo se " +
+      "vio, se pospuso, se ajustó y cuándo se resolvió. " +
+      escapar(resumen.retencion_declaracion || "") + "</p>" +
+      '<div class="fila-botones" role="group" ' +
+      'aria-label="Filtrar el histórico de avisos">' +
+      filtros.map(([clave, texto]) =>
+        '<button type="button" class="boton secundario" ' +
+        'data-centro-historico-filtro="' + clave + '" ' +
+        'aria-pressed="' +
+        (centroAvisos.historicoFiltro === clave
+          ? "true" : "false") + '">' + texto +
+        (clave === "abiertos" && cuentas.abiertos !== undefined
+          ? " (" + cuentas.abiertos + ")" : "") +
+        (clave === "resueltos" && cuentas.resueltos !== undefined
+          ? " (" + cuentas.resueltos + ")" : "") +
+        (clave === "fuente" && cuentas.fuente !== undefined
+          ? " (" + cuentas.fuente + ")" : "") +
+        "</button>").join("") + "</div>" +
+      '<div data-centro-historico-cuerpo>' +
+      (centroAvisos.historicoDatos
+        ? htmlHistoricoDatos(centroAvisos.historicoDatos)
+        : "<p>Cargando el histórico…</p>") +
+      "</div></section>";
+    return html;
+  }
+  function htmlHistoricoDatos(historico) {
+    let html = "<p>" + escapar(historico.declaracion || "") +
+      "</p><p>" + escapar(historico.orden_declarado || "") +
+      "</p><p>" +
+      escapar((historico.retencion || {}).declaracion || "") +
+      " " + escapar(((historico.retencion || {}).purga || {})
+        .declaracion || "") + "</p><p>" +
+      escapar((historico.limite || {}).declaracion || "") +
+      " " + escapar((historico.limite || {})
+        .reglas_declaracion || "") + "</p>";
+    if (historico.vacio && historico.vacio.es_vacio) {
+      html += '<div class="centro-aviso-vacia"><p>' +
+        escapar(historico.vacio.declaracion || "") + "</p></div>";
+    } else if (!historico.episodios.length) {
+      html += "<p>" +
+        escapar((historico.vacio || {}).declaracion ||
+          "Sin episodios en este filtro.") + "</p>";
+    } else {
+      html += '<ul class="centro-historico-lista">' +
+        historico.episodios.map((episodio) =>
+          '<li class="centro-historico-episodio" tabindex="0" ' +
+          'aria-label="' + escapar(episodio.lectura_lector || "") +
+          '"><p><strong>' + escapar(episodio.estado_texto) +
+          ":</strong> «" +
+          escapar(episodio.frase_entonces || "un aviso vigilado") +
+          "»</p><p>" +
+          (episodio.cifra_texto
+            ? "Valía " + escapar(episodio.cifra_texto) +
+              (episodio.umbral_texto
+                ? " (avisaba al pasar de " +
+                  escapar(episodio.umbral_texto) + ")" : "") +
+              (episodio.periodo
+                ? " en " + escapar(episodio.periodo) : "") + ". "
+            : "") +
+          (episodio.recorte_texto
+            ? "Recorte: " + escapar(episodio.recorte_texto) + ". "
+            : "") +
+          "Abierto el " + escapar(episodio.abierta_texto || "") +
+          (episodio.desde_cuando
+            ? ", desde " + escapar(episodio.desde_cuando) : "") +
+          (episodio.resuelta_texto
+            ? ". Resuelto el " + escapar(episodio.resuelta_texto)
+            : episodio.ultima_comprobacion_texto
+              ? ". Última comprobación: " +
+                escapar(episodio.ultima_comprobacion_texto)
+              : "") + ".</p>" +
+          (episodio.visto_texto
+            ? "<p>Visto el " + escapar(episodio.visto_texto) +
+              ".</p>" : "") +
+          (episodio.pospuesto_texto
+            ? "<p>Pospuesto hasta el " +
+              escapar(episodio.pospuesto_texto) + ".</p>" : "") +
+          (episodio.antiguedad_texto
+            ? "<p>" + escapar(episodio.antiguedad_texto) +
+              "</p>" : "") +
+          "<p>" + escapar(episodio.conserva_hasta_texto || "") +
+          "</p></li>").join("") + "</ul>";
+    }
+    if (historico.resumenes && historico.resumenes.length) {
+      html += "<h4>Resúmenes diarios guardados</h4>" +
+        '<ul class="centro-historico-lista">' +
+        historico.resumenes.map((resumen) =>
+          '<li tabindex="0" aria-label="' +
+          escapar(resumen.lectura_lector || "") +
+          '"><p><strong>' + escapar(resumen.titulo) +
+          "</strong> · compuesto el " +
+          escapar(resumen.compuesto_texto || "") + "</p><p>" +
+          escapar(resumen.declaracion || "") + "</p>" +
+          (resumen.visto_texto
+            ? "<p>Visto el " + escapar(resumen.visto_texto) +
+              ".</p>" : "") + "</li>").join("") + "</ul>";
+    }
+    if (historico.eventos && historico.eventos.length) {
+      html += "<h4>Registro de hechos</h4>" +
+        '<ul class="centro-historico-lista">' +
+        historico.eventos.map((evento) =>
+          '<li tabindex="0" aria-label="' +
+          escapar(evento.lectura_lector || "") + '"><p>' +
+          escapar(evento.fecha_texto || "") + " · " +
+          escapar(evento.quien || "") +
+          (evento.regla_borrada
+            ? " · de regla borrada" : "") + "</p><p>" +
+          escapar(evento.texto || "") + "</p></li>").join("") +
+        "</ul>";
+    }
+    return html;
+  }
+  async function cargarHistoricoCentro() {
+    const zona = document.querySelector(
+      "[data-centro-historico-cuerpo]");
+    if (!zona || !estado.proyectoId) return;
+    const proyectoId = estado.proyectoId;
+    const filtro = centroAvisos.historicoFiltro || "todos";
+    try {
+      const datos = await api(rutaAvisos(
+        "/historico?filtro=" + encodeURIComponent(filtro)));
+      if (estado.proyectoId !== proyectoId ||
+          centroAvisos.historicoFiltro !== filtro) return;
+      centroAvisos.historicoDatos = datos;
+      const zonaViva = document.querySelector(
+        "[data-centro-historico-cuerpo]");
+      if (zonaViva) zonaViva.innerHTML = htmlHistoricoDatos(datos);
+    } catch (error) {
+      const zonaViva = document.querySelector(
+        "[data-centro-historico-cuerpo]");
+      if (zonaViva) {
+        zonaViva.innerHTML = "<p>" + escapar(error.message ||
+          "No se ha podido cargar el histórico: el resto del " +
+          "centro sigue vivo.") + "</p>";
+      }
+    }
+  }
+  function pintarCentroAvisos() {
+    const cuerpo = $("centro-avisos-cuerpo");
+    const datos = centroAvisos.datos;
+    if (!cuerpo || !datos) return;
+    const alertables = piezas().filter(esAlertableAviso);
+    let html = "<p>Un aviso por problema, no por cada " +
+      "comprobación. Lo menor va agrupado en el resumen diario, " +
+      "sin gotear al aviso de la barra; lo urgente se ve al " +
+      "momento, también en hora de silencio.</p>" +
+      "<p>" + escapar(datos.declaracion || "") + "</p>" +
+      htmlResumenCentro(datos.resumen);
+    if (datos.tarjetas.length) {
+      html += datos.tarjetas.map(htmlTarjetaCentro).join("");
+    } else {
+      html += '<div class="centro-aviso-vacia"><p>' +
+        escapar(datos.vacio.declaracion || "") + "</p></div>";
+    }
+    for (const fila of datos.no_evaluables || []) {
+      html += '<article class="centro-aviso-tarjeta nivel-ambar">' +
+        '<div class="centro-aviso-cabecera">' +
+        '<span class="centro-aviso-nivel">No se ha podido ' +
+        "comprobar:</span> <strong>" +
+        escapar(fila.frase || "un aviso") + "</strong></div>" +
+        "<p>" + escapar(fila.motivo || "") + "</p>" +
+        "<p>" + escapar(fila.declaracion || "") +
+        (fila.ultima_comprobacion_texto
+          ? " Última comprobación: " +
+            escapar(fila.ultima_comprobacion_texto) + "."
+          : "") + "</p>" +
+        '<div class="fila-botones">' +
+        '<button type="button" class="boton secundario" ' +
+        'data-centro-editar="' + escapar(fila.regla_id) +
+        '">Editar aviso</button></div></article>';
+    }
+    if (datos.avisos_que_vigilas.length) {
+      html += htmlSilencioCentro(datos);
+    }
+    html += "<h3>Avisos que vigilas</h3>";
+    /* «Deshacer borrado» vive en el pie, junto a la caja de
+       resultado que lo promete (QA G4 P14): en el cuerpo quedaba
+       fuera de vista tras las tarjetas al borrar desde abajo.
+       Solo se enseña con token de este proyecto: en otro no se
+       ofrece deshacer un borrado ajeno. */
+    const botonDeshacerBorrado = $("centro-deshacer-borrado");
+    if (botonDeshacerBorrado) {
+      botonDeshacerBorrado.hidden = !(
+        centroAvisos.deshacerToken &&
+        centroAvisos.deshacerProyectoId === estado.proyectoId);
+    }
+    if (datos.avisos_que_vigilas.length) {
+      html += '<ul class="aviso-reglas">' +
+        datos.avisos_que_vigilas.map(htmlVigilasCentro).join("") +
+        "</ul>";
+    } else {
+      html += "<p>Todavía no vigilas ninguna cifra en este " +
+        "proyecto.</p>";
+    }
+    html += htmlHistoricoCentro();
+    html += "<h3>Nuevo aviso</h3>";
+    if (alertables.length) {
+      html += '<p><button type="button" class="boton" ' +
+        'id="centro-nuevo-aviso">+ Nuevo aviso desde un indicador</button></p>' +
+        '<div id="centro-elegir-indicador" hidden>' +
+        "<p>Elige la cifra que quieres vigilar:</p>" +
+        '<div class="fila-botones">' + alertables.map((pieza) =>
+          '<button type="button" class="boton secundario" ' +
+          'data-centro-desde="' + escapar(pieza.id) + '">' +
+          escapar(pieza.titulo) + "</button>").join("") +
+        "</div></div>";
+    } else {
+      /* Sin cifras alertables se declara qué falta (QA G4 P10):
+         un panel en blanco o solo con gráfico, tabla o salud no
+         tiene indicador que vigilar; no se finge un botón. */
+      html += "<p>Este panel no tiene ninguna cifra que pueda " +
+        "avisar todavía: falta un indicador (una cifra de una " +
+        "salida, como una media o un total). Añade uno al panel " +
+        "desde «Editar panel» o componiendo en «Calcular», y crea " +
+        "el aviso desde él con «Avisarme cuando…». Gráficos, " +
+        "tablas y la pieza de salud no avisan en esta versión, y " +
+        "no se finge un aviso sin cifra.</p>";
+    }
+    cuerpo.innerHTML = html;
+    enlazarAccionesCentro();
+    cargarHistoricoCentro();
+  }
+  function resultadoCentro(texto) {
+    const caja = $("centro-avisos-resultado");
+    if (caja) {
+      caja.textContent = texto || "";
+      caja.hidden = !texto;
+    }
+    if (texto) anunciar(texto);
+  }
+  function errorCentro(texto) {
+    const caja = $("centro-avisos-error");
+    if (caja) {
+      caja.textContent = texto || "";
+      caja.hidden = !texto;
+    }
+    if (texto) anunciar(texto);
+  }
+  async function refrescarCentroAvisos() {
+    const datos = await api(rutaAvisos("/centro"));
+    centroAvisos.datos = datos;
+    centroAvisos.cuentaAnunciada =
+      datos.chip.cuenta_anunciable !== undefined
+        ? datos.chip.cuenta_anunciable : datos.chip.cuenta;
+    pintarChipAvisos(datos.chip);
+    pintarCentroAvisos();
+    return datos;
+  }
+  async function accionEpisodioCentro(ruta, cuerpoDatos) {
+    errorCentro("");
+    try {
+      const respuesta = await apiJson(ruta, "POST", cuerpoDatos || {});
+      await refrescarCentroAvisos();
+      resultadoCentro(respuesta.declaracion || "Hecho.");
+      return respuesta;
+    } catch (error) {
+      errorCentro(error.message ||
+        "No se ha podido hacer: el aviso sigue como estaba.");
+      return null;
+    }
+  }
+  async function abrirCentroAvisos(boton) {
+    const dialogo = $("dialogo-centro-avisos");
+    if (!dialogo || !estado.proyectoId) return;
+    cerrarMenus();
+    centroAvisos.focoPrevio = boton || $("dashboard-avisos-chip");
+    centroAvisos.confirmandoBorrarId = null;
+    errorCentro("");
+    resultadoCentro("");
+    $("centro-avisos-cuerpo").innerHTML =
+      "<p>Comprobando tus avisos con los datos guardados…</p>";
+    if (!dialogo.open) dialogo.showModal();
+    $("centro-avisos-titulo").focus({ preventScroll: true });
+    try {
+      /* Momento perezoso D3 declarado: al abrir el centro se
+         comprueba con el resultado guardado, sin ejecutar ni
+         recargar nada y sin fechar atrás. */
+      await apiJson(rutaAvisos("/evaluar"), "POST", {});
+      const datos = await refrescarCentroAvisos();
+      anunciar("Centro de avisos: " + datos.chip.texto + ". " +
+        datos.tarjetas.length +
+        (datos.tarjetas.length === 1
+          ? " aviso abierto. " : " avisos abiertos. ") +
+        (datos.resumen ? datos.resumen.lectura_lector : ""));
+    } catch (error) {
+      errorCentro(error.message ||
+        "No se ha podido abrir el centro de avisos.");
+      try { await refrescarCentroAvisos(); } catch (e) { /* declarado */ }
+    }
+  }
+  async function abrirEditorDesdeReglaCentro(reglaId, boton) {
+    /* Ajustar/editar reutiliza el editor A con la frase actual
+       (G4-6/9): el recorte fijo de la regla manda, no el que se
+       esté mirando ahora en el panel, y el origen guardado no se
+       reescribe por ajustar desde el centro. */
+    const payload = ((centroAvisos.datos || {}).avisos_que_vigilas || [])
+      .find((r) => r.id === reglaId);
+    if (!payload || payload.corrupta) return;
+    const regla = payload.regla;
+    const dialogo = $("dialogo-aviso-editor");
+    if (!dialogo) return;
+    editorAviso.focoPrevio = boton || document.activeElement;
+    editorAviso.desdeCentro = true;
+    editorAviso.origenPanelId = regla.panel_id || null;
+    editorAviso.origenPiezaId = regla.pieza_id || null;
+    const piezaViva = regla.pieza_id
+      ? piezaPorId(regla.pieza_id) : null;
+    editorAviso.pieza = piezaViva || {
+      id: regla.pieza_id || ("aviso-" + reglaId),
+      titulo: regla.titulo_cifra || "la cifra vigilada",
+    };
+    editorAviso.receta = regla.receta ? { ...regla.receta } : null;
+    editorAviso.salidaId = regla.salida_id;
+    editorAviso.recorte = JSON.parse(JSON.stringify(
+      regla.recorte || { filtros: [] }));
+    editorAviso.cruceNoRecorta = false;
+    editorAviso.tituloCifra = regla.titulo_cifra || null;
+    editorAviso.editandoId = null;
+    editorAviso.estadoEditando = null;
+    editorAviso.deshacerToken = null;
+    editorAviso.confirmandoBorrarId = null;
+    editorAviso.propuestaAplicada = false;
+    editorAviso.propuestaValores = {};
+    const resultado = $("aviso-editor-resultado");
+    resultado.hidden = true;
+    resultado.textContent = "";
+    limpiarErroresEditorAviso();
+    const guardar = $("aviso-editor-guardar");
+    guardar.hidden = false;
+    guardar.textContent = "Guardar cambios";
+    $("aviso-editor-titulo").textContent = "Ajustar aviso";
+    editorAviso.contexto = null;
+    $("aviso-editor-cuerpo").innerHTML = htmlEditorAviso();
+    enlazarCamposEditorAviso();
+    if (!dialogo.open) dialogo.showModal();
+    $("aviso-editor-titulo").focus({ preventScroll: true });
+    try {
+      await refrescarContextoEditorAviso();
+      if (!editorAviso.contexto.reglas_de_esta_cifra
+          .some((r) => r.id === reglaId)) {
+        editorAviso.contexto.reglas_de_esta_cifra = [
+          payload, ...editorAviso.contexto.reglas_de_esta_cifra];
+      }
+      $("aviso-editor-cuerpo").innerHTML = htmlEditorAviso();
+      enlazarCamposEditorAviso();
+      pintarReglasEditorAviso();
+      cargarReglaEnEditorAviso(reglaId);
+    } catch (error) {
+      errorEditorAviso(error.message ||
+        "No se ha podido preparar el editor de este aviso.");
+    }
+  }
+  function aplicarRecorteAvisoEnPanel(datos) {
+    /* Reaplica el recorte fijo sobre la interacción F3 del panel
+       de origen (o el actual si ya no está), declarado y sin
+       guardar: deshacer devuelve la vista anterior tal cual. */
+    const paneles = (estado.dashboard && estado.dashboard.paneles) || [];
+    let panelDestino = datos.panel_id
+      ? paneles.find((p) => p.id === datos.panel_id) : null;
+    const declaraciones = [];
+    if (datos.panel_id && !panelDestino) {
+      declaraciones.push("El panel de origen ya no está: se " +
+        "reaplica el recorte en el panel que estás mirando.");
+    }
+    if (panelDestino && PD.panel && panelDestino.id !== PD.panel.id) {
+      if (PD.editando) {
+        declaraciones.push("Estás editando otro panel: se " +
+          "reaplica el recorte en este, sin salir de la edición.");
+        panelDestino = null;
+      } else {
+        PD.panel = JSON.parse(JSON.stringify(panelDestino));
+        PD.historial = [];
+        PD.seleccionada = null;
+        pintarTodo();
+        declaraciones.push("Has saltado al panel de origen del aviso.");
+      }
+    }
+    if (!PD.panel) return false;
+    centroAvisos.vistaAnterior = {
+      panelId: PD.panel.id,
+      filtros: JSON.parse(JSON.stringify(definicion().filtros || [])),
+      arranque: JSON.parse(JSON.stringify(
+        definicion().arranque || null)),
+    };
+    const def = definicion();
+    def.filtros = def.filtros || [];
+    def.arranque = def.arranque || {};
+    def.arranque.interaccion = def.arranque.interaccion || {};
+    const afectadas = afectadasArranque(null);
+    /* La vista del aviso es exactamente su recorte fijo y su
+       periodo, nada más (QA G4 P3): todo filtro previo que no
+       sea del recorte —rango, categoría de otra columna, periodo
+       si el aviso es total, cruce, comparación o periodo exacto
+       de un salto anterior— se retira mientras se mira el aviso
+       y se declara en la banda; si no, sigue recortando en
+       silencio y la cifra vista no cuadra con la tarjeta.
+       Deshacer devuelve la vista anterior tal cual. No se
+       repiten los valores de categoría elegidos («2 elegidas»):
+       podrían ser personales. */
+    const retirados = [];
+    const enRecorte = new Set((datos.recorte.filtros || []).map(
+      (f) => (f.valores ? "filtro_categoria" : "filtro_rango") +
+        ":" + f.columna));
+    for (const filtroPrevio of def.filtros) {
+      const recetaPrevia = recetaPieza(filtroPrevio);
+      if (enRecorte.has(
+          recetaPrevia.rol + ":" + recetaPrevia.columna)) continue;
+      const datosPrevios = filtroPrevio.datos || {};
+      const nombrePrevio = filtroPrevio.titulo ||
+        nombreLegible(recetaPrevia.columna || "");
+      if (recetaPrevia.rol === "filtro_categoria" &&
+          Array.isArray(datosPrevios.seleccion) &&
+          datosPrevios.seleccion.length) {
+        retirados.push(nombrePrevio + " (" +
+          datosPrevios.seleccion.length +
+          (datosPrevios.seleccion.length === 1
+            ? " elegida" : " elegidas") + ")");
+        datosPrevios.seleccion = [];
+        delete datosPrevios.excluir;
+      } else if (recetaPrevia.rol === "filtro_rango" &&
+          datosPrevios.seleccion &&
+          (datosPrevios.seleccion.desde != null ||
+           datosPrevios.seleccion.hasta != null)) {
+        const desdePrevio = datosPrevios.seleccion.desde;
+        const hastaPrevio = datosPrevios.seleccion.hasta;
+        retirados.push(nombrePrevio + " (" +
+          (desdePrevio != null ? "desde " + desdePrevio : "") +
+          (desdePrevio != null && hastaPrevio != null
+            ? " y " : "") +
+          (hastaPrevio != null ? "hasta " + hastaPrevio : "") +
+          ")");
+        datosPrevios.seleccion = { desde: null, hasta: null };
+      } else if (recetaPrevia.rol === "filtro_periodo" &&
+          datosPrevios.seleccion &&
+          datosPrevios.seleccion !== "todo" &&
+          (datos.periodo_exacto ||
+           datos.granularidad === "total")) {
+        if (datos.granularidad === "total") {
+          retirados.push(nombrePrevio +
+            " (el periodo que tenías puesto; la cifra del " +
+            "aviso es el total)");
+        }
+        datosPrevios.seleccion = "todo";
+      }
+    }
+    const interaccion = def.arranque.interaccion;
+    const cruceRecorte = datos.recorte.cruce;
+    if (interaccion.cruce &&
+        (!cruceRecorte || cruceRecorte.personal_oculto ||
+         interaccion.cruce.columna !== cruceRecorte.columna ||
+         JSON.stringify(interaccion.cruce.valores || []) !==
+           JSON.stringify(cruceRecorte.valores || []))) {
+      retirados.push("el cruce que tenías puesto (" +
+        nombreLegible(interaccion.cruce.columna) + ")");
+    }
+    if (interaccion.comparacion) {
+      retirados.push("la comparación que tenías puesta");
+      delete interaccion.comparacion;
+    }
+    if (interaccion.periodo_exacto && !datos.periodo_exacto) {
+      retirados.push("el periodo exacto de un aviso anterior");
+    }
+    if (!datos.periodo_exacto) delete interaccion.periodo_exacto;
+    if (interaccion.aviso_recorte &&
+        interaccion.aviso_recorte.episodio_id !== datos.episodio_id) {
+      retirados.push("el recorte personal de un aviso anterior");
+    }
+    if (retirados.length) {
+      declaraciones.push("Para que la cifra vista sea la de la " +
+        "tarjeta, se ha retirado mientras miras el aviso: " +
+        retirados.join("; ") +
+        ". Deshacer devuelve tu vista anterior tal cual.");
+    }
+    let hayPersonal = false;
+    const ponerFiltro = (filtro) => {
+      if (filtro.personal_oculto) {
+        /* El valor personal no viaja ni se guarda (QA G4 P17):
+           en la definición solo queda la referencia al episodio
+           y el servidor resuelve el recorte por dentro. La barra
+           no enseña selección alguna de esa columna. */
+        hayPersonal = true;
+        const piezaPrevia = def.filtros.find((f) => {
+          const receta = recetaPieza(f);
+          return receta.rol === "filtro_categoria" &&
+            receta.columna === filtro.columna;
+        });
+        if (piezaPrevia) {
+          piezaPrevia.datos = {
+            ...piezaPrevia.datos, seleccion: [] };
+          delete piezaPrevia.datos.excluir;
+        }
+        return;
+      }
+      const rol = filtro.valores ? "filtro_categoria" : "filtro_rango";
+      let piezaFiltro = def.filtros.find((f) => {
+        const receta = recetaPieza(f);
+        return receta.rol === rol &&
+          receta.columna === filtro.columna;
+      });
+      if (!piezaFiltro) {
+        piezaFiltro = {
+          id: "aviso-filtro-" + filtro.columna,
+          tipo: "filtro",
+          titulo: nombreLegible(filtro.columna),
+          posicion: { x: 0, y: 0, ancho: 3, alto: 2 },
+          bloqueada: false, informe_id: null,
+          datos: {}, opciones: { arranque: {
+            rol, salida_id: datos.salida_id,
+            columna: filtro.columna } },
+        };
+        def.filtros.push(piezaFiltro);
+      }
+      if (filtro.valores) {
+        /* El catálogo de opciones del filtro que ya tenía el
+           panel no se pisa con solo las elegidas: la barra sigue
+           enseñando todas y se añaden las que falten. «Excluir»
+           solo viaja si es «el resto»: ponerlo a false degradaba
+           el filtro en el servidor y el recorte no recortaba
+           aunque la banda lo prometía (QA G4 P3). */
+        const opciones = [...(piezaFiltro.datos.opciones || [])];
+        for (const valor of filtro.valores) {
+          if (!opciones.some((o) =>
+              String(o.valor) === String(valor))) {
+            opciones.push({ valor, etiqueta: String(valor) });
+          }
+        }
+        piezaFiltro.datos = {
+          ...piezaFiltro.datos,
+          avisos: piezaFiltro.datos.avisos || [],
+          tipo_filtro: "categoria",
+          seleccion: [...filtro.valores],
+          opciones, limites: null, afectadas,
+        };
+        if (filtro.excluir) piezaFiltro.datos.excluir = true;
+        else delete piezaFiltro.datos.excluir;
+      } else {
+        const desde = filtro.desde ?? null;
+        const hasta = filtro.hasta ?? null;
+        const limitesPrevios = piezaFiltro.datos.limites || {};
+        piezaFiltro.datos = {
+          ...piezaFiltro.datos,
+          avisos: piezaFiltro.datos.avisos || [],
+          tipo_filtro: "rango",
+          seleccion: { desde, hasta },
+          opciones: [],
+          limites: {
+            minimo: limitesPrevios.minimo ?? desde ?? hasta,
+            maximo: limitesPrevios.maximo ?? hasta ?? desde,
+            paso: limitesPrevios.paso ?? null },
+          afectadas,
+        };
+        piezaFiltro.datos.constante =
+          piezaFiltro.datos.limites.minimo ===
+            piezaFiltro.datos.limites.maximo &&
+          Boolean(limitesPrevios.minimo !== undefined &&
+            limitesPrevios.minimo === limitesPrevios.maximo);
+        if (piezaFiltro.datos.constante !==
+            (piezaFiltro.datos.limites.minimo ===
+             piezaFiltro.datos.limites.maximo)) {
+          /* Sin límites previos conocidos, los de la selección
+             no declaran constante: se ensancha el informativo
+             para que el filtro se enseñe como rango. */
+          piezaFiltro.datos.limites.maximo =
+            Number(piezaFiltro.datos.limites.maximo) + 1;
+        }
+        delete piezaFiltro.datos.excluir;
+      }
+    };
+    for (const filtro of datos.recorte.filtros || []) {
+      ponerFiltro(filtro);
+    }
+    const cruce = datos.recorte.cruce;
+    if (cruce && cruce.personal_oculto) {
+      /* Cruce personal: como el filtro personal, solo la
+         referencia al episodio; el valor no viaja (P17). */
+      hayPersonal = true;
+      delete def.arranque.interaccion.cruce;
+    } else if (cruce) {
+      def.arranque.interaccion.cruce = {
+        columna: cruce.columna,
+        valor: cruce.valores[0],
+        valores: [...cruce.valores],
+        ...(cruce.excluir ? { excluir: true } : {}),
+        ...(cruce.pieza_id ? { pieza_id: cruce.pieza_id } : {}),
+        etiqueta: cruce.valores.map(String).join(", "),
+      };
+    } else {
+      delete def.arranque.interaccion.cruce;
+    }
+    if (hayPersonal) {
+      def.arranque.interaccion.aviso_recorte = {
+        episodio_id: datos.episodio_id };
+    } else {
+      delete def.arranque.interaccion.aviso_recorte;
+    }
+    /* Periodo del aviso: solo se pone si el panel lo ofrece con
+       esa clave; si no, se declara y no se inventa otro. */
+    let periodoPuesto = false;
+    if (datos.periodo_exacto) {
+      def.arranque.interaccion.periodo_exacto = datos.periodo_exacto;
+      const filtroPeriodo = def.filtros.find((f) =>
+        recetaPieza(f).rol === "filtro_periodo");
+      if (filtroPeriodo) filtroPeriodo.datos.seleccion = "todo";
+      periodoPuesto = true;
+      declaraciones.push("Periodo del aviso puesto exacto (" +
+        (datos.periodo || datos.periodo_exacto.desde) +
+        "); el filtro de periodo del panel queda en «Todo» " +
+        "mientras tanto, declarado.");
+    } else if (datos.periodo_clave && datos.granularidad !== "total") {
+      const filtroPeriodo = def.filtros.find((f) =>
+        recetaPieza(f).rol === "filtro_periodo");
+      const opciones = (filtroPeriodo && filtroPeriodo.datos &&
+        filtroPeriodo.datos.opciones) || [];
+      if (filtroPeriodo && opciones.some(
+          (o) => String(o.valor) === String(datos.periodo_clave))) {
+        filtroPeriodo.datos.seleccion = datos.periodo_clave;
+        periodoPuesto = true;
+      }
+    }
+    PD.avisoFiltrosSuprimir = true;
+    pintarFiltros();
+    const texto = datos.declaracion +
+      (declaraciones.length ? " " + declaraciones.join(" ") : "") +
+      (datos.granularidad !== "total" && !periodoPuesto
+        ? " El periodo concreto del aviso (" +
+          (datos.periodo || "") + ") no está entre los periodos " +
+          "que ofrece este panel: el recorte se ha puesto y el " +
+          "periodo queda como lo tenías, declarado."
+        : "") +
+      " Este recorte no se ha guardado: si guardas el panel, " +
+      "quedará puesto.";
+    const banda = $("dashboard-ver-aviso");
+    if (banda) {
+      banda.innerHTML = "<span>" + escapar(texto) + "</span>" +
+        '<button type="button" class="boton secundario" ' +
+        'id="dashboard-ver-aviso-deshacer">Deshacer y volver a ' +
+        "mi vista</button>";
+      banda.hidden = false;
+      $("dashboard-ver-aviso-deshacer").addEventListener(
+        "click", deshacerVerEnPanelAviso);
+    }
+    anunciar(texto);
+    recalcularAfectadas(afectadas,
+      "Recorte del aviso reaplicado en el panel");
+    const piezaDestino = datos.pieza_id
+      ? document.querySelector('[data-pieza="' +
+          CSS.escape(datos.pieza_id) + '"]') : null;
+    if (piezaDestino) {
+      piezaDestino.scrollIntoView({ block: "nearest" });
+      piezaDestino.setAttribute("tabindex", "-1");
+      piezaDestino.focus({ preventScroll: true });
+    }
+    return true;
+  }
+  function deshacerVerEnPanelAviso() {
+    const anterior = centroAvisos.vistaAnterior;
+    const banda = $("dashboard-ver-aviso");
+    if (banda) banda.hidden = true;
+    if (!anterior || !PD.panel || anterior.panelId !== PD.panel.id) {
+      anunciar("Ya no se puede deshacer ese salto: la vista " +
+        "anterior era de otro panel.");
+      centroAvisos.vistaAnterior = null;
+      return;
+    }
+    definicion().filtros = anterior.filtros;
+    if (anterior.arranque) definicion().arranque = anterior.arranque;
+    else delete definicion().arranque;
+    centroAvisos.vistaAnterior = null;
+    PD.avisoFiltrosSuprimir = true;
+    pintarFiltros();
+    recalcularAfectadas(afectadasArranque(null),
+      "Vista anterior al aviso restaurada");
+    anunciar("Vista anterior restaurada: el recorte del aviso " +
+      "ya no está puesto y nada se ha guardado por el salto.");
+    const chip = $("dashboard-avisos-chip");
+    if (chip) chip.focus({ preventScroll: true });
+  }
+  async function verEnPanelCentro(episodioId) {
+    errorCentro("");
+    try {
+      const datos = await apiJson(
+        rutaAvisos("/episodios/" + encodeURIComponent(episodioId) +
+          "/ver-en-panel"), "POST", {});
+      const dialogo = $("dialogo-centro-avisos");
+      if (dialogo && dialogo.open) dialogo.close();
+      aplicarRecorteAvisoEnPanel(datos);
+    } catch (error) {
+      errorCentro(error.message ||
+        "No se ha podido ver el aviso en el panel.");
+    }
+  }
+  function enlazarAccionesCentro() {
+    const cuerpo = $("centro-avisos-cuerpo");
+    if (!cuerpo) return;
+    cuerpo.querySelectorAll("[data-centro-historico-filtro]")
+      .forEach((boton) => boton.addEventListener("click", () => {
+        centroAvisos.historicoFiltro =
+          boton.dataset.centroHistoricoFiltro;
+        centroAvisos.historicoDatos = null;
+        pintarCentroAvisos();
+        const activo = cuerpo.querySelector(
+          '[data-centro-historico-filtro="' +
+          centroAvisos.historicoFiltro + '"]');
+        if (activo) activo.focus({ preventScroll: true });
+        anunciar("Histórico de avisos: filtro " +
+          boton.textContent.trim() + ".");
+      }));
+    cuerpo.querySelectorAll("[data-centro-visto]").forEach((boton) =>
+      boton.addEventListener("click", () => accionEpisodioCentro(
+        rutaAvisos("/episodios/" +
+          encodeURIComponent(boton.dataset.centroVisto) + "/visto"))));
+    cuerpo.querySelectorAll("[data-centro-posponer]").forEach((boton) =>
+      boton.addEventListener("click", () => accionEpisodioCentro(
+        rutaAvisos("/episodios/" +
+          encodeURIComponent(boton.dataset.centroEpisodio) +
+          "/posponer"),
+        { datos: { hasta: boton.dataset.centroPosponer } })));
+    cuerpo.querySelectorAll("[data-centro-deshacer]").forEach((boton) =>
+      boton.addEventListener("click", () => accionEpisodioCentro(
+        rutaAvisos("/episodios/" +
+          encodeURIComponent(boton.dataset.centroDeshacer) +
+          "/deshacer-presentacion"))));
+    cuerpo.querySelectorAll("[data-centro-ver]").forEach((boton) =>
+      boton.addEventListener("click", () =>
+        verEnPanelCentro(boton.dataset.centroVer)));
+    cuerpo.querySelectorAll("[data-centro-fuentes]").forEach((boton) =>
+      boton.addEventListener("click", () => {
+        const dialogo = $("dialogo-centro-avisos");
+        if (dialogo && dialogo.open) dialogo.close();
+        const chipTarde = document.querySelector("[data-chip-tarde]");
+        const reloj = document.querySelector("[data-reloj-llegada]");
+        abrirDetalleFuentes(chipTarde || reloj ||
+          $("dashboard-avisos-chip"));
+      }));
+    cuerpo.querySelectorAll("[data-centro-ajustar],[data-centro-editar]")
+      .forEach((boton) => boton.addEventListener("click", () =>
+        abrirEditorDesdeReglaCentro(
+          boton.dataset.centroAjustar || boton.dataset.centroEditar,
+          boton)));
+    cuerpo.querySelectorAll("[data-centro-estado]").forEach((boton) =>
+      boton.addEventListener("click", async () => {
+        const regla = ((centroAvisos.datos || {})
+          .avisos_que_vigilas || [])
+          .find((r) => r.id === boton.dataset.centroEstado);
+        if (!regla) return;
+        const accion = regla.estado === "pausada"
+          ? "reactivar" : "pausar";
+        errorCentro("");
+        try {
+          const respuesta = await apiJson(
+            rutaAvisos("/reglas/" +
+              encodeURIComponent(regla.id) + "/" + accion),
+            "POST", {});
+          await refrescarCentroAvisos();
+          resultadoCentro((respuesta.declaracion ||
+            "Estado cambiado.") +
+            " Puedes deshacerlo con el botón contrario de su fila.");
+        } catch (error) {
+          errorCentro(error.message ||
+            "No se ha podido cambiar el estado del aviso.");
+        }
+      }));
+    cuerpo.querySelectorAll("[data-centro-borrar]").forEach((boton) =>
+      boton.addEventListener("click", () => {
+        centroAvisos.confirmandoBorrarId = boton.dataset.centroBorrar;
+        pintarCentroAvisos();
+        const confirmar = cuerpo.querySelector(
+          "[data-centro-borrar-confirmar]");
+        if (confirmar) confirmar.focus({ preventScroll: true });
+      }));
+    cuerpo.querySelectorAll("[data-centro-borrar-cancelar]")
+      .forEach((boton) => boton.addEventListener("click", () => {
+        centroAvisos.confirmandoBorrarId = null;
+        pintarCentroAvisos();
+      }));
+    cuerpo.querySelectorAll("[data-centro-borrar-confirmar]")
+      .forEach((boton) => boton.addEventListener("click", async () => {
+        errorCentro("");
+        try {
+          const respuesta = await api(
+            rutaAvisos("/reglas/" +
+              encodeURIComponent(boton.dataset.centroBorrarConfirmar) +
+              "?confirmar=true"), { method: "DELETE" });
+          centroAvisos.confirmandoBorrarId = null;
+          centroAvisos.deshacerToken =
+            respuesta.deshacer_token || null;
+          centroAvisos.deshacerProyectoId = estado.proyectoId;
+          await refrescarCentroAvisos();
+          resultadoCentro(respuesta.declaracion || "Aviso borrado.");
+          /* El foco trae el botón a la vista, junto al resultado
+             que lo promete (QA G4 P14): con preventScroll quedaba
+             enfocado fuera de vista tras las tarjetas. */
+          const deshacer = $("centro-deshacer-borrado");
+          if (deshacer && !deshacer.hidden) {
+            deshacer.scrollIntoView({ block: "nearest" });
+            deshacer.focus({ preventScroll: true });
+          }
+        } catch (error) {
+          errorCentro(error.message ||
+            "No se ha podido borrar el aviso.");
+        }
+      }));
+    /* El botón vive en el pie del diálogo, fuera del cuerpo que
+       se repinta: se enlaza una sola vez. */
+    const deshacerBorrado = $("centro-deshacer-borrado");
+    if (deshacerBorrado && !deshacerBorrado.dataset.enlazado) {
+      deshacerBorrado.dataset.enlazado = "1";
+      deshacerBorrado.addEventListener("click", async () => {
+        if (!centroAvisos.deshacerToken ||
+            centroAvisos.deshacerProyectoId !== estado.proyectoId) {
+          return;
+        }
+        try {
+          const respuesta = await apiJson(
+            rutaAvisos("/deshacer-borrado"), "POST",
+            { datos: { token: centroAvisos.deshacerToken } });
+          centroAvisos.deshacerToken = null;
+          centroAvisos.deshacerProyectoId = null;
+          await refrescarCentroAvisos();
+          resultadoCentro(respuesta.declaracion ||
+            "Borrado deshecho.");
+          /* El botón se esconde al deshacer: el foco no cae al
+             cuerpo de la página, va a «Cerrar» del mismo pie. */
+          const cerrar = $("centro-avisos-cerrar");
+          if (cerrar) cerrar.focus({ preventScroll: true });
+        } catch (error) {
+          errorCentro(error.message ||
+            "Ya no se puede deshacer ese borrado.");
+        }
+      });
+    }
+    cuerpo.querySelectorAll("[data-centro-resumen-visto]")
+      .forEach((boton) => boton.addEventListener("click", () =>
+        accionEpisodioCentro(rutaAvisos("/resumen/" +
+          encodeURIComponent(boton.dataset.centroResumenVisto) +
+          "/visto"))));
+    const sinSilencioCentro = $("centro-sin-silencio");
+    if (sinSilencioCentro) {
+      sinSilencioCentro.addEventListener("change", () => {
+        $("centro-silencio-desde").disabled =
+          sinSilencioCentro.checked;
+        $("centro-silencio-hasta").disabled =
+          sinSilencioCentro.checked;
+      });
+    }
+    const guardarSilencio = $("centro-guardar-silencio");
+    if (guardarSilencio) {
+      guardarSilencio.addEventListener("click", async () => {
+        const error = $("centro-silencio-error");
+        const sin = $("centro-sin-silencio").checked;
+        const desde = $("centro-silencio-desde").value || "";
+        const hasta = $("centro-silencio-hasta").value || "";
+        if (!sin && (!desde || !hasta || desde === hasta)) {
+          error.textContent = !desde || !hasta
+            ? "Pon las dos horas del silencio, o marca «sin silencio»."
+            : "El silencio no puede empezar y terminar a la " +
+              "misma hora: elige dos horas distintas o marca " +
+              "«sin silencio».";
+          (desde ? $("centro-silencio-hasta")
+            : $("centro-silencio-desde")).focus();
+          return;
+        }
+        error.textContent = "";
+        errorCentro("");
+        try {
+          const respuesta = await apiJson(
+            rutaAvisos("/silencio"), "PUT",
+            { datos: { silencio: sin ? null : { desde, hasta } } });
+          await refrescarCentroAvisos();
+          resultadoCentro(respuesta.declaracion ||
+            "Silencio guardado.");
+          const guardar = $("centro-guardar-silencio");
+          if (guardar) guardar.focus({ preventScroll: true });
+        } catch (e) {
+          error.textContent = e.message ||
+            "No se ha podido guardar el silencio.";
+        }
+      });
+    }
+    const nuevo = $("centro-nuevo-aviso");
+    if (nuevo) {
+      nuevo.addEventListener("click", () => {
+        const elegir = $("centro-elegir-indicador");
+        if (elegir) {
+          elegir.hidden = false;
+          const primero = elegir.querySelector("[data-centro-desde]");
+          if (primero) primero.focus({ preventScroll: true });
+        }
+      });
+    }
+    cuerpo.querySelectorAll("[data-centro-desde]").forEach((boton) =>
+      boton.addEventListener("click", () => {
+        const dialogo = $("dialogo-centro-avisos");
+        if (dialogo && dialogo.open) dialogo.close();
+        abrirEditorAviso(boton.dataset.centroDesde,
+          $("dashboard-avisos-chip"));
+      }));
+  }
+  function enlazarCentroAvisos() {
+    const chip = $("dashboard-avisos-chip");
+    const dialogo = $("dialogo-centro-avisos");
+    if (!chip || !dialogo || chip.dataset.enlazado) return;
+    chip.dataset.enlazado = "1";
+    arrancarSondeoChipAvisos();
+    chip.addEventListener("click", () => abrirCentroAvisos(chip));
+    /* Corrección 6 F8 G4 p.3: la trampa vive en el documento,
+       como catálogo/editor: si el foco ya cayó a BODY, el
+       keydown no llega al diálogo. Solo actúa abierto. */
+    document.addEventListener("keydown",
+      (evento) => tabularSinSaltoEn(dialogo, evento));
+    $("centro-avisos-cerrar").addEventListener("click", () => {
+      dialogo.close();
+    });
+    dialogo.addEventListener("close", () => {
+      anunciar("Centro de avisos cerrado.");
+      devolverFocoSinCaerEnBody(
+        centroAvisos.focoPrevio, "#dashboard-avisos-chip");
+    });
+  }
+
   /* ---------- F5 G2-G6 · Exportar/compartir esta vista ----------
      Ventana flotante A: PDF A4 apaisado + anexo (G2), imagen
      PNG documento en claro (G3, D5 A), HTML congelado autónomo
@@ -10901,16 +15708,38 @@ const PanelDashboard = (() => {
       sufijo;
   }
   function cuerpoExportarPanel(extra) {
+    /* Nivel del mapa mirado (corrección 5 F8 G4 p.18): vive
+       solo en PD.geoEstado y no viajaba a la foto, así que el
+       HTML salía en comunidades mirando provincias. Viajan
+       nivel y códigos por pieza mapa; el servidor los valida
+       contra los territorios y deriva los nombres. */
+    const nivelesMapa = piezas()
+      .filter((pieza) => pieza.datos &&
+        pieza.datos.tipo_grafico === "mapa" &&
+        pieza.datos.extras && pieza.datos.extras.geo &&
+        PD.geoEstado.has(pieza.id))
+      .map((pieza) => {
+        const estadoGeo = PD.geoEstado.get(pieza.id) || {};
+        return { pieza_id: pieza.id,
+          nivel: estadoGeo.nivel || "comunidad",
+          comunidad_codigo: estadoGeo.comunidad || null,
+          provincia_codigo: estadoGeo.provincia || null };
+      });
     return Object.assign({
       definicion: JSON.parse(JSON.stringify(definicion())),
       foto_comparada_id: comparacionFotoAbierta,
+      niveles_mapa: nivelesMapa,
     }, extra || {});
   }
-  function errorExportar(texto) {
+  function errorExportar(texto, enfocar) {
     const caja = $("exportar-error");
     if (!caja) return;
     caja.textContent = texto || "";
     caja.hidden = !texto;
+    /* F8 G4 (p.13): el error de preparación se anuncia (role
+       alert) y el foco va a él, no se queda en el título como
+       si el título fuera lo que hay que corregir. */
+    if (texto && enfocar) caja.focus({ preventScroll: false });
   }
   function formatoExportar() {
     const elegido = document.querySelector(
@@ -11023,8 +15852,10 @@ const PanelDashboard = (() => {
               exportacionPanel.nombrePrevistoSecuencia) return;
           exportacionPanel.nombrePrevisto = "";
           exportacionPanel.nombrePrevistoClave = "";
+          /* Corrección 11 F8 G4 p.13 (vecino): en llano, sin
+             «Failed to fetch» en la ventana de exportar. */
           nodo.textContent = "No se ha podido comprobar el " +
-            "nombre del archivo: " + error.message;
+            "nombre del archivo: " + detalleErrorLlano(error);
         }
       }, 350);
   }
@@ -11047,6 +15878,34 @@ const PanelDashboard = (() => {
       Boolean(incluir && incluir.checked &&
         !(confirmarPersonales && confirmarPersonales.checked));
     pintarNombrePrevistoExportar();
+  }
+  function abrirQuePrometeDesdeExportar() {
+    /* Corrección 6 G3 p.1: la ventana de exportar enlaza la casa
+       de los límites, no solo la menciona. La ventana es modal y
+       la casa vive en Ajustes y ayuda: se cierra sin exportar y
+       se llega a la casa con el foco en su resumen. Formato y
+       título quedan para reabrir en el mismo panel; la
+       preparación se vuelve a pedir, no se finge la anterior.
+       Generando no se cierra ni se aborta nada. */
+    if (exportacionPanel.trabajando) {
+      anunciar("La exportación se está generando: espera a que " +
+        "termine o cancélala antes de ir a «Qué promete " +
+        "ETLMaster».");
+      return;
+    }
+    const dialogo = $("dialogo-exportar-panel");
+    exportacionPanel.retornoCasa = {
+      panelId: PD.panel ? PD.panel.id : null,
+      formato: formatoExportar(),
+      titulo: ($("exportar-titulo") || {}).value || "",
+    };
+    formatoDatosExportar();
+    exportacionPanel.cierreAnunciado = true;
+    if (dialogo && dialogo.open) dialogo.close();
+    abrirQuePromete();
+    anunciar("Ventana de exportar cerrada sin exportar: estás en " +
+      "«Qué promete ETLMaster». Al volver al Dashboard, " +
+      "«Exportar» conserva el formato y el título que tenías.");
   }
   function pintarPreparacionExportar(datos, conservar) {
     exportacionPanel.preparacion = datos;
@@ -11093,9 +15952,15 @@ const PanelDashboard = (() => {
       lineas.push("<li>" + escapar(datos.alcance.declaracion || "") +
         "</li>");
     }
+    const botonCasaExportar =
+      ' <button type="button" class="boton secundario" ' +
+      'data-que-promete-exportar="1">Qué promete ETLMaster' +
+      "</button>";
     if (formato === "datos" && datos.detalle_datos) {
       lineas.push("<li>Datos del detalle completo filtrado: " +
-        escapar(datos.detalle_datos.declaracion || "") + "</li>");
+        escapar(datos.detalle_datos.declaracion || "") +
+        " El porqué del límite está en «Qué promete ETLMaster», " +
+        "en Ajustes y ayuda." + botonCasaExportar + "</li>");
     } else if (datos.detalle && datos.detalle.declaracion) {
       lineas.push("<li>" + (formato === "png"
         ? "Detalle declarado en la imagen, sin filas: "
@@ -11103,7 +15968,8 @@ const PanelDashboard = (() => {
           ? "Detalle como tabla de la muestra declarada, " +
             "con su total: "
           : "Detalle en el anexo: ") +
-        escapar(datos.detalle.declaracion) + "</li>");
+        escapar(datos.detalle.declaracion) + botonCasaExportar +
+        "</li>");
     }
     if (datos.comparacion_foto) {
       lineas.push("<li>" +
@@ -11135,7 +16001,18 @@ const PanelDashboard = (() => {
             "en la leyenda y en el anexo.</li>");
     const ocultadas = (datos.personales &&
       datos.personales.ocultadas) || [];
-    if (ocultadas.length) {
+    /* Lo preparado respeta el sí ya pedido (corrección QA
+       0.11.182 P6): si viene con incluidas, se declaran como
+       incluidas y la casilla nace marcada, nunca «sin
+       personales detectadas». */
+    const incluidas = (datos.personales &&
+      datos.personales.incluidas) || [];
+    const personales = ocultadas.concat(incluidas);
+    if (incluidas.length) {
+      lineas.push("<li>Personales incluidos porque se pidió " +
+        "expresamente: " + escapar(incluidas.join(", ")) +
+        ". Quien reciba el archivo los verá.</li>");
+    } else if (ocultadas.length) {
       lineas.push("<li>Personales ocultos por defecto: " +
         escapar(ocultadas.join(", ")) +
         (formato === "datos"
@@ -11144,10 +16021,22 @@ const PanelDashboard = (() => {
           : ". Un gráfico que agrupe una de esas columnas irá " +
             "sin imagen, con sus cifras exactas, para que la " +
             "imagen no enseñe lo oculto.") + "</li>");
-    } else {
+    } else if (!((datos.personales &&
+        datos.personales.candidatas) || []).length) {
       lineas.push("<li>Sin columnas personales detectadas por " +
         "nombre conocido; un nombre raro podría no caer en la " +
         "detección: revísalo antes de entregar el documento.</li>");
+    }
+    if (datos.compartir && datos.compartir.grafico_cruce &&
+        formato !== "datos") {
+      lineas.push("<li>" + escapar(datos.compartir.grafico_cruce) +
+        "</li>");
+    }
+    const candidatas = (datos.personales &&
+      datos.personales.candidatas) || [];
+    for (const candidata of candidatas) {
+      lineas.push("<li>" + escapar(
+        candidata.declaracion || candidata) + "</li>");
     }
     if (datos.compartir && datos.compartir.registro) {
       lineas.push("<li>" + escapar(datos.compartir.registro) +
@@ -11193,6 +16082,9 @@ const PanelDashboard = (() => {
         pintarPreparacionExportar(datos, true);
       });
     }
+    cuerpo.querySelectorAll("[data-que-promete-exportar]")
+      .forEach((boton) => boton.addEventListener(
+        "click", abrirQuePrometeDesdeExportar));
     const avisos = datos.avisos_datos || [];
     $("exportar-avisos").innerHTML = avisos.length
       ? '<div class="exportar-aviso"><strong>Antes de exportar, ' +
@@ -11205,11 +16097,11 @@ const PanelDashboard = (() => {
         "quien reciba el archivo verá el aviso y la fecha de " +
         "los datos escritos en el documento.</span></label></div>"
       : "";
-    $("exportar-personales").innerHTML = ocultadas.length
+    $("exportar-personales").innerHTML = personales.length
       ? '<label class="exportar-confirmar">' +
         '<input type="checkbox" id="exportar-incluir-personales">' +
         "<span>Incluir también las columnas personales (" +
-        escapar(ocultadas.join(", ")) +
+        escapar(personales.join(", ")) +
         ") en el documento que se enviará.</span></label>" +
         '<div class="exportar-aviso" id="exportar-confirmar-' +
         'personales-caja" hidden>' +
@@ -11217,7 +16109,7 @@ const PanelDashboard = (() => {
         '<input type="checkbox" id="exportar-confirmar-personales">' +
         "<span>Confirmo que quiero que salgan estos datos " +
         "personales en el documento: " +
-        escapar(ocultadas.join(", ")) +
+        escapar(personales.join(", ")) +
         ". Quien reciba el archivo los verá, y quedará " +
         "registrado que van incluidos, sin sus valores en " +
         "el registro.</span></label></div>"
@@ -11237,6 +16129,14 @@ const PanelDashboard = (() => {
     if (confirmarPersonales) confirmarPersonales.addEventListener(
       "change", actualizarBotonExportar);
     const titulo = $("exportar-titulo");
+    if (!antes && incluidas.length) {
+      const incluirCaja = $("exportar-incluir-personales");
+      if (incluirCaja) {
+        incluirCaja.checked = true;
+        const caja = $("exportar-confirmar-personales-caja");
+        if (caja) caja.hidden = false;
+      }
+    }
     if (antes) {
       titulo.value = antes.titulo;
       const viejosCaja = $("exportar-confirmar-viejos");
@@ -11269,10 +16169,21 @@ const PanelDashboard = (() => {
     if (nombrePrevisto) nombrePrevisto.textContent = "";
     $("exportar-avisos").innerHTML = "";
     $("exportar-personales").innerHTML = "";
-    $("exportar-titulo").value = (PD.panel && PD.panel.nombre) || "";
+    /* Retorno de la casa (corrección 6 G3 p.1): si se fue a «Qué
+       promete ETLMaster» desde esta ventana y se reabre en el
+       mismo panel, formato y título son los que se tenían; en
+       otro panel el retorno se descarta y nace como siempre. */
+    const retorno = exportacionPanel.retornoCasa;
+    exportacionPanel.retornoCasa = null;
+    const conservarRetorno = Boolean(retorno && PD.panel &&
+      retorno.panelId === PD.panel.id);
+    const formatoRetorno = conservarRetorno
+      ? retorno.formato : "pdf";
+    $("exportar-titulo").value = conservarRetorno
+      ? retorno.titulo : (PD.panel && PD.panel.nombre) || "";
     for (const radio of dialogo.querySelectorAll(
         'input[name="exportar-formato"]')) {
-      radio.checked = radio.value === "pdf";
+      radio.checked = radio.value === formatoRetorno;
     }
     /* Tras una exportación el diálogo se cierra generando y los
        inputs quedan deshabilitados: al reabrir se rehabilitan
@@ -11285,19 +16196,43 @@ const PanelDashboard = (() => {
     $("exportar-confirmar").disabled = true;
     $("exportar-cancelar").textContent = "Cancelar";
     abrirDialogoDashboard(dialogo);
-    $("exportar-titulo").focus({ preventScroll: true });
+    /* Primera parada útil y visible (p.2): el formato elegido,
+       con el diálogo arriba; antes el foco iba al título del
+       documento fuera del viewport. */
+    dialogo.scrollTop = 0;
+    const formatoElegido = dialogo.querySelector(
+      'input[name="exportar-formato"]:checked') ||
+      dialogo.querySelector('input[name="exportar-formato"]');
+    if (formatoElegido) {
+      formatoElegido.focus({ preventScroll: true });
+      formatoElegido.scrollIntoView({ block: "nearest" });
+    }
+    if (PD.panel && PD.proyectoId !== estado.proyectoId) {
+      /* F8 G4 (vecino QA G3): cambiar de proyecto y abrir
+         Exportar antes de que cargue su panel pedía la foto del
+         panel anterior contra el proyecto nuevo («Ese panel no
+         existe en este proyecto»). Se dice en llano y no se
+         prepara nada con el panel viejo. */
+      $("exportar-incluye-cuerpo").innerHTML =
+        "<p>El panel de este proyecto aún se está cargando.</p>";
+      errorExportar("Espera a que el panel termine de cargar y " +
+        "vuelve a abrir «Exportar»: no se ha generado nada.", true);
+      anunciar("El panel de este proyecto aún se está cargando: " +
+        "espera a que termine y vuelve a abrir «Exportar».");
+      return;
+    }
     if (!PD.panel || PD.blancoSinGuardar) {
       $("exportar-incluye-cuerpo").innerHTML =
         "<p>Este panel aún no está guardado.</p>";
       errorExportar("Guarda primero el panel (Guardar y salir) y " +
-        "después expórtalo: no se ha generado nada.");
+        "después expórtalo: no se ha generado nada.", true);
       return;
     }
     if (!piezas().length) {
       $("exportar-incluye-cuerpo").innerHTML =
         "<p>Este panel no tiene piezas.</p>";
       errorExportar("Este panel no tiene piezas: añade alguna " +
-        "antes de exportar su vista. No se ha generado nada.");
+        "antes de exportar su vista. No se ha generado nada.", true);
       return;
     }
     const secuencia = ++exportacionPanel.secuencia;
@@ -11305,7 +16240,6 @@ const PanelDashboard = (() => {
       "<p>Comprobando qué incluye…</p>";
     $("exportar-estado").textContent =
       "Comprobando qué incluye la exportación…";
-    anunciar("Comprobando qué incluye la exportación…");
     try {
       const datos = await apiJson(
         rutaExportarPanel("/preparar-exportacion"), "POST",
@@ -11313,7 +16247,7 @@ const PanelDashboard = (() => {
       if (secuencia !== exportacionPanel.secuencia || !dialogo.open) {
         return;
       }
-      pintarPreparacionExportar(datos);
+      pintarPreparacionExportar(datos, conservarRetorno);
       anunciar("Exportar esta vista como documento: revisa qué " +
         "incluye y pulsa «" + botonFormatoExportar() + "».");
     } catch (error) {
@@ -11323,10 +16257,12 @@ const PanelDashboard = (() => {
       $("exportar-incluye-cuerpo").innerHTML =
         "<p>No se ha podido comprobar qué incluye.</p>";
       $("exportar-estado").textContent = "";
-      errorExportar(error.message + " Corrige lo que dice y " +
-        "vuelve a abrir «Exportar»; tu vista queda como estaba.");
-      anunciar("No se ha podido preparar la exportación: " +
-        error.message);
+      /* Corrección 11 F8 G4 p.13 (vecino): mismo llano que
+         el fallo de generación, sin texto técnico crudo. */
+      errorExportar("No se ha podido comprobar qué incluye: " +
+        detalleErrorLlano(error) +
+        " Vuelve a abrir «Exportar»; tu vista queda como estaba.",
+        true);
     }
   }
   function capturarGraficoEnClaro(grafico) {
@@ -11626,11 +16562,18 @@ const PanelDashboard = (() => {
     const control = new AbortController();
     exportacionPanel.control = control;
     dialogo.setAttribute("aria-busy", "true");
+    $("exportar-cancelar").textContent = "Cancelar la exportación";
+    /* Corrección 10 F8 G4 p.2/3: el foco va visible a «Cancelar
+       la exportación» ANTES de deshabilitar inputs y confirmar.
+       Deshabilitar el botón enfocado («Exportar HTML» y demás
+       formatos) echaba el foco a BODY durante «Generando…», sin
+       foco visible y fuera de la trampa; Escape cancelaba y el
+       foco seguía en BODY hasta pulsar Tab. */
+    enfocarVisible($("exportar-cancelar"));
     for (const nodo of dialogo.querySelectorAll(
         "input, #exportar-confirmar")) {
       nodo.disabled = true;
     }
-    $("exportar-cancelar").textContent = "Cancelar la exportación";
     $("exportar-estado").textContent = formato === "png"
       ? "Generando la imagen PNG… Puedes cancelar; no se " +
         "descargará nada hasta que termine."
@@ -11679,9 +16622,16 @@ const PanelDashboard = (() => {
       if (!respuesta.ok) {
         const datos = await respuesta.json().catch(() => null);
         const texto = datos && (datos.detalle || datos.detail);
-        throw new Error(texto && typeof texto === "string" ? texto
+        /* Corrección 11 F8 G4 p.13: el estado viaja con el
+           error para enseñar solo el detalle llano de un
+           rechazo del servidor (4xx); un 5xx no enseña su
+           texto técnico. */
+        const fallo = new Error(texto && typeof texto === "string"
+          ? texto
           : "Algo ha fallado y no se ha generado " +
             nombreFormato + ". Inténtalo de nuevo.");
+        fallo.estadoHttp = respuesta.status;
+        throw fallo;
       }
       const cabecera = respuesta.headers.get(
         "Content-Disposition") || "";
@@ -11696,8 +16646,38 @@ const PanelDashboard = (() => {
             ? (formatoDatos === "xlsx" ? "panel.xlsx"
               : "panel.csv")
             : "panel.pdf");
+      /* Progreso B solo medido (corrección G2 p.8): bytes de
+         verdad recibidos y porcentaje solo si el total viaja en
+         Content-Length; nada estimado durante la generación. */
+      let blob;
+      const totalBytes = Number(
+        respuesta.headers.get("Content-Length")) || 0;
+      if (respuesta.body && respuesta.body.getReader) {
+        const lector = respuesta.body.getReader();
+        const trozos = [];
+        let recibidos = 0;
+        for (;;) {
+          const { done, value } = await lector.read();
+          if (done) break;
+          trozos.push(value);
+          recibidos += value.length;
+          $("exportar-estado").textContent =
+            "Recibiendo el archivo: " +
+            recibidos.toLocaleString("es-ES") + " bytes" +
+            (totalBytes
+              ? " de " + totalBytes.toLocaleString("es-ES") +
+                " (" + Math.floor(recibidos * 100 / totalBytes) +
+                " % medido)"
+              : "") + ". Puedes cancelar; no se descargará " +
+            "nada hasta que termine.";
+        }
+        blob = new Blob(trozos, {
+          type: respuesta.headers.get("Content-Type") || "" });
+      } else {
+        blob = await respuesta.blob();
+      }
       const enlace = document.createElement("a");
-      enlace.href = URL.createObjectURL(await respuesta.blob());
+      enlace.href = URL.createObjectURL(blob);
       enlace.download = nombre;
       document.body.appendChild(enlace);
       enlace.click();
@@ -11746,10 +16726,18 @@ const PanelDashboard = (() => {
           "nada.");
       } else {
         $("exportar-estado").textContent = "";
-        errorExportar(error.message + " Tu vista queda como " +
-          "estaba; corrige lo que dice y vuelve a intentarlo.");
-        anunciar("No se ha podido generar " + nombreFormato +
-          ": " + error.message);
+        /* Corrección 10 F8 G4 p.2/3/13: el error de generación
+           recibe el foco visible, como el de preparación.
+           Corrección 11 p.13: en llano español con qué hacer,
+           sin «Failed to fetch» ni texto técnico: sin
+           respuesta o con fallo del servidor se dice qué
+           comprobar; el detalle llano de un rechazo (4xx) se
+           enseña tal cual, que ya dice qué corregir. */
+        const textoError = "No se ha podido generar " +
+          nombreFormato + ": " + detalleErrorLlano(error) +
+          " No se ha descargado nada y tu vista queda como estaba.";
+        errorExportar(textoError, true);
+        anunciar(textoError);
       }
     } finally {
       exportacionPanel.trabajando = false;
@@ -11760,6 +16748,16 @@ const PanelDashboard = (() => {
       }
       $("exportar-cancelar").textContent = "Cancelar";
       if (dialogo.open) actualizarBotonExportar();
+      /* Corrección 10 F8 G4 p.2/3: guarda anti-BODY. Cancelado
+         o hecho el foco ya está visible (Cancelar o «Exportar»
+         al cerrar); si por cualquier vía quedó en BODY con el
+         diálogo abierto, vuelve visible a «Cancelar» sin
+         necesitar Tab para recuperarlo. */
+      if (dialogo.open &&
+          (!document.activeElement ||
+           document.activeElement === document.body)) {
+        enfocarVisible($("exportar-cancelar"));
+      }
     }
   }
   function enlazarExportarPanel() {
@@ -11858,6 +16856,40 @@ const PanelDashboard = (() => {
     document.addEventListener("click", (evento) => {
       if (!evento.target.closest(".menu-flotante")) cerrarMenus();
     });
+    /* F8 G4 (2.4.11): tabular fuera de un menú abierto lo cierra,
+       para que el foco nunca quede tapado bajo el flotante
+       (propuestas tapaba «Comprobar R» y «De dónde sale»). El
+       foco sigue su camino; no se devuelve ni se atrapa. */
+    document.addEventListener("focusin", (evento) => {
+      if (PD.menuAbiertoId) {
+        const menu = $("menu-dashboard-" + PD.menuAbiertoId);
+        const dentro = menu && menu.contains(evento.target);
+        const enAbridor = PD.menuAbiertoPor &&
+          (PD.menuAbiertoPor === evento.target ||
+           PD.menuAbiertoPor.contains(evento.target));
+        if (!dentro && !enAbridor) cerrarMenus();
+      }
+      if (PD.filtrosAbiertos.size &&
+          !evento.target.closest(".filtro-categoria")) {
+        cerrarFiltrosCategoria();
+      }
+    });
+    /* Foco dentro de viewport en diálogos con scroll propio
+       (corrección 3 F8 G4 p.2/3): al ciclar Tab en Exportar o
+       en el editor/centro de avisos, el enfocado se trae a la
+       vista dentro de su diálogo, sin mover la página. */
+    document.addEventListener("focusin", (evento) => {
+      const destino = evento.target;
+      if (!destino || !destino.closest ||
+          !destino.closest("#dialogo-exportar-panel, " +
+            "#dialogo-aviso-editor, #dialogo-centro-avisos")) return;
+      const caja = destino.getBoundingClientRect();
+      if (caja.bottom < 0 || caja.top > window.innerHeight ||
+          caja.right < 0 || caja.left > window.innerWidth) {
+        destino.scrollIntoView({ block: "center",
+          inline: "nearest", behavior: "instant" });
+      }
+    });
     $("dashboard-arranque").addEventListener("click", () =>
       componerDesdeSalida(null));
     const botonConfirmarAct = $("actualizar-ahora-confirmar");
@@ -11883,7 +16915,20 @@ const PanelDashboard = (() => {
         anunciar("Actualización cancelada: no se ha traído ni " +
           "recalculado nada.");
         const boton = document.querySelector("[data-actualizar-ahora]");
-        if (boton) boton.focus({ preventScroll: true });
+        if (boton) enfocarVisible(boton);
+      });
+    /* Corrección 9 F8 G4 p.3: Escape en «Actualizar ahora» hace
+       lo mismo que su botón Cancelar (limpia las contraseñas,
+       anuncia y devuelve el foco); cerrar por el cancel nativo
+       sin más dejaba las contraseñas en los campos. */
+    $("dialogo-actualizar-ahora").addEventListener("cancel",
+      (evento) => {
+        evento.preventDefault();
+        cerrarDialogoActualizar();
+        anunciar("Actualización cancelada: no se ha traído ni " +
+          "recalculado nada.");
+        const boton = document.querySelector("[data-actualizar-ahora]");
+        if (boton) enfocarVisible(boton);
       });
     const botonLlegadaAct = $("actualizar-ahora-llegada");
     if (botonLlegadaAct) botonLlegadaAct.addEventListener(
@@ -11893,6 +16938,13 @@ const PanelDashboard = (() => {
       });
     const botonEjecutar = $("dashboard-ejecutar");
     if (botonEjecutar) botonEjecutar.addEventListener("click", () => {
+      /* Corrección 10 F8 G4 p.2/3 (vecino): con aria-disabled el
+         clic en curso se rechaza en llano, sin reejecutar. */
+      if (botonEjecutar.getAttribute("aria-disabled") === "true") {
+        anunciar("Ya se está ejecutando o actualizando: espera " +
+          "a que termine.");
+        return;
+      }
       if (typeof ejecutarTransformacion === "function") {
         ejecutarTransformacion();
       }
@@ -11926,10 +16978,96 @@ const PanelDashboard = (() => {
     $("modificar-borrar-todo").addEventListener("click", borrarTodoPanel);
     $("procedencia-flotante-cerrar").addEventListener("click",
       cerrarProcedencia);
-    $("dashboard-procedencia-flotante").addEventListener("keydown",
-      atraparTabProcedencia);
+    /* Procedencia/fuentes y menús atrapan en el manejador
+       común de abajo (corrección 7 F8 G4 p.3), con prioridad
+       por capas y cediendo ante un modal abierto encima. */
+    $("dialogo-exportar-panel").addEventListener("keydown",
+      (evento) => atraparTabEn($("dialogo-exportar-panel"), evento));
+    /* Corrección 5 F8 G4 p.2/3: «Añadir una pieza» sin parada
+       BODY invisible en el ciclo Tab (misma trampa que el
+       centro de avisos; Escape y retorno exactos intactos). */
+    document.addEventListener("keydown",
+      (evento) => tabularSinSaltoEn(
+        $("dialogo-catalogo-dashboard"), evento));
+    /* Corrección 6 F8 G4 p.3: «Salir sin guardar» pasaba por
+       BODY entre «Descartar y salir» y «Seguir editando» en Tab
+       y Mayús+Tab. Auditoría de la misma pieza: confirmar,
+       historial, plantillas y actualizar-ahora tampoco tenían
+       trampa y el ciclo nativo les dejaba la misma parada
+       invisible. Misma trampa del centro: Tab/Mayús+Tab entre
+       controles reales envolviendo, sin BODY, entrada, Escape
+       y retorno exactos intactos. Exportar, detalle-cifra y
+       protección ya tenían la suya y cumplen: no se tocan. */
+    for (const idDialogo of ["dialogo-salir-sin-guardar",
+                             "dialogo-confirmar-dashboard",
+                             "dialogo-historial-panel",
+                             "dialogo-plantillas-panel",
+                             "dialogo-actualizar-ahora"]) {
+      document.addEventListener("keydown",
+        (evento) => tabularSinSaltoEn($(idDialogo), evento));
+    }
+    /* Corrección 7 F8 G4 p.3/19: inventario entero de
+       flotantes sin <dialog> modal, una trampa común con
+       prioridad por capas. Con un modal abierto manda su
+       trampa (confirmar sobre el editor, detalle sobre la
+       ampliada) y aquí no se toca nada; si no, Tab envuelve
+       dentro de la capa abierta sin pasar por BODY ni por la
+       página de detrás: vista ampliada/pantalla completa,
+       editor «Modificar pieza», procedencia/fuentes/histórico,
+       comparar, guía expandida (minimizada va en flujo, sin
+       trampa), menú abierto y filtro de categoría. Escape y
+       retorno exacto de cada capa, como ya estaban. */
+    document.addEventListener("keydown", (evento) => {
+      if (evento.key !== "Tab" || evento.defaultPrevented) return;
+      if (document.querySelector("dialog:modal")) return;
+      const ampliada = document.querySelector(
+        ".pieza-dashboard.vista-ampliada") ||
+        (document.fullscreenElement &&
+         document.fullscreenElement.classList &&
+         document.fullscreenElement.classList.contains(
+           "pieza-dashboard")
+          ? document.fullscreenElement : null);
+      if (ampliada) { tabularSinSaltoEn(ampliada, evento); return; }
+      const inspector = $("dialogo-modificar-pieza");
+      if (inspector && inspector.open) {
+        tabularSinSaltoEn(inspector, evento); return;
+      }
+      const procedencia = $("dashboard-procedencia-flotante");
+      if (procedencia && !procedencia.hidden) {
+        tabularSinSaltoEn(procedencia, evento); return;
+      }
+      if (PD.compararAbierta) {
+        const ventana = document.querySelector(
+          "[data-comparar-ventana]:not([hidden])");
+        if (ventana) { tabularSinSaltoEn(ventana, evento); return; }
+      }
+      const guia = $("dashboard-guia");
+      if (guia && !guia.hidden && !PD.guiaMinimizada) {
+        tabularSinSaltoEn(guia, evento); return;
+      }
+      if (PD.menuAbiertoId) {
+        const menu = $("menu-dashboard-" + PD.menuAbiertoId);
+        if (menu && !menu.hidden) {
+          tabularSinSaltoEn(menu, evento); return;
+        }
+      }
+      if (PD.filtrosAbiertos.size) {
+        const panel = document.querySelector(
+          ".filtro-categoria-panel:not([hidden])");
+        const zonaFiltro = panel &&
+          panel.closest(".filtro-categoria");
+        if (zonaFiltro) tabularSinSaltoEn(zonaFiltro, evento);
+      }
+    });
     $("dashboard-deshacer").addEventListener("click", deshacer);
+    const botonAccesibilidad = $("dashboard-accesibilidad");
+    if (botonAccesibilidad) {
+      botonAccesibilidad.addEventListener("click",
+        abrirDeclaracionAccesibilidad);
+    }
     enlazarExportarPanel();
+    enlazarEditorAviso();
+    enlazarCentroAvisos();
     $("dashboard-nombre-panel").addEventListener("change", (evento) => {
       const nombre = evento.target.value.trim();
       if (!nombre) return;
@@ -11976,16 +17114,46 @@ const PanelDashboard = (() => {
           "#dialogo-detalle-cifra[open]");
         if (dialogoAbierto) {
           /* Esc cierra el catálogo (y demás diálogos del panel)
-             siempre, sin depender del cancel nativo. */
+             siempre, sin depender del cancel nativo.
+             Corrección 7 F8 G4 p.3: el retorno es a quien lo
+             abrió (historial volvía a «Añadir una pieza» en vez
+             de a «Restaurar una versión…»); «Añadir» solo como
+             respaldo del catálogo en edición. */
           evento.preventDefault();
+          const abridor = dialogoAbierto._focoAbridor;
           dialogoAbierto.close();
-          const destino = $("dashboard-anadir");
-          if (destino && PD.editando) destino.focus({ preventScroll: true });
+          const destino = destinoRetornoDialogo(abridor) ||
+            (PD.editando ? $("dashboard-anadir") : null);
+          if (destino) enfocarVisible(destino);
+          else devolverFocoSinCaerEnBody(abridor, null);
           return;
         }
+        /* Corrección 7 F8 G4 p.3: con un modal abierto encima
+           (confirmar «Borrar todo» sobre el editor, salir sin
+           guardar, aviso, exportar…), Escape es suyo y no cierra
+           las capas de debajo: antes cerraba también el editor y
+           el foco caía a BODY. Corrección 9: el Escape del modal
+           lo despacha el manejador central de interfaz.html en
+           captura (su cancel, igual que Cancelar, con retorno
+           exacto) y no llega aquí; esta guarda queda de respaldo. */
+        if (document.querySelector("dialog:modal")) return;
         const procedencia = $("dashboard-procedencia-flotante");
         if (procedencia && !procedencia.hidden) {
+          /* Corrección 10 F8 G4 p.3 (vecino QA): con la
+             comparación contra foto abierta dentro de la
+             procedencia, Escape cierra solo esa capa superior y
+             la procedencia sigue; el siguiente Escape ya la
+             cierra con su retorno de siempre. */
+          if (salirComparacionFoto(procedencia)) return;
           cerrarProcedencia();
+          return;
+        }
+        /* Corrección 9 F8 G4 p.3: comparar cierra con Escape en
+           la cadena común, no solo con el foco dentro de su
+           ventana; retorno a su botón-resumen, igual que
+           Cancelar. */
+        if (PD.compararAbierta && PD.cerrarComparar) {
+          PD.cerrarComparar();
           return;
         }
         const inspector = $("dialogo-modificar-pieza");
@@ -12003,10 +17171,10 @@ const PanelDashboard = (() => {
           anunciar("Has salido de la vista ampliada.");
           return;
         }
-        /* La visita guiada no se salta de inmediato, tampoco con
-           Escape: serie breve de Siguiente hasta Terminar. */
-        const guia = $("dashboard-guia");
-        if (guia && !guia.hidden) return;
+        /* F8 G4: la guía no se salta con Escape, pero tampoco
+           consume el Escape de las capas abiertas encima: con la
+           guía minimizada (pastilla visible) los menús no se
+           cerraban ni devolvían el foco. Menú y filtro van antes. */
         if (PD.menuAbiertoId) {
           cerrarMenus(true);
           return;
@@ -12017,6 +17185,16 @@ const PanelDashboard = (() => {
           devolverFocoSinCaerEnBody(document.querySelector(
             '[data-filtro-categoria-boton="' +
             CSS.escape(columna) + '"]'), null);
+          return;
+        }
+        /* Corrección 9 F8 G4 p.3/15: la guía expandida es la
+           capa que queda y Escape la minimiza, igual que su
+           botón Minimizar (no la salta: «Mostrar» vuelve al
+           mismo paso y recibe el foco). Las capas de encima ya
+           consumieron su Escape antes en esta cadena. */
+        const guia = $("dashboard-guia");
+        if (guia && !guia.hidden && !PD.guiaMinimizada) {
+          minimizarGuia();
           return;
         }
         cerrarMenus();
@@ -12043,7 +17221,12 @@ const PanelDashboard = (() => {
       }
       if (document.querySelector("dialog[open]")) return;
       if (evento.key.toLowerCase() === "e" && !evento.ctrlKey &&
-          !evento.altKey && !evento.metaKey) { editar.click(); }
+          !evento.altKey && !evento.metaKey) {
+        /* E editando sale guardando (retorno a «Editar ▾»);
+           sin editar entra con foco en la barra de edición. */
+        if (PD.editando) editar.click();
+        else entrarEdicion(true);
+      }
       else if (evento.key === "+" && PD.editando) { abrirCatalogo(); }
       else if (evento.key === "Delete" && PD.editando &&
           piezaDelAtajo()) {
@@ -12141,7 +17324,9 @@ const PanelDashboard = (() => {
         ultimaSalidaCompleta = Date.now();
         const icono = tarjetaPantallaCompleta.querySelector("[data-completa]");
         tarjetaPantallaCompleta = null;
-        if (icono) icono.focus({ preventScroll: true });
+        /* Corrección 6 F8 G4 p.3: el icono que amplió vuelve
+           enfocado y dentro de viewport (quedaba en y=3979). */
+        if (icono) enfocarVisible(icono);
       }
       requestAnimationFrame(() => {
         for (const grafico of PD.graficos) {
@@ -12194,10 +17379,75 @@ const PanelDashboard = (() => {
        salir a otra etapa y volver el chip vuelve a salir. */
     PD.avisoFiltrosVisto = null;
     PD.avisoFiltrosAnunciado = null;
+    /* Fuente tarde: una vez por entrada (corrección 8 p.14),
+       en su región viva propia: el recálculo y la foto
+       automática que compiten al entrar escriben en la general
+       y no la pisan. Si el dato aún no ha llegado, el recálculo
+       o la cabecera lo completan una sola vez. */
+    tardeAnunciadaEnVisita = null;
+    const zonaTarde = $("anuncio-fuente-tarde");
+    if (zonaTarde) zonaTarde.textContent = "";
     if (PD.panel) pintarFiltros();
+    if (PD.panel) anunciarFuenteTardePendiente();
     reanudarActualizacionSiEnCurso();
   }
+  function iniciarUmbralEsqueleto() {
+    /* Umbral D3 de la primera pintura (corrección 2 G2 p.3):
+       400 ms desde el inicio de la carga sin enseñar esqueleto;
+       al cumplirse, las piezas que sigan calculando enseñan su
+       forma y su texto en su hueco (antes de 1 s del clic). El
+       token impide que un temporizador de una carga anterior
+       repinte el panel nuevo (p.14). */
+    const secuencia = ++PD.umbralEsqueletoSeq;
+    PD.umbralEsqueletoHasta = Date.now() + UMBRAL_ESQUELETO_MS;
+    setTimeout(() => {
+      if (secuencia !== PD.umbralEsqueletoSeq || !PD.panel) return;
+      piezas().filter((pieza) => pieza.datos &&
+        pieza.datos.calculando).forEach((pieza) =>
+        repintarPieza(pieza));
+    }, UMBRAL_ESQUELETO_MS);
+  }
+  function cargarPiezasCalculando() {
+    /* Primera pintura por pieza (corrección G2 p.4/p.13): el
+       armazón ya está pintado con cada pieza calculando en su
+       hueco; cada cifra llega por su propia petición.
+       Corrección 5 G3 p.9: el armazón marca calculando las
+       piezas de TODOS los paneles y solo se pedían las del
+       activo al abrir; al cambiar de pestaña nadie pedía las
+       del panel nuevo y quedaban en esqueleto sin petición, sin
+       aviso de espera y sin cifra. Ahora todo panel que se
+       pinta calculando pide sus cifras (pintarTodo), con guardia
+       por panel para no duplicar la carga ni superarse la
+       secuencia entre repintados. */
+    if (!PD.panel) return Promise.resolve(false);
+    const ids = piezas().filter((pieza) =>
+      pieza.datos && pieza.datos.calculando).map((pieza) => pieza.id);
+    if (!ids.length) return Promise.resolve(true);
+    const enCurso = PD.cargaPiezasEnCurso;
+    if (enCurso && enCurso.panelId === PD.panel.id) {
+      return enCurso.promesa;
+    }
+    const carga = { panelId: PD.panel.id, promesa: null };
+    carga.promesa = recalcularAfectadas(ids, "Dashboard listo",
+      { abortarAnterior: true })
+      .finally(() => {
+        if (PD.cargaPiezasEnCurso === carga) {
+          PD.cargaPiezasEnCurso = null;
+        }
+      });
+    PD.cargaPiezasEnCurso = carga;
+    return carga.promesa;
+  }
+  function hayPiezasCalculando() {
+    return Boolean(PD.panel && piezas().some((pieza) =>
+      (pieza.datos && pieza.datos.calculando) ||
+      PD.actualizando.has(pieza.id)));
+  }
   return { pintar, cargarCalidad, limpiarParaProyecto, MODOS,
-    pintarBandaR, alEntrarDashboard };
+    pintarBandaR, alEntrarDashboard, pintarEsqueleto,
+    marcarEsperaLarga, pintarErrorEspera, ESPERA_LARGA_MS,
+    cargarPiezasCalculando, hayPiezasCalculando,
+    iniciarUmbralEsqueleto, UMBRAL_ESQUELETO_MS,
+    abrirQuePromete };
 })();
 window.PanelDashboard = PanelDashboard;

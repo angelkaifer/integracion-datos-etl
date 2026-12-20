@@ -12,11 +12,12 @@ import contextvars
 import html
 import logging
 import os
+import re
 import secrets
 import threading
 import unicodedata
 from dataclasses import asdict, is_dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import quote
@@ -41,8 +42,16 @@ from etlmaster.formatos import (
     bytes_para_cuota,
     cargar_json_sin_duplicadas,
 )
+from etlmaster.llaves import ErrorPurgaLlaves
 from etlmaster.persistencia import MENSAJE_SIN_ESPACIO, ErrorEspacioDisco, es_error_espacio
+from etlmaster.registro import (
+    actor_cuenta,
+    declaracion_retencion_registro,
+    fijar_actor_registro,
+    retirar_actor_registro,
+)
 from etlmaster.servidor import ErrorServidor, token_csrf
+from etlmaster.validaciones import TextoNoSanoError, texto_sano
 
 _RUTA_INTERFAZ = Path(__file__).with_name("interfaz.html")
 _RUTA_INTER = Path(__file__).with_name("activos") / "inter-variable.woff2"
@@ -156,7 +165,14 @@ class FotoExportacionEntrada(BaseModel):
     definicion: dict[str, Any] | None = None
     confirmar_datos_viejos: bool = False
     incluir_personales: bool = False
+    # Marcado se rechaza en llano: exportar no guarda llaves (G4.1).
+    guardar_llave: bool = False
     foto_comparada_id: str | None = None
+    # Nivel del mapa mirado por pieza (corrección 5 F8 G4
+    # p.18): nivel y códigos; el servicio los valida contra
+    # los territorios reales y deriva los nombres.
+    niveles_mapa: list[dict[str, Any]] = Field(
+        default_factory=list, max_length=60)
 
 
 class ImagenGraficoEntrada(BaseModel):
@@ -210,6 +226,48 @@ class NombrePrevistoExportacionEntrada(FotoExportacionEntrada):
         default="pdf", pattern="^(pdf|png|html|csv|xlsx)$")
 
 
+class MarcasPersonalesEntrada(BaseModel):
+    """Cuerpo de confirmar marcas de personales en lote (F7 G1).
+
+    Cada marca dice columna, estado (personal/se_puede_ensenar) y
+    origen; destapar lo que hoy se oculta exige
+    ``confirmar_ensenar`` expreso y el servidor lo exige igual.
+    """
+
+    marcas: list[dict[str, Any]]
+    confirmar_ensenar: bool = False
+
+
+class MarcaPersonalEntrada(BaseModel):
+    """Cuerpo de cambiar una sola marca de personal (F7 G1)."""
+
+    columna: str = Field(min_length=1, max_length=200)
+    estado: str = Field(min_length=1, max_length=50)
+    origen: str = "puesta_a_mano"
+    confirmar_ensenar: bool = False
+
+
+class AsistenteProteccionEntrada(BaseModel):
+    """Cuerpo de terminar/saltar el asistente (F7 G6, D9 A).
+
+    Resultado cerrado y pasos saltados cerrados; saltar no
+    confirma nada y queda declarado en la tarjeta de Ajustes.
+    """
+
+    resultado: str = Field(min_length=1, max_length=50)
+    pasos_saltados: list[str] = []
+
+
+class GuiaProyectoEntrada(BaseModel):
+    """Cuerpo de minimizar/terminar la visita guiada (F8 G5 P4).
+
+    Resultado cerrado; memoria por proyecto, sin valores
+    personales y sin bloquear repetirla a petición.
+    """
+
+    resultado: str = Field(min_length=1, max_length=50)
+
+
 class CadenciaFuenteEntrada(BaseModel):
     """Cuerpo de declarar la cadencia de una fuente (F4 G3, D1 A).
 
@@ -224,17 +282,35 @@ class CadenciaFuenteEntrada(BaseModel):
 
 
 class ContrasenaFuenteEntrada(BaseModel):
-    """Contraseña de una BD de servidor, pedida en el momento (G4).
+    """Contraseña de una BD, pedida en el momento al actualizar.
 
     Viaja solo en el cuerpo de la petición inicial, asociada por
-    nombre visible y tabla (el id técnico no viaja); no se guarda,
-    no se devuelve y no queda en registros. ``contrasena`` nula o
-    ausente deja esa fuente sin tocar y declarada.
+    nombre visible y tabla (el id técnico no viaja); la tecleada
+    no se guarda, no se devuelve y no queda en registros. Sin
+    teclear, se usa la llave ya guardada de la fuente si la tiene
+    (llavero en local, cifrada por cuenta en servidor).
+    ``contrasena`` nula o ausente y sin llave guardada deja esa
+    fuente sin tocar y declarada. ``guardar_llave`` marcado se
+    rechaza en llano: al actualizar la tecleada no se guarda;
+    solo al cargar con su casilla o en Ajustes, «Llaves de
+    fuentes» (G4.1).
     """
 
     nombre: str = Field(min_length=1, max_length=500)
     tabla: str = Field(default="", max_length=500)
     contrasena: str | None = Field(default=None, max_length=2000)
+    guardar_llave: bool = False
+
+
+class LlaveFuenteEntrada(BaseModel):
+    """Llave de una fuente para guardarla desatendida (G4.1).
+
+    Viaja solo en el cuerpo de esta petición: el valor no se
+    devuelve nunca, ni queda en registros; en local vive en el
+    llavero del sistema y en servidor cifrado por cuenta.
+    """
+
+    llave: str = Field(min_length=1, max_length=2000)
 
 
 class ActualizarAhoraEntrada(BaseModel):
@@ -249,12 +325,53 @@ class ActualizarAhoraEntrada(BaseModel):
     contrasenas: list[ContrasenaFuenteEntrada] = Field(
         default_factory=list, max_length=50)
     solo_recalcular: bool = False
+    # Marcado se rechaza en llano, nunca se ignora (G4.1).
+    guardar_llave: bool = False
+
+
+class ReglaAvisoEntrada(BaseModel):
+    """Cuerpo de crear/editar una regla de aviso (F6 G1).
+
+    La regla viaja como documento y la valida el servicio en el
+    borde con errores en llano; aquí solo se exige su forma general.
+    """
+
+    regla: dict[str, Any]
+    confirmar_duplicada: bool = False
+
+
+class PropuestaAvisoEntrada(BaseModel):
+    """Cuerpo de pedir propuesta de umbral/importancia (no guarda)."""
+
+    datos: dict[str, Any]
+
+
+class VistaPreviaAvisoEntrada(BaseModel):
+    """Cuerpo de vista previa: regla sin guardar o una guardada."""
+
+    regla: dict[str, Any] | None = None
+    regla_id: str | None = None
 
 
 class CopiarPanelEntrada(BaseModel):
     """Cuerpo de copiar un panel a otro proyecto."""
 
     proyecto_destino_id: str
+
+
+class DestinoCarpetaEntrada(BaseModel):
+    """Destino carpeta declarado por programación (G2.2, D1).
+
+    Carpeta completa (en servidor, del servidor y contenida en la
+    cuenta), salida del proyecto y formato de F5 (CSV, Excel o
+    HTML congelado). Personales ocultos por defecto; incluirlos
+    solo con sí expreso. El servicio lo valida en llano.
+    """
+
+    carpeta: str = Field(min_length=1, max_length=1000)
+    salida_id: str = Field(min_length=1, max_length=200)
+    formato: str = Field(default="csv", max_length=20)
+    incluir_personales: bool = False
 
 
 class ProgramacionEntrada(BaseModel):
@@ -268,14 +385,33 @@ class ProgramacionEntrada(BaseModel):
     nombre: str = Field(min_length=1, max_length=200)
     frecuencia: str
     hora: str
+    # G2.1: varias horas el mismo día («HH:MM»); si viene, manda
+    # sobre «hora» (que sigue viajando como la primera, compatibilidad
+    # con clientes anteriores que solo mandan una).
+    horas: list[str] | None = None
     dia_semana: int | None = None
     dia_mes: int | None = None
+    # G2.2: destino carpeta; nulo expreso lo quita y ausente (un
+    # cliente anterior) no toca el destino ya declarado al editar.
+    destino: DestinoCarpetaEntrada | None = None
 
 
 class ActivarProgramacionEntrada(BaseModel):
     """Cuerpo de activar o pausar una programación."""
 
     activa: bool
+
+
+class RutaVigiladaEntrada(BaseModel):
+    """Cuerpo de declarar la ruta vigilada de una fuente archivo (G1.1).
+
+    La ruta completa donde el archivo se renueva (misma carpeta,
+    mismo nombre): en local, de este equipo; en servidor, del
+    servidor, nunca del disco de quien entra. Vacía o nula la
+    quita, declarado. Declararla no trae ni ejecuta nada.
+    """
+
+    ruta: str | None = Field(default=None, max_length=1000)
 
 
 class InstalarREntrada(BaseModel):
@@ -285,53 +421,98 @@ class InstalarREntrada(BaseModel):
 
 
 class BaseDatosEntrada(BaseModel):
-    """Cuerpo de conexión a una base de datos (la contraseña no se guarda)."""
+    """Cuerpo de conexión a una base de datos.
+
+    La contraseña tecleada no se guarda salvo que se marque
+    ``guardar_llave`` al cargar (G4.1): entonces vive en el llavero
+    del sistema en local o cifrada por cuenta en servidor, nunca
+    en la base ni en el proyecto. Al probar o al escribir,
+    ``guardar_llave`` se rechaza en llano: probar no guarda y la
+    contraseña de escritura no se guarda ni reutiliza la llave
+    de leer.
+    """
 
     tipo: str
     servidor: str | None = None
     puerto: int | None = None
     base_datos: str | None = None
     usuario: str | None = None
-    contrasena: str | None = None
+    contrasena: str | None = Field(default=None, max_length=2000)
     tabla: str | None = None
+    guardar_llave: bool = False
 
 
 class ExportarBdEntrada(BaseDatosEntrada):
-    """Cuerpo de exportación de una salida a base de datos."""
+    """Cuerpo de exportación de una salida a base de datos.
+
+    Escritura separada de traer datos: su contraseña se pide otra
+    vez, no se guarda y no reutiliza la llave guardada para leer;
+    ``guardar_llave`` heredado se rechaza si viene marcado.
+    """
 
     tabla_destino: str = ""
     modo: str = "insertar"
     clave: list[str] = Field(default_factory=list)
+    # Confirmación expresa de escritura (F7 G4-3): sin ella no se
+    # escribe; la previa y probar conexión no la necesitan.
+    confirmado: bool = False
 
 
 class ApiWebEntrada(BaseModel):
-    """Cuerpo de carga desde una API web."""
+    """Cuerpo de carga desde una API web.
+
+    ``clave`` tecleada solo viaja en esta petición y no se guarda
+    salvo que se marque ``guardar_llave`` al cargar: entonces
+    queda como llave de la fuente en el llavero del sistema en
+    local o cifrada por cuenta en servidor, nunca en la base ni
+    en el proyecto, para la pasada automática (G4.1). Nunca se
+    devuelve. En la vista previa la casilla ya marcada no se
+    ignora: no se guarda todavía y la nota declara que surtirá
+    al cargar.
+    """
 
     direccion: str
     pide_clave: bool = False
+    clave: str | None = Field(default=None, max_length=2000)
+    guardar_llave: bool = False
 
 
 class UrlEntrada(BaseModel):
-    """Cuerpo de carga desde la dirección web de un archivo."""
+    """Cuerpo de carga desde la dirección web de un archivo.
+
+    Sin credencial que guardar: ``guardar_llave`` marcado se
+    rechaza en llano, nunca se ignora (G4.1).
+    """
 
     direccion: str
+    guardar_llave: bool = False
 
 
 class SheetsEntrada(BaseModel):
-    """Cuerpo de carga de una pestaña de Google Sheets."""
+    """Cuerpo de carga de una pestaña de Google Sheets.
+
+    Entra con OAuth, sin llave de fuente: ``guardar_llave``
+    marcado se rechaza en llano, nunca se ignora (G4.1).
+    """
 
     hoja_id: str = ""
     direccion: str = ""
     pestana: str = ""
+    guardar_llave: bool = False
 
 
 class PreviaImpactoEntrada(BaseModel):
-    """Cuerpo de la previa de impacto de un paso sin guardar."""
+    """Cuerpo de la previa de impacto de un paso sin guardar.
+
+    ``guardar_llave`` marcado, arriba o dentro de ``parametros``,
+    se rechaza en llano: la previa no guarda ninguna llave (G4.1).
+    """
 
     accion: str
     parametros: dict[str, Any] = {}
     entradas: list[str] = []
     tamano_muestra: int = 1000
+    guardar_llave: bool = False
 
 
 class EjecutarEntrada(BaseModel):
@@ -357,11 +538,16 @@ class DeducirEjemplosEntrada(BaseModel):
 
 
 class FotoEntrada(BaseModel):
-    """Cuerpo para guardar una foto congelada de una salida."""
+    """Cuerpo para guardar una foto congelada de una salida.
+
+    ``guardar_llave`` marcado se rechaza en llano: guardar la
+    foto no guarda ninguna llave de fuente (G4.1).
+    """
 
     nombre: str = ""
     fecha_foto: str = ""
     confirmar_antiguo: bool = False
+    guardar_llave: bool = False
 
 
 class BancoEntrada(BaseModel):
@@ -398,10 +584,15 @@ class ComponenteBancoEntrada(BaseModel):
 
 
 class CopiaEntrada(BaseModel):
-    """Cuerpo de exportación de copia congelada de informe."""
+    """Cuerpo de exportación de copia congelada de informe.
+
+    ``guardar_llave`` marcado se rechaza en llano: exportar la
+    copia no guarda ninguna llave (G4.1).
+    """
 
     formato: str
     confirmar_antiguo: bool = False
+    guardar_llave: bool = False
 
 
 class CuentaEntrada(BaseModel):
@@ -426,6 +617,13 @@ class AdminAccionEntrada(BaseModel):
     rol: str = Field(default="", max_length=20)
     activa: bool | None = None
     cuota_mb: int | None = Field(default=None, ge=0, le=1_000_000)
+
+
+class AdminRestablecerEntrada(BaseModel):
+    """Restablecer la contraseña de una cuenta (solo admin, D3)."""
+
+    correo: str = Field(max_length=320)
+    contrasena: str = Field(max_length=256)
 
 
 class CambioContrasenaEntrada(BaseModel):
@@ -670,7 +868,13 @@ def _servicio_por_defecto() -> Any:
     from etlmaster.persistencia import crear_repositorio
 
     config = obtener_config()
-    return Servicio(crear_repositorio(config.database_url))
+    from pathlib import Path
+
+    datos_dir = (
+        Path(config.datos_dir).expanduser() if config.datos_dir
+        else Path.home() / ".etlmaster")
+    return Servicio(
+        crear_repositorio(config.database_url), datos_dir=datos_dir)
 
 
 def _tope_subida_mb() -> int:
@@ -731,6 +935,14 @@ def _opciones_lectura(opciones: str | None) -> dict | None:
             "una elección taparía a la otra. Vuelve a intentarlo. "
             "No se ha subido nada."
         ) from None
+    except TextoNoSanoError as fallo:
+        raise ValueError(
+            f"Las opciones de lectura traen en «{fallo.ruta}» un "
+            "texto con caracteres que no se pueden guardar (un "
+            "carácter suelto o de control), así que esa elección no "
+            "vale. Elige de nuevo y vuelve a subir el archivo. "
+            "No se ha subido nada."
+        ) from None
     except (ValueError, RecursionError):
         raise ValueError(
             "Las opciones de lectura no tienen la forma esperada. "
@@ -742,6 +954,207 @@ def _opciones_lectura(opciones: str | None) -> dict | None:
             "Vuelve a intentarlo. No se ha subido nada."
         )
     return datos
+
+
+_CASILLA_MARCADA = ("true", "1", "yes", "on", "t", "y")
+_CASILLA_SIN_MARCAR = ("false", "0", "no", "off", "f", "n")
+
+
+def _guardar_llave_marcada_transporte(valor: Any) -> bool:
+    """Interpreta la casilla fuera del cuerpo JSON, igual que en él.
+
+    Misma vara que el servicio (G4.1): marcada con verdadero, 1
+    o «true»/«yes»/«on»/«t»/«y»; sin marcar con falso, 0, nulo
+    o «false»/«no»/«off»/«f»/«n»; otro tipo o texto («si») es
+    error de forma en llano, nunca silencio ni adivinanza.
+    """
+    if valor is None or isinstance(valor, bool):
+        return bool(valor)
+    if isinstance(valor, (int, float)) and valor in (0, 1):
+        return bool(valor)
+    if isinstance(valor, str):
+        texto = valor.strip().lower()
+        if texto in _CASILLA_MARCADA:
+            return True
+        if texto in _CASILLA_SIN_MARCAR:
+            return False
+    raise ValueError(
+        "La casilla de guardar la llave no tiene la forma "
+        "esperada: tiene que venir marcada o sin marcar. "
+        "No se ha guardado nada; déjala marcada solo al cargar "
+        "una fuente BD o API, o guarda la llave en Ajustes, "
+        "«Llaves de fuentes».")
+
+
+def _casilla_suelta_marcada(valores: list[str]) -> bool:
+    """Casilla como campo suelto de formulario, repetida o no.
+
+    Se declara como lista de textos y se interpreta aquí: con
+    un solo sí/no, FastAPI se quedaba con el último valor y un
+    «true» seguido de «false» se ignoraba en silencio, y un
+    campo vacío contaba como sin marcar sin decirlo. Ahora
+    cualquier marcada manda y un texto raro o vacío es error
+    de forma en llano (G4.1).
+    """
+    return any(
+        _guardar_llave_marcada_transporte(valor)
+        for valor in valores)
+
+
+def _rechazar_guardar_llave_transporte(
+        accion: str, marcada: Any,
+        cierre: str = "No se ha guardado nada.") -> None:
+    """Casilla marcada donde no se guarda: rechazo llano (G4.1).
+
+    Para los caminos que el servicio no recibe (multipart de
+    copias/importar, exportar y previa en el transporte): la
+    casilla nunca se ignora en silencio y se dice dónde sí.
+    """
+    if _guardar_llave_marcada_transporte(marcada):
+        raise ValueError(
+            f"{accion} no guarda ninguna llave. La llave de una "
+            "fuente BD o API solo se guarda marcando su casilla "
+            "al cargarla o en Ajustes, «Llaves de fuentes». "
+            + cierre)
+
+
+def _guardar_llave_marcada_json(valor: Any) -> bool:
+    """Interpreta la casilla en el cuerpo JSON, como su campo declarado.
+
+    Misma vara que el ``bool`` de los modelos de entrada (G4.1):
+    marcada con verdadero, 1 o «true»/«yes»/«on»/«t»/«y»/«1»;
+    sin marcar con falso, 0 o «false»/«no»/«off»/«f»/«n»/«0»
+    (sin distinción de mayúsculas); nulo, texto con espacios
+    (« true »), «si», 2, una lista o un diccionario es error
+    de forma en llano, nunca silencio ni adivinanza.
+    """
+    if isinstance(valor, bool):
+        return valor
+    if isinstance(valor, (int, float)) and valor in (0, 1):
+        return bool(valor)
+    if isinstance(valor, str):
+        texto = valor.lower()
+        if texto in _CASILLA_MARCADA:
+            return True
+        if texto in _CASILLA_SIN_MARCAR:
+            return False
+    raise ValueError(
+        "La casilla de guardar la llave no tiene la forma "
+        "esperada: tiene que venir marcada o sin marcar. "
+        "No se ha guardado nada; déjala marcada solo al cargar "
+        "una fuente BD o API, o guarda la llave en Ajustes, "
+        "«Llaves de fuentes».")
+
+
+# Caminos POST cuyo modelo de entrada declara ``guardar_llave``
+# arriba: lo honran guardando al cargar (BD/API), lo declaran
+# en la nota (vista previa API) o lo rechazan en llano (probar,
+# URL, Sheets, previa, foto, exportar, actualizar, escritura).
+# La guardia central les deja pasar la casilla declarada a su
+# lógica; cualquier otra aparición en el cuerpo (extra de un
+# camino sin campo o anidada en diccionarios libres como
+# ``definicion``/``parametros``/``regla``/``datos``) se
+# rechaza en la guardia, sin aplicar nada (G4.1 P3-resto4).
+_RUTAS_CASILLA_DECLARADA = tuple(re.compile(patron) for patron in (
+    r"^/api/proyectos/[^/]+/fuentes/"
+    r"(base-datos(/probar)?|api(/vista-previa)?|url|sheets)$",
+    r"^/api/proyectos/[^/]+/nodos/previa-impacto$",
+    r"^/api/proyectos/[^/]+/salidas/[^/]+/"
+    r"(foto|exportar-bd(/probar|/previa)?)$",
+    r"^/api/proyectos/[^/]+/dashboard/actualizar-ahora$",
+    r"^/api/proyectos/[^/]+/dashboard/paneles/[^/]+/"
+    r"(foto-exportacion|preparar-exportacion|"
+    r"nombre-previsto-exportacion|exportar-(pdf|png|html|datos))$",
+    r"^/api/proyectos/[^/]+/informes/[^/]+/"
+    r"(exportar-copia|exportar-copia-bd(/probar)?)$",
+))
+_RUTA_PREVIA_IMPACTO = re.compile(
+    r"^/api/proyectos/[^/]+/nodos/previa-impacto$")
+_RUTA_ACTUALIZAR_AHORA = re.compile(
+    r"^/api/proyectos/[^/]+/dashboard/actualizar-ahora$")
+_RUTA_DEDUCIR_EJEMPLOS = re.compile(
+    r"^/api/proyectos/[^/]+/deducir-ejemplos$")
+
+
+def _casilla_declarada_en(
+        metodo: str, ruta: str, camino: tuple) -> bool:
+    """True si esa aparición es el campo que el camino ya juzga.
+
+    Arriba en los caminos con campo declarado, dentro de
+    ``parametros`` en la previa de impacto y en cada entrada
+    de ``contrasenas`` al actualizar: ahí la lógica existente
+    honra, declara o rechaza, y la guardia solo exige la
+    forma JSON de la casilla. Solo en POST, el método de esos
+    caminos: en otro método no hay campo que honre nada.
+    """
+    if metodo != "POST":
+        return False
+    if camino == ("guardar_llave",):
+        return any(patron.match(ruta)
+                   for patron in _RUTAS_CASILLA_DECLARADA)
+    if camino == ("parametros", "guardar_llave"):
+        return bool(_RUTA_PREVIA_IMPACTO.match(ruta))
+    return (
+        len(camino) == 3
+        and camino[0] == "contrasenas"
+        and isinstance(camino[1], int)
+        and camino[2] == "guardar_llave"
+        and bool(_RUTA_ACTUALIZAR_AHORA.match(ruta)))
+
+
+def _revisar_guardar_llave_cuerpo_json(
+        metodo: str, ruta: str,
+        datos: Any) -> tuple[int, str] | None:
+    """Ningún ``guardar_llave`` del cuerpo JSON se ignora (G4.1).
+
+    Escaneo a cualquier nivel del cuerpo ya leído: marcada
+    fuera de su campo declarado se rechaza en llano diciendo
+    dónde sí se guarda, sin aplicar nada; rara es error de
+    forma; sin marcar pasa como siempre; la declarada pasa a
+    la lógica de su camino. Única excepción, estrecha y solo
+    para datos de filas: la clave directa de cada fila de
+    ``ejemplos`` al deducir una columna es el nombre de una
+    columna de los datos de ejemplo (su valor es la celda,
+    sea «si», 2 o nulo), no la casilla; no cubre
+    ``definicion``, ``opciones``, ``parametros`` ni ningún
+    extra de acción, ni niveles más hondos de la fila. La
+    columna llamada así dentro de un archivo que se carga
+    tampoco es casilla: viaja en el archivo, no en el cuerpo.
+    """
+    pila: list[tuple[Any, tuple]] = [(datos, ())]
+    while pila:
+        valor, camino = pila.pop()
+        if isinstance(valor, dict):
+            for clave, item in reversed(list(valor.items())):
+                camino_item = camino + (clave,)
+                if clave == "guardar_llave" and not (
+                        len(camino_item) == 3
+                        and camino_item[0] == "ejemplos"
+                        and isinstance(camino_item[1], int)
+                        and metodo == "POST"
+                        and _RUTA_DEDUCIR_EJEMPLOS.match(ruta)):
+                    try:
+                        marcada = _guardar_llave_marcada_json(item)
+                    except ValueError as error:
+                        return 422, str(error)
+                    if marcada and not _casilla_declarada_en(
+                            metodo, ruta, camino_item):
+                        return 400, (
+                            "Esta acción no guarda ninguna "
+                            "llave y la casilla de guardar la "
+                            "llave marcada aquí se ignoraría. "
+                            "La llave de una fuente BD o API "
+                            "solo se guarda marcando su casilla "
+                            "al cargarla o en Ajustes, «Llaves "
+                            "de fuentes». No se ha guardado "
+                            "nada ni se ha aplicado la acción: "
+                            "quita la casilla de esta petición "
+                            "y reinténtalo.")
+                pila.append((item, camino_item))
+        elif isinstance(valor, list):
+            for indice, item in reversed(list(enumerate(valor))):
+                pila.append((item, camino + (indice,)))
+    return None
 
 
 def _hosts_permitidos() -> set[str]:
@@ -1087,6 +1500,45 @@ def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
                     ),
                     peticion.url.path,
                 )
+        # La casilla de guardar la llave en la dirección (?guardar_
+        # llave=true) no la lee ningún endpoint: ignorarla sería
+        # silencio contra la verdad G4.1 en todo camino (cargar,
+        # probar, previa, actualizar, exportar). Marcada se
+        # rechaza en llano diciendo dónde sí viaja; sin marcar
+        # («false»/«0»/«no»/«off») pasa como siempre; un texto
+        # raro («si») es error de forma, como en el cuerpo JSON.
+        if peticion.url.path.startswith(("/api/", "/auth/")):
+            valores_casilla = peticion.query_params.getlist(
+                "guardar_llave")
+            if valores_casilla:
+                try:
+                    marcada_en_direccion = any(
+                        _guardar_llave_marcada_transporte(valor)
+                        for valor in valores_casilla)
+                except ValueError as error:
+                    return _con_cabeceras(
+                        JSONResponse(
+                            status_code=422,
+                            content={"detail": str(error)}),
+                        peticion.url.path,
+                    )
+                if marcada_en_direccion:
+                    return _con_cabeceras(
+                        JSONResponse(
+                            status_code=400,
+                            content={
+                                "detail": (
+                                    "La casilla de guardar la llave "
+                                    "no viaja en la dirección de la "
+                                    "petición y así no se guardaría "
+                                    "ninguna llave. Márcala en el "
+                                    "formulario de carga de la "
+                                    "fuente BD o API, o guarda la "
+                                    "llave en Ajustes, «Llaves de "
+                                    "fuentes». No se ha guardado "
+                                    "nada.")}),
+                        peticion.url.path,
+                    )
         if gestor is not None:
             ruta = peticion.url.path
             publicas = {
@@ -1109,9 +1561,12 @@ def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
                         JSONResponse(
                             status_code=401,
                             content={
-                                "detail": "Inicia sesión para usar ETLMaster. "
-                                "Si aún no tienes cuenta, créala en la pantalla "
-                                "de acceso."
+                                "detail": "Tu sesión se ha cerrado por seguridad o aún no "
+                                "has entrado. Inicia sesión para seguir: "
+                                "volverás al proyecto y al panel donde "
+                                "estabas. Lo guardado sigue guardado; lo "
+                                "que no hubieras guardado no se ha "
+                                "guardado."
                             },
                         ),
                         ruta,
@@ -1124,8 +1579,9 @@ def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
                             JSONResponse(
                                 status_code=403,
                                 content={
-                                    "detail": "La petición no lleva el token de "
-                                    "seguridad de tu sesión y se ha rechazado. "
+                                    "detail": "Esta acción no lleva la "
+                                    "confirmación de seguridad de tu sesión "
+                                    "y se ha rechazado sin aplicar nada. "
                                     "Recarga la página e inténtalo de nuevo."
                                 },
                             ),
@@ -1170,7 +1626,13 @@ def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
                     ),
                     peticion.url.path,
                 )
-        if not longitud and peticion.method not in ("GET", "HEAD", "OPTIONS"):
+        if not longitud and (
+                peticion.method not in ("GET", "HEAD", "OPTIONS")
+                or (_es_json(peticion) and peticion.url.path.startswith(
+                    ("/api/", "/auth/")))):
+            # También un GET/HEAD/OPTIONS con cuerpo JSON en la
+            # API: su cuerpo se lee con tope para revisarlo abajo
+            # igual que el de una mutación, nunca a ciegas.
             tipo = _tipo_contenido(peticion)
             tope = ((_tope_subida_mb() + 1) if tipo.startswith("multipart/") else 16) * 1024 * 1024
             trozos = []
@@ -1196,8 +1658,15 @@ def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
         # Cuerpo JSON sin claves repetidas: FastAPI/pydantic se queda
         # con la última y la otra se pierde sin aviso (mismo patrón
         # cerrado en la llegada y en importar). Se comprueba aquí, en
-        # el transporte, antes de que ninguna ruta cree nada.
-        if peticion.method not in ("GET", "HEAD", "OPTIONS") and _es_json(peticion):
+        # el transporte, antes de que ninguna ruta cree nada. En la
+        # API y en /auth/ también en GET/HEAD/OPTIONS con cuerpo, y
+        # de paso ningún «guardar_llave» del cuerpo se ignora en
+        # silencio: extra o anidado marcado o raro se rechaza aquí
+        # en llano, sin aplicar nada, y el campo declarado de cada
+        # camino pasa a su lógica (G4.1 P3-resto4).
+        if _es_json(peticion) and (
+                peticion.method not in ("GET", "HEAD", "OPTIONS")
+                or peticion.url.path.startswith(("/api/", "/auth/"))):
             cuerpo = await peticion.body()
             if cuerpo.strip():
                 try:
@@ -1210,7 +1679,24 @@ def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
                         texto_cuerpo = cuerpo.decode("utf-16")
                     else:
                         texto_cuerpo = cuerpo.decode("utf-8-sig")
-                    cargar_json_sin_duplicadas(texto_cuerpo)
+                    datos_cuerpo = cargar_json_sin_duplicadas(
+                        texto_cuerpo)
+                    if peticion.url.path.startswith(
+                            ("/api/", "/auth/")):
+                        rechazo_casilla = (
+                            _revisar_guardar_llave_cuerpo_json(
+                                peticion.method,
+                                peticion.url.path, datos_cuerpo))
+                        if rechazo_casilla is not None:
+                            codigo_casilla, detalle_casilla = (
+                                rechazo_casilla)
+                            return _con_cabeceras(
+                                JSONResponse(
+                                    status_code=codigo_casilla,
+                                    content={
+                                        "detail": detalle_casilla}),
+                                peticion.url.path,
+                            )
                 except ClaveJsonDuplicadaError as fallo:
                     return _con_cabeceras(
                         JSONResponse(
@@ -1220,6 +1706,30 @@ def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
                                     f"La petición trae la clave «{fallo.clave}» "
                                     "repetida y una taparía a la otra. No se ha "
                                     "guardado nada: deja una sola y reinténtalo."
+                                )
+                            },
+                        ),
+                        peticion.url.path,
+                    )
+                except TextoNoSanoError as fallo:
+                    # Surrogate suelto, nulo o control en cualquier
+                    # texto del cuerpo (un nombre, el detalle de una
+                    # fuente, un parámetro): no se puede guardar tal
+                    # cual y no se sanea en silencio. Se rechaza
+                    # aquí, antes de que ninguna ruta cree o toque
+                    # nada, en vez de caer al persistir con el error
+                    # crudo del códec.
+                    return _con_cabeceras(
+                        JSONResponse(
+                            status_code=422,
+                            content={
+                                "detail": (
+                                    f"La petición trae en «{fallo.ruta}» un "
+                                    "texto con caracteres que no se pueden "
+                                    "guardar (un carácter suelto o de "
+                                    "control), así que no vale tal cual. "
+                                    "No se ha guardado nada: corrige ese "
+                                    "campo y vuelve a intentarlo."
                                 )
                             },
                         ),
@@ -1285,6 +1795,7 @@ def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
                     )
         marca = None
         marca_cuenta = None
+        marca_actor = None
         uso = None
         if gestor is not None and cuenta is not None:
             # Rutas de la propia cuenta que no necesitan el servicio:
@@ -1296,6 +1807,7 @@ def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
                 "/api/cuenta/login",
                 "/api/cuenta/registro",
                 "/api/cuenta/logout",
+                "/api/cuenta/sesion/actividad",
                 "/api/cuenta/contrasena",
                 "/api/cuenta/copia",
                 "/api/cuenta/restaurar",
@@ -1330,6 +1842,11 @@ def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
                         )
                     raise
             marca_cuenta = _cuenta_contexto.set(cuenta)
+            # F7 G2: el actor del registro es la cuenta de esta
+            # sesión, por petición; dos sesiones a la vez firman
+            # cada una lo suyo sin compartir contexto.
+            marca_actor = fijar_actor_registro(actor_cuenta(
+                cuenta.id, cuenta.correo, cuenta.rol))
         try:
             respuesta = await siguiente(peticion)
         finally:
@@ -1339,6 +1856,8 @@ def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
                 _servicio_contexto.reset(marca)
             if marca_cuenta is not None:
                 _cuenta_contexto.reset(marca_cuenta)
+            if marca_actor is not None:
+                retirar_actor_registro(marca_actor)
         return _con_cabeceras(respuesta, peticion.url.path, peticion)
 
 
@@ -1389,6 +1908,17 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
             content={"detail": str(error), "eleccion": error.eleccion},
         )
 
+    @app.exception_handler(ErrorPurgaLlaves)
+    async def _error_purga_llaves(_peticion: Request, error: ErrorPurgaLlaves) -> JSONResponse:
+        # No es un fallo genérico: la purga se detuvo para no
+        # dejar llaves huérfanas; la interfaz puede ofrecer
+        # reintentarlo tras desbloquear o forzarlo declarado.
+        return JSONResponse(
+            status_code=409,
+            content={"detail": str(error),
+                     "llaves_no_borradas": error.llaves_no_borradas},
+        )
+
     @app.exception_handler(ErrorEspacioDisco)
     async def _error_espacio(_peticion: Request, _error: ErrorEspacioDisco) -> JSONResponse:
         # Disco lleno al cargar, ejecutar o descargar: 507 en llano,
@@ -1399,9 +1929,34 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
     async def _error_servidor(_peticion: Request, error: ErrorServidor) -> JSONResponse:
         return JSONResponse(status_code=error.codigo, content={"detail": str(error)})
 
+    @app.exception_handler(UnicodeEncodeError)
+    async def _error_texto_no_guardable(
+        _peticion: Request, _error: UnicodeEncodeError
+    ) -> JSONResponse:
+        # Red de seguridad: lo que entra se valida antes (cuerpo
+        # JSON, opciones, importación), pero si algún texto con un
+        # surrogate suelto llegara hasta guardar, el error crudo
+        # del códec nunca sale a la pantalla.
+        return JSONResponse(
+            status_code=400,
+            content={
+                "detail": "Algún texto trae caracteres que no se pueden "
+                "guardar (un carácter suelto o de control). Revisa lo "
+                "escrito, corrígelo y vuelve a intentarlo."
+            },
+        )
+
     @app.exception_handler(ValueError)
     async def _error_negocio(_peticion: Request, error: ValueError) -> JSONResponse:
         texto = str(error) or "No se ha podido completar la operación."
+        if not texto_sano(texto):
+            # Un aviso que nombra un valor corrupto guardado puede
+            # llevar el carácter malo dentro: se enseña con «�» en
+            # su sitio, porque la respuesta ni se podría codificar.
+            texto = "".join(
+                caracter if texto_sano(caracter) or caracter in "\t\n\r"
+                else "�"
+                for caracter in texto)
         codigo = (
             404 if "no existe" in texto.lower() or "está en la papelera" in texto.lower() else 400
         )
@@ -1447,15 +2002,21 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
             "direccion": "el orden",
             "columna_total": "la columna de totales",
             "tamano_muestra": "el tamaño de muestra",
+            "guardar_llave": "la casilla de guardar la llave",
             "hasta_nodo_id": "el paso hasta el que ejecutar",
             "desde_nodo_id": "el paso desde el que ejecutar",
         }
         detalle = "Falta algún dato o no vale. Revisa lo que has escrito y vuelve a intentarlo."
         for fallo in error.errors():
             partes = [str(parte) for parte in fallo.get("loc", ()) if parte != "body"]
-            if partes and partes[-1] in campos:
+            # El campo puede venir con índice detrás (lista de
+            # formulario repetida): se nombra el campo conocido.
+            campo = next(
+                (parte for parte in reversed(partes)
+                 if parte in campos), None)
+            if campo is not None:
                 detalle = (
-                    f"Revisa {campos[partes[-1]]}: falta o no vale. "
+                    f"Revisa {campos[campo]}: falta o no vale. "
                     "Corrígelo y vuelve a intentarlo."
                 )
                 break
@@ -1558,6 +2119,7 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
                 "rol": cuenta.rol,
                 "es_admin": cuenta.es_admin,
                 "csrf": token_csrf(token),
+                "sesion": gestor.info_sesion(token) if gestor else None,
             },
         )
         respuesta.set_cookie(
@@ -1573,20 +2135,88 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
 
     @app.get("/api/servidor/estado")
     def estado_servidor(peticion: Request) -> Any:
-        """Modo servidor y sesión actual, para la pantalla de acceso."""
+        """Modo de uso, registro y sesión, para declarar en llano.
+
+        D4: la propia app dice en qué modo estás y qué no protege.
+        Sin cuentas no se finge cuenta; en servidor sin HTTPS
+        delante se declara que fuera de casa no vale.
+        """
+        https = _es_https(peticion)
         if gestor is None:
-            return {"modo_servidor": False, "autenticado": False, "correo": None}
+            red_local = _red_local_activada()
+            return {
+                "comprobado_en": datetime.now(UTC).isoformat(),
+                "modo_servidor": False,
+                "modo": "red_local" if red_local else "este_equipo",
+                "autenticado": False,
+                "correo": None,
+                "https": https,
+                "declaracion": (
+                    "Red local con código: solo tu wifi de casa, "
+                    "nunca internet ni una wifi pública. Viaja sin "
+                    "cifrar por tu wifi; quien tenga el código y "
+                    "esté en tu wifi puede usar la app."
+                    if red_local else
+                    "Solo este equipo, sin cuentas ni contraseña: "
+                    "quien pueda abrir esta página en este equipo "
+                    "puede trabajar. No está abierto a tu red ni a "
+                    "internet."),
+            }
         token = peticion.cookies.get("etlmaster_sesion", "")
         cuenta = gestor.cuenta_de_sesion(token) if token else None
-        return {
+        estado = {
             "modo_servidor": True,
+            "modo": "servidor",
             "autenticado": cuenta is not None,
             "correo": cuenta.correo if cuenta else None,
             "rol": cuenta.rol if cuenta else None,
             "es_admin": bool(cuenta and cuenta.es_admin),
             "csrf": token_csrf(token) if cuenta else None,
-            "registro_abierto": gestor.registro_abierto,
+            "https": https,
+            "sesion": gestor.info_sesion(token) if cuenta else None,
+            "declaracion": (
+                "Servidor con cuenta: cada cuenta ve solo lo suyo. "
+                + (
+                    "Esta conexión llega cifrada."
+                    if https else
+                    "Esta conexión no llega cifrada: sin conexión "
+                    "cifrada delante no salgas de casa, porque la "
+                    "contraseña "
+                    "y los datos viajarían a la vista por la red.")
+                + " Faltan el cifrado con dominio propio y el correo "
+                "de recuperación para abrirlo a internet como "
+                "servicio público; si olvidas tu contraseña, pide "
+                "a quien administra que te la restablezca."),
         }
+        estado["comprobado_en"] = datetime.now(UTC).isoformat()
+        estado["intentos"] = (
+            gestor.estado_intentos_cuenta(cuenta.correo)
+            if cuenta else None)
+        estado.update(gestor.estado_registro())
+        return estado
+
+    @app.post("/api/cuenta/sesion/actividad")
+    def actividad_sesion_cuenta(peticion: Request) -> Any:
+        """Uso real de la interfaz: renueva el plazo sin uso.
+
+        Solo lo llama la interfaz ante uso de la persona (tocar,
+        teclear, «seguir dentro»); las peticiones de fondo no
+        renuevan. Si ya caducó, 401 en llano y no resucita.
+        """
+        if gestor is None:
+            return _sin_modo_servidor()
+        token = peticion.cookies.get("etlmaster_sesion", "")
+        info = gestor.renovar_sesion(token)
+        if info is None:
+            return JSONResponse(
+                status_code=401,
+                content={
+                    "detail": "Tu sesión se ha cerrado por seguridad. "
+                    "Inicia sesión para seguir: volverás al proyecto "
+                    "y al panel donde estabas. Lo guardado sigue "
+                    "guardado; lo que no hubieras guardado no se ha "
+                    "guardado."})
+        return {"sesion": info}
 
     @app.post("/api/cuenta/registro", status_code=201)
     def registrar_cuenta(entrada: CuentaEntrada, peticion: Request) -> Any:
@@ -1646,14 +2276,118 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         return _respuesta_archivo(datos, f"copia-etlmaster-{fecha}.zip", "application/zip")
 
     @app.post("/api/cuenta/restaurar")
-    async def restaurar_cuenta(peticion: Request, archivo: Annotated[UploadFile, File()]) -> Any:
+    async def restaurar_cuenta(
+            peticion: Request, archivo: Annotated[UploadFile, File()],
+            guardar_llave: Annotated[list[str], Form(default_factory=list)]) -> Any:
         """Restaura una copia validada de la propia cuenta."""
+        _rechazar_guardar_llave_transporte(
+            "Restaurar la copia de tu cuenta",
+            _casilla_suelta_marcada(guardar_llave))
         if gestor is None:
             return _sin_modo_servidor()
         cuenta = gestor.cuenta_de_sesion(peticion.cookies.get("etlmaster_sesion", ""))
         contenido = await _leer_subida(archivo)
         gestor.comprobar_cuota(cuenta, len(contenido))
         return gestor.restaurar_cuenta(cuenta, contenido, max_bytes=_tope_subida_mb() * 1024 * 1024)
+
+    @app.get("/api/cuenta/copia/estado")
+    def estado_copia_cuenta(peticion: Request) -> Any:
+        """Estado verdadero de la copia de la cuenta (F7 G5).
+
+        Al abrir la app la interfaz lo pide sin bloquear el
+        trabajo: si la última automática supera 24 h se hace en
+        ese momento (D7 perezosa); con la aplicación cerrada no
+        se promete nada.
+        """
+        if gestor is None:
+            return _sin_modo_servidor()
+        cuenta = gestor.cuenta_de_sesion(peticion.cookies.get("etlmaster_sesion", ""))
+        return gestor.estado_copia_cuenta(cuenta)
+
+    @app.post("/api/cuenta/copia/probar")
+    async def probar_copia_cuenta(
+            peticion: Request, archivo: Annotated[UploadFile, File()],
+            guardar_llave: Annotated[list[str], Form(default_factory=list)]) -> Any:
+        """Prueba la copia sin tocar lo vivo; queda registrada."""
+        _rechazar_guardar_llave_transporte(
+            "Probar la copia de tu cuenta",
+            _casilla_suelta_marcada(guardar_llave))
+        if gestor is None:
+            return _sin_modo_servidor()
+        cuenta = gestor.cuenta_de_sesion(peticion.cookies.get("etlmaster_sesion", ""))
+        contenido = await _leer_subida(archivo)
+        return gestor.probar_restauracion_cuenta(
+            cuenta, contenido, max_bytes=_tope_subida_mb() * 1024 * 1024)
+
+    @app.get("/api/copia")
+    def copia_local() -> Any:
+        """Copia descargable en local sin cuentas; queda registrada.
+
+        En servidor no hay copia «local»: la de cada cuenta vive
+        en /api/cuenta/copia y esta ruta lo dice en llano.
+        """
+        if gestor is not None:
+            return JSONResponse(
+                status_code=404,
+                content={
+                    "detail": "En modo servidor la copia es la de "
+                    "tu cuenta, desde «Tu cuenta y tu copia»."})
+        datos = servicio.copia_local()
+        fecha = datetime.now().strftime("%Y-%m-%d")
+        return _respuesta_archivo(
+            datos, f"copia-etlmaster-{fecha}.zip", "application/zip")
+
+    @app.get("/api/copia/estado")
+    def estado_copia_local() -> Any:
+        """Estado verdadero de la copia local (F7 G5, D7/D10)."""
+        if gestor is not None:
+            return JSONResponse(
+                status_code=404,
+                content={
+                    "detail": "En modo servidor el estado de la "
+                    "copia es el de tu cuenta."})
+        return servicio.estado_copia_local()
+
+    @app.post("/api/copia/restaurar")
+    async def restaurar_copia_local(
+            archivo: Annotated[UploadFile, File()],
+            guardar_llave: Annotated[list[str], Form(default_factory=list)]) -> Any:
+        """Restaura una copia local validada entera (F7 G5-1/11/12).
+
+        La confirmación que enseña qué se sustituye la pide la
+        interfaz antes de subir el archivo; aquí se valida
+        entero antes de tocar lo vivo.
+        """
+        _rechazar_guardar_llave_transporte(
+            "Restaurar una copia",
+            _casilla_suelta_marcada(guardar_llave))
+        if gestor is not None:
+            return JSONResponse(
+                status_code=404,
+                content={
+                    "detail": "En modo servidor se restaura la "
+                    "copia de tu cuenta."})
+        contenido = await _leer_subida(archivo)
+        return servicio.restaurar_copia_local(
+            contenido, max_bytes=_tope_subida_mb() * 1024 * 1024)
+
+    @app.post("/api/copia/probar")
+    async def probar_copia_local(
+            archivo: Annotated[UploadFile, File()],
+            guardar_llave: Annotated[list[str], Form(default_factory=list)]) -> Any:
+        """Prueba una copia local sin tocar lo vivo; se registra."""
+        _rechazar_guardar_llave_transporte(
+            "Probar una copia",
+            _casilla_suelta_marcada(guardar_llave))
+        if gestor is not None:
+            return JSONResponse(
+                status_code=404,
+                content={
+                    "detail": "En modo servidor la prueba es la "
+                    "de la copia de tu cuenta."})
+        contenido = await _leer_subida(archivo)
+        return servicio.probar_restauracion_local(
+            contenido, max_bytes=_tope_subida_mb() * 1024 * 1024)
 
     def _actor_admin() -> Any:
         if gestor is None:
@@ -1686,6 +2420,115 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         return gestor.accion_admin(
             _actor_admin(), entrada.correo, entrada.rol, entrada.activa, entrada.cuota_mb
         )
+
+    @app.post("/api/admin/cuentas/restablecer-contrasena")
+    def restablecer_contrasena_admin(entrada: AdminRestablecerEntrada) -> Any:
+        """Panel: restablecer contraseña (D3), firmado en registro."""
+        if gestor is None:
+            return _sin_modo_servidor()
+        return gestor.restablecer_contrasena_admin(
+            _actor_admin(), entrada.correo, entrada.contrasena)
+
+    @app.get("/api/registro")
+    def registro_cuenta(
+        limite: int = 200, desplazamiento: int = 0,
+    ) -> Any:
+        """Registro con «quién»: el tuyo y el de tus proyectos.
+
+        En local firma «este equipo»; en servidor se juntan los
+        hechos de proyecto (base de tu cuenta) y los de cuenta
+        (acceso, contraseña, copia, administración que te
+        nombra), sin hechos de otras cuentas y sin fallos de
+        acceso, que son del registro de administración (G2-5/10).
+        """
+        if not 1 <= limite <= 1000 or desplazamiento < 0:
+            raise ValueError(
+                "El registro se lee de 1 a 1000 hechos por "
+                "página y sin desplazamiento negativo.")
+        propio = servicio.listar_registro(
+            limite=limite + desplazamiento, desplazamiento=0)
+        if gestor is None:
+            propio["hechos"] = propio["hechos"][
+                desplazamiento:desplazamiento + limite]
+            propio["ensenados"] = len(propio["hechos"])
+            propio["limite"] = limite
+            propio["desplazamiento"] = desplazamiento
+            propio["hay_mas"] = (
+                desplazamiento + propio["ensenados"]
+                < propio["total"])
+            return propio
+        cuenta = _cuenta_contexto.get()
+        central = gestor.listar_registro_cuenta(
+            cuenta, limite=limite + desplazamiento,
+            desplazamiento=0)
+        vistos = set()
+        hechos = []
+        for hecho in propio["hechos"] + central["hechos"]:
+            # G2-17: el mismo hecho escrito en central y en la
+            # base restaurada lleva la misma clave y cuenta una
+            # sola vez; sin clave, la pareja tipo/fecha/texto.
+            hecho_id = (hecho.get("detalle") or {}).get("hecho_id")
+            clave = (
+                ("hecho", hecho_id) if hecho_id else
+                (hecho.get("tipo"), hecho.get("fecha_utc"),
+                 hecho.get("texto")))
+            if clave in vistos:
+                continue
+            vistos.add(clave)
+            hechos.append(hecho)
+        hechos.sort(
+            key=lambda hecho: hecho.get("fecha_utc") or "",
+            reverse=True)
+        total = propio["total"] + central["total"] - (
+            len(propio["hechos"]) + len(central["hechos"])
+            - len(hechos))
+        pagina = hechos[desplazamiento:desplazamiento + limite]
+        desde = min(
+            [fecha for fecha in (propio.get("desde"),
+                                 central.get("desde")) if fecha],
+            default=None)
+        purgados = propio["purgados"] + central["purgados"]
+        # G2-13: la frase es la de la vista fusionada, fiel a
+        # sus campos: desde real (el más antiguo de propio y
+        # central) y podados totales de esta mirada, no la
+        # declaración del registro propio a secas.
+        try:
+            desde_fecha = (
+                datetime.fromisoformat(desde) if desde else None)
+        except ValueError:
+            desde_fecha = None
+        return {
+            "hechos": pagina,
+            "total": total,
+            "ensenados": len(pagina),
+            "limite": limite,
+            "desplazamiento": desplazamiento,
+            "hay_mas": desplazamiento + len(pagina) < total,
+            "desde": desde,
+            "retencion_meses": 12,
+            "purgados": purgados,
+            "declaracion": declaracion_retencion_registro(
+                desde_fecha, purgados),
+            "fallo_registro": (
+                propio.get("fallo_registro")
+                or central.get("fallo_registro")),
+            "orden_declarado": propio["orden_declarado"],
+        }
+
+    @app.get("/api/admin/registro")
+    def registro_admin(
+        limite: int = 200, desplazamiento: int = 0,
+    ) -> Any:
+        """Accesos y administración de todas, solo admin (G2-10)."""
+        if gestor is None:
+            return _sin_modo_servidor()
+        if not 1 <= limite <= 1000 or desplazamiento < 0:
+            raise ValueError(
+                "El registro se lee de 1 a 1000 hechos por "
+                "página y sin desplazamiento negativo.")
+        return gestor.listar_registro_admin(
+            _actor_admin(), limite=limite,
+            desplazamiento=desplazamiento)
 
     @app.get("/api/configuracion")
     def configuracion() -> dict[str, Any]:
@@ -1820,8 +2663,13 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         return _a_jsonable(_con_cuota(servicio.crear_proyecto_ejemplo, _deshacer_proyecto))
 
     @app.post("/api/proyectos/importar/revisar")
-    async def revisar_importacion(archivo: Annotated[UploadFile, File()]) -> Any:
+    async def revisar_importacion(
+            archivo: Annotated[UploadFile, File()],
+            guardar_llave: Annotated[list[str], Form(default_factory=list)]) -> Any:
         """Revisa un .etlmaster sin crear nada; inválido es 400 en llano."""
+        _rechazar_guardar_llave_transporte(
+            "Revisar un proyecto importado",
+            _casilla_suelta_marcada(guardar_llave))
         try:
             contenido = await _leer_subida(archivo)
             return _a_jsonable(servicio.revisar_importacion(contenido))
@@ -1832,8 +2680,13 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
             )
 
     @app.post("/api/proyectos/importar", status_code=201)
-    async def importar_proyecto(archivo: Annotated[UploadFile, File()]) -> Any:
+    async def importar_proyecto(
+            archivo: Annotated[UploadFile, File()],
+            guardar_llave: Annotated[list[str], Form(default_factory=list)]) -> Any:
         """Importa un .etlmaster sin sobrescribir ni ejecutar nada."""
+        _rechazar_guardar_llave_transporte(
+            "Importar un proyecto",
+            _casilla_suelta_marcada(guardar_llave))
         try:
             contenido = await _leer_subida(archivo)
             _comprobar_cuota(len(contenido))
@@ -1877,6 +2730,20 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
     def historial_proyecto(proyecto_id: str) -> Any:
         return _a_jsonable(servicio.historial_proyecto(proyecto_id))
 
+    @app.get("/api/proyectos/{proyecto_id}/registro")
+    def registro_proyecto(
+        proyecto_id: str, limite: int = 200,
+        desplazamiento: int = 0,
+    ) -> Any:
+        """Registro firmado del proyecto, acotado y declarado."""
+        if not 1 <= limite <= 1000 or desplazamiento < 0:
+            raise ValueError(
+                "El registro se lee de 1 a 1000 hechos por "
+                "página y sin desplazamiento negativo.")
+        return _a_jsonable(servicio.listar_registro(
+            proyecto_id, limite=limite,
+            desplazamiento=desplazamiento))
+
     @app.get("/api/proyectos/{proyecto_id}/exportar")
     def exportar_proyecto(proyecto_id: str, con_datos: bool = False) -> Response:
         datos, nombre, mime = servicio.exportar_proyecto(proyecto_id, con_datos)
@@ -1905,9 +2772,11 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
     def restaurar_proyecto(proyecto_id: str) -> Any:
         return _a_jsonable(servicio.restaurar_proyecto(proyecto_id))
 
-    @app.post("/api/proyectos/{proyecto_id}/purgar", status_code=204)
-    def purgar_proyecto(proyecto_id: str) -> Response:
-        servicio.purgar_proyecto(proyecto_id)
+    @app.post("/api/proyectos/{proyecto_id}/purgar")
+    def purgar_proyecto(proyecto_id: str, forzar: bool = False) -> Response:
+        resultado = servicio.purgar_proyecto(proyecto_id, forzar=forzar)
+        if resultado.get("aviso"):
+            return JSONResponse(status_code=200, content=resultado)
         return Response(status_code=204)
 
     @app.delete("/api/proyectos/{proyecto_id}")
@@ -1923,8 +2792,12 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
     async def subir_fuente(
         proyecto_id: str,
         archivo: Annotated[UploadFile, File()],
+        guardar_llave: Annotated[
+            list[str], Form(default_factory=list)],
         opciones: Annotated[str | None, Form()] = None,
     ) -> Any:
+        # Campo suelto declarado (G4.1): marcada, el servicio la
+        # rechaza en llano como la de «opciones», nunca silencio.
         contenido = await _leer_subida(archivo)
         _comprobar_cuota(bytes_para_cuota(archivo.filename or "archivo", contenido))
         # La comprobación previa estima por el archivo; lo guardado
@@ -1938,6 +2811,8 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
                     archivo.filename or "archivo",
                     contenido,
                     _opciones_lectura(opciones),
+                    guardar_llave=_casilla_suelta_marcada(
+                        guardar_llave),
                 ),
                 _deshacer_fuente(proyecto_id),
             )
@@ -1946,6 +2821,23 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
     @app.get("/api/bases-datos/tipos")
     def tipos_base_datos() -> Any:
         return _a_jsonable(servicio.tipos_base_datos())
+
+    @app.get("/api/llaves-fuentes")
+    def estado_llaves_fuentes() -> Any:
+        return _a_jsonable(servicio.estado_llaves_fuentes())
+
+    @app.post("/api/llaves-fuentes/{proyecto_id}/{fuente_id}")
+    def guardar_llave_fuente(
+        proyecto_id: str, fuente_id: str, entrada: LlaveFuenteEntrada
+    ) -> Any:
+        # G4.1: guardar/cambiar; la respuesta nunca lleva el valor.
+        return _a_jsonable(servicio.guardar_llave_fuente(
+            proyecto_id, fuente_id, entrada.llave))
+
+    @app.delete("/api/llaves-fuentes/{proyecto_id}/{fuente_id}")
+    def borrar_llave_fuente(proyecto_id: str, fuente_id: str) -> Any:
+        return _a_jsonable(servicio.borrar_llave_fuente(
+            proyecto_id, fuente_id))
 
     @app.post("/api/proyectos/{proyecto_id}/fuentes/base-datos/probar")
     def probar_base_datos(proyecto_id: str, entrada: BaseDatosEntrada) -> Any:
@@ -1964,13 +2856,17 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
     @app.post("/api/proyectos/{proyecto_id}/fuentes/api/vista-previa")
     def vista_previa_api(proyecto_id: str, entrada: ApiWebEntrada) -> Any:
         servicio.detalle_proyecto(proyecto_id)
-        return _a_jsonable(servicio.vista_previa_api(entrada.direccion, entrada.pide_clave))
+        return _a_jsonable(servicio.vista_previa_api(
+            entrada.direccion, entrada.pide_clave, entrada.clave,
+            entrada.guardar_llave))
 
     @app.post("/api/proyectos/{proyecto_id}/fuentes/api", status_code=201)
     def cargar_api(proyecto_id: str, entrada: ApiWebEntrada) -> Any:
         return _a_jsonable(
             _con_cuota(
-                lambda: servicio.cargar_api(proyecto_id, entrada.direccion, entrada.pide_clave),
+                lambda: servicio.cargar_api(
+                    proyecto_id, entrada.direccion, entrada.pide_clave,
+                    entrada.clave, entrada.guardar_llave),
                 _deshacer_fuente(proyecto_id),
             )
         )
@@ -1979,7 +2875,9 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
     def cargar_url(proyecto_id: str, entrada: UrlEntrada) -> Any:
         return _a_jsonable(
             _con_cuota(
-                lambda: servicio.cargar_url(proyecto_id, entrada.direccion),
+                lambda: servicio.cargar_url(
+                    proyecto_id, entrada.direccion,
+                    entrada.guardar_llave),
                 _deshacer_fuente(proyecto_id),
             )
         )
@@ -2031,7 +2929,8 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         return _a_jsonable(
             _con_cuota(
                 lambda: servicio.cargar_sheets(
-                    proyecto_id, entrada.hoja_id, entrada.direccion, entrada.pestana
+                    proyecto_id, entrada.hoja_id, entrada.direccion,
+                    entrada.pestana, entrada.guardar_llave
                 ),
                 _deshacer_fuente(proyecto_id),
             )
@@ -2042,8 +2941,11 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         proyecto_id: str,
         fuente_id: str,
         archivo: Annotated[UploadFile, File()],
+        guardar_llave: Annotated[
+            list[str], Form(default_factory=list)],
         opciones: Annotated[str | None, Form()] = None,
     ) -> Any:
+        # Campo suelto declarado (G4.1), como en subir.
         contenido = await _leer_subida(archivo)
         _comprobar_cuota(bytes_para_cuota(archivo.filename or "archivo", contenido))
         return _a_jsonable(
@@ -2054,14 +2956,18 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
                     archivo.filename or "archivo",
                     contenido,
                     _opciones_lectura(opciones),
+                    guardar_llave=_casilla_suelta_marcada(
+                        guardar_llave),
                 ),
                 _deshacer_recarga(fuente_id),
             )
         )
 
-    @app.delete("/api/proyectos/{proyecto_id}/fuentes/{fuente_id}", status_code=204)
+    @app.delete("/api/proyectos/{proyecto_id}/fuentes/{fuente_id}")
     def borrar_fuente(proyecto_id: str, fuente_id: str) -> Response:
-        servicio.borrar_fuente(proyecto_id, fuente_id)
+        resultado = servicio.borrar_fuente(proyecto_id, fuente_id)
+        if resultado.get("aviso"):
+            return JSONResponse(status_code=200, content=resultado)
         return Response(status_code=204)
 
     @app.get("/api/proyectos/{proyecto_id}/fuentes/{fuente_id}/filas")
@@ -2158,11 +3064,26 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         """Programaciones del proyecto, su historial y el límite llano."""
         return _a_jsonable(servicio.listar_programaciones(proyecto_id))
 
+    @app.put("/api/proyectos/{proyecto_id}/fuentes/{fuente_id}/ruta-vigilada")
+    def declarar_ruta_vigilada(
+        proyecto_id: str, fuente_id: str, entrada: RutaVigiladaEntrada
+    ) -> Any:
+        """Declara o quita la ruta vigilada de una fuente archivo (G1.1)."""
+        try:
+            return _a_jsonable(
+                servicio.declarar_ruta_vigilada(proyecto_id, fuente_id, entrada.ruta)
+            )
+        except ValueError as error:
+            return _error_llano(error, "No se ha podido guardar la ruta vigilada.")
+
     @app.post("/api/proyectos/{proyecto_id}/programaciones", status_code=201)
     def crear_programacion(proyecto_id: str, entrada: ProgramacionEntrada) -> Any:
         """Crea una programación activa con su próxima vez calculada."""
         try:
-            return _a_jsonable(servicio.crear_programacion(proyecto_id, entrada.model_dump()))
+            datos = entrada.model_dump()
+            if "destino" not in entrada.model_fields_set:
+                datos.pop("destino", None)
+            return _a_jsonable(servicio.crear_programacion(proyecto_id, datos))
         except ValueError as error:
             return _error_llano(error, "No se ha podido crear la programación.")
 
@@ -2172,8 +3093,12 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
     ) -> Any:
         """Edita nombre u horario y recalcula la próxima vez."""
         try:
+            datos = entrada.model_dump()
+            if "destino" not in entrada.model_fields_set:
+                datos.pop("destino", None)
             return _a_jsonable(
-                servicio.editar_programacion(proyecto_id, programacion_id, entrada.model_dump())
+                servicio.editar_programacion(
+                    proyecto_id, programacion_id, datos)
             )
         except ValueError as error:
             return _error_llano(error, "No se ha podido editar la programación.")
@@ -2253,6 +3178,11 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
     @app.post("/api/proyectos/{proyecto_id}/nodos/previa-impacto")
     def previa_impacto(proyecto_id: str, entrada: PreviaImpactoEntrada) -> Any:
         """Previa etiquetada del impacto de un paso antes de guardarlo."""
+        _rechazar_guardar_llave_transporte(
+            "La vista previa de un paso",
+            entrada.guardar_llave
+            or _guardar_llave_marcada_transporte(
+                entrada.parametros.get("guardar_llave")))
         try:
             return _a_jsonable(
                 servicio.previa_impacto(
@@ -2332,6 +3262,8 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
     @app.post("/api/proyectos/{proyecto_id}/salidas/{salida_id}/foto", status_code=201)
     def guardar_foto_salida(proyecto_id: str, salida_id: str, entrada: FotoEntrada) -> Any:
         """Guarda la foto congelada del resultado de una salida."""
+        _rechazar_guardar_llave_transporte(
+            "Guardar la foto de una salida", entrada.guardar_llave)
         try:
             return _a_jsonable(
                 servicio.guardar_foto_salida(
@@ -2458,8 +3390,15 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         return _a_jsonable(servicio.resumen_informes(proyecto_id))
 
     @app.get("/api/proyectos/{proyecto_id}/dashboard")
-    def dashboard(proyecto_id: str) -> Any:
-        return _a_jsonable(servicio.dashboard(proyecto_id))
+    def dashboard(proyecto_id: str,
+                  sin_cifras: int = 0) -> Any:
+        return _a_jsonable(servicio.dashboard(
+            proyecto_id, sin_cifras=bool(sin_cifras)))
+
+    @app.get("/api/proyectos/{proyecto_id}/dashboard/esqueleto")
+    def esqueleto_dashboard(proyecto_id: str) -> Any:
+        """Forma del panel guardado y filas, sin calcular (F8 G2)."""
+        return _a_jsonable(servicio.esqueleto_dashboard(proyecto_id))
 
     @app.get("/api/proyectos/{proyecto_id}/dashboard/calidad")
     def calidad_proyecto_dashboard(proyecto_id: str) -> Any:
@@ -2537,9 +3476,10 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         """Trae datos nuevos de las conectadas y reejecuta (D2 A).
 
         En segundo plano, con estado consultable por fuente y
-        Detener honesto. Las contraseñas de BD solo viven en esta
-        petición y en el hilo que conecta: nunca se guardan ni se
-        devuelven. Sin tocar Programar.
+        Detener honesto. Las contraseñas de BD tecleadas solo
+        viven en esta petición y en el hilo que conecta: no se
+        guardan ni se devuelven; sin teclear se usa la llave ya
+        guardada de la fuente si la tiene. Sin tocar Programar.
         """
         return _a_jsonable(
             servicio.iniciar_actualizacion(
@@ -2550,6 +3490,7 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
                     for entrada_bd in entrada.contrasenas
                 ],
                 solo_recalcular=entrada.solo_recalcular,
+                guardar_llave=entrada.guardar_llave,
             )
         )
 
@@ -2660,6 +3601,265 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
             servicio.comparar_foto_panel(proyecto_id, panel_id, foto_id)
         )
 
+    # F6 G1-G5 (D1 solo fijo, D2 cuatro familias, visual A+B):
+    # reglas de aviso guardadas con su frase llana, propuesta,
+    # vista previa, evaluación sin ruido con episodios en
+    # momentos perezosos D3 y el contexto que lee el editor
+    # flotante «Avisarme cuando…» y el centro B con su chip.
+    # Sin correo y sin tocar Programar.
+    @app.get("/api/proyectos/{proyecto_id}/dashboard/avisos/reglas")
+    def listar_reglas_aviso(proyecto_id: str) -> Any:
+        return _a_jsonable(servicio.listar_reglas_aviso(proyecto_id))
+
+    @app.post(
+        "/api/proyectos/{proyecto_id}/dashboard/avisos/reglas",
+        status_code=201,
+    )
+    def crear_regla_aviso(
+        proyecto_id: str, entrada: ReglaAvisoEntrada
+    ) -> Any:
+        return _a_jsonable(
+            servicio.crear_regla_aviso(
+                proyecto_id, entrada.regla, entrada.confirmar_duplicada))
+
+    @app.get(
+        "/api/proyectos/{proyecto_id}/dashboard/avisos/reglas/{regla_id}")
+    def obtener_regla_aviso(proyecto_id: str, regla_id: str) -> Any:
+        return _a_jsonable(
+            servicio.obtener_regla_aviso(proyecto_id, regla_id))
+
+    @app.put(
+        "/api/proyectos/{proyecto_id}/dashboard/avisos/reglas/{regla_id}")
+    def editar_regla_aviso(
+        proyecto_id: str, regla_id: str, entrada: ReglaAvisoEntrada
+    ) -> Any:
+        return _a_jsonable(
+            servicio.editar_regla_aviso(
+                proyecto_id, regla_id, entrada.regla,
+                entrada.confirmar_duplicada))
+
+    @app.delete(
+        "/api/proyectos/{proyecto_id}/dashboard/avisos/reglas/{regla_id}")
+    def borrar_regla_aviso(
+        proyecto_id: str, regla_id: str, confirmar: bool = False
+    ) -> Any:
+        return _a_jsonable(
+            servicio.borrar_regla_aviso(proyecto_id, regla_id, confirmar))
+
+    @app.post(
+        "/api/proyectos/{proyecto_id}/dashboard/avisos/reglas/{regla_id}"
+        "/pausar")
+    def pausar_regla_aviso(proyecto_id: str, regla_id: str) -> Any:
+        return _a_jsonable(
+            servicio.cambiar_estado_regla_aviso(
+                proyecto_id, regla_id, "pausada"))
+
+    @app.post(
+        "/api/proyectos/{proyecto_id}/dashboard/avisos/reglas/{regla_id}"
+        "/reactivar")
+    def reactivar_regla_aviso(proyecto_id: str, regla_id: str) -> Any:
+        return _a_jsonable(
+            servicio.cambiar_estado_regla_aviso(
+                proyecto_id, regla_id, "activa"))
+
+    @app.get("/api/proyectos/{proyecto_id}/dashboard/avisos/episodios")
+    def listar_episodios_aviso(
+        proyecto_id: str, incluir_resueltos: bool = True,
+        regla_id: str | None = None,
+    ) -> Any:
+        """Episodios guardados: la verdad que presentará el centro."""
+        return _a_jsonable(servicio.listar_episodios_aviso(
+            proyecto_id, incluir_resueltos, regla_id))
+
+    # F6 G4+G5 (visual B + chip, D6/D7/D8): centro de avisos con
+    # tarjetas semáforo, visto/posponer/deshacer sobre el episodio,
+    # ver-en-panel con el recorte fijo reaplicado y declarado,
+    # resumen diario de lo menor y silencio del proyecto. Sin
+    # histórico (G6), sin correo y sin tocar Programar.
+    @app.get("/api/proyectos/{proyecto_id}/dashboard/avisos/centro")
+    def centro_avisos(proyecto_id: str) -> Any:
+        """Chip y centro desde los episodios guardados; solo lee."""
+        return _a_jsonable(servicio.centro_avisos(proyecto_id))
+
+    @app.get("/api/proyectos/{proyecto_id}/dashboard/avisos/historico")
+    def historico_avisos(
+        proyecto_id: str, filtro: str = "todos",
+    ) -> Any:
+        """Histórico y registro de avisos con retención (F6 G6).
+
+        Al listar purga lo caducado de 13 meses y lo declara;
+        lo abierto nunca se purga. Sin personales ni histórico
+        de otro proyecto.
+        """
+        return _a_jsonable(
+            servicio.historico_avisos(proyecto_id, filtro))
+
+    @app.put("/api/proyectos/{proyecto_id}/dashboard/avisos/silencio")
+    def guardar_silencio_aviso(
+        proyecto_id: str, entrada: PropuestaAvisoEntrada,
+    ) -> Any:
+        """Silencio del proyecto: ordena el chip, no esconde (G5)."""
+        return _a_jsonable(servicio.guardar_silencio_aviso(
+            proyecto_id, entrada.datos.get("silencio")))
+
+    @app.post(
+        "/api/proyectos/{proyecto_id}/dashboard/avisos/resumen"
+        "/{resumen_id}/visto")
+    def marcar_visto_resumen_aviso(
+        proyecto_id: str, resumen_id: str,
+    ) -> Any:
+        """Resumen leído: sale del chip y no reavisa (G5-11)."""
+        return _a_jsonable(servicio.marcar_visto_resumen_aviso(
+            proyecto_id, resumen_id))
+
+    @app.post(
+        "/api/proyectos/{proyecto_id}/dashboard/avisos/episodios"
+        "/{episodio_id}/visto")
+    def marcar_visto_aviso(proyecto_id: str, episodio_id: str) -> Any:
+        return _a_jsonable(
+            servicio.marcar_visto_aviso(proyecto_id, episodio_id))
+
+    @app.post(
+        "/api/proyectos/{proyecto_id}/dashboard/avisos/episodios"
+        "/{episodio_id}/posponer")
+    def posponer_aviso(
+        proyecto_id: str, episodio_id: str,
+        entrada: PropuestaAvisoEntrada,
+    ) -> Any:
+        return _a_jsonable(servicio.posponer_aviso(
+            proyecto_id, episodio_id,
+            str(entrada.datos.get("hasta") or "")))
+
+    @app.post(
+        "/api/proyectos/{proyecto_id}/dashboard/avisos/episodios"
+        "/{episodio_id}/deshacer-presentacion")
+    def deshacer_presentacion_aviso(
+        proyecto_id: str, episodio_id: str,
+    ) -> Any:
+        return _a_jsonable(servicio.deshacer_presentacion_aviso(
+            proyecto_id, episodio_id))
+
+    @app.post(
+        "/api/proyectos/{proyecto_id}/dashboard/avisos/episodios"
+        "/{episodio_id}/ver-en-panel")
+    def ver_en_panel_aviso(proyecto_id: str, episodio_id: str) -> Any:
+        return _a_jsonable(
+            servicio.ver_en_panel_aviso(proyecto_id, episodio_id))
+
+    @app.post("/api/proyectos/{proyecto_id}/dashboard/avisos/evaluar")
+    def evaluar_avisos(proyecto_id: str) -> Any:
+        """Pasada perezosa declarada (la del centro al abrir, G4).
+
+        No ejecuta ni recarga nada: lee el resultado guardado y
+        fecha cada comprobación con su hora real.
+        """
+        return _a_jsonable(servicio.evaluar_avisos_dashboard(
+            proyecto_id, "al abrir el centro de avisos"))
+
+    @app.post(
+        "/api/proyectos/{proyecto_id}/dashboard/avisos/contexto-editor")
+    def contexto_editor_aviso(
+        proyecto_id: str, entrada: PropuestaAvisoEntrada
+    ) -> Any:
+        """Columnas, fuentes y reglas de esta cifra para el editor A.
+
+        Solo lee: no crea reglas ni episodios.
+        """
+        return _a_jsonable(
+            servicio.contexto_editor_aviso(proyecto_id, entrada.datos))
+
+    @app.post(
+        "/api/proyectos/{proyecto_id}/dashboard/avisos"
+        "/deshacer-borrado")
+    def deshacer_borrado_aviso(
+        proyecto_id: str, entrada: PropuestaAvisoEntrada
+    ) -> Any:
+        """Deshace el último borrado de aviso y lo reevalúa."""
+        return _a_jsonable(servicio.deshacer_borrado_regla_aviso(
+            proyecto_id, str(entrada.datos.get("token") or "")))
+
+    @app.post("/api/proyectos/{proyecto_id}/dashboard/avisos/propuesta")
+    def propuesta_aviso(
+        proyecto_id: str, entrada: PropuestaAvisoEntrada
+    ) -> Any:
+        """Propuesta con cuentas; pedirla no crea ni modifica reglas."""
+        return _a_jsonable(
+            servicio.propuesta_umbral_aviso(proyecto_id, entrada.datos))
+
+    @app.post("/api/proyectos/{proyecto_id}/dashboard/avisos/vista-previa")
+    def vista_previa_aviso(
+        proyecto_id: str, entrada: VistaPreviaAvisoEntrada
+    ) -> Any:
+        """Saltaría o no con los datos de hoy; no crea episodio."""
+        return _a_jsonable(
+            servicio.vista_previa_regla_aviso(
+                proyecto_id, entrada.regla, entrada.regla_id))
+
+    # F7 G1 (D1 A): marca persistente de personales por proyecto
+    # y nombre de columna normalizado. Sin pantalla nueva (el
+    # asistente es G6): se juzga por API, foto y artefactos. La
+    # marca manda sobre la deteccion F5 en los dos sentidos; en
+    # servidor cada cuenta tiene su base, asi que marca ajena no
+    # se lista ni se lee.
+    @app.get(
+        "/api/proyectos/{proyecto_id}/dashboard/personales/marcas")
+    def listar_marcas_personales(proyecto_id: str) -> Any:
+        """Marcas confirmadas y propuesta por columna, sin valores."""
+        return _a_jsonable(
+            servicio.listar_marcas_personales(proyecto_id))
+
+    @app.post(
+        "/api/proyectos/{proyecto_id}/dashboard/personales/marcas"
+        "/confirmar")
+    def confirmar_marcas_personales(
+        proyecto_id: str, entrada: MarcasPersonalesEntrada,
+    ) -> Any:
+        """Confirma el lote entero o no guarda nada."""
+        return _a_jsonable(
+            servicio.confirmar_marcas_personales(
+                proyecto_id, entrada.model_dump()))
+
+    @app.put(
+        "/api/proyectos/{proyecto_id}/dashboard/personales/marcas")
+    def cambiar_marca_personal(
+        proyecto_id: str, entrada: MarcaPersonalEntrada,
+    ) -> Any:
+        """Cambia una marca; destapar exige confirmacion expresa."""
+        return _a_jsonable(
+            servicio.cambiar_marca_personal(
+                proyecto_id, entrada.model_dump()))
+
+    # F7 G6 (D9 A, visual B+A): asistente de proteccion la
+    # primera vez que se abre el Dashboard del proyecto,
+    # saltable y repetible desde Ajustes, y estado real para
+    # las tarjetas. Sin valores personales en el payload.
+    @app.get("/api/proyectos/{proyecto_id}/proteccion")
+    def estado_proteccion_proyecto(proyecto_id: str) -> Any:
+        """Asistente, personales y llaves del proyecto, sin valores."""
+        return _a_jsonable(
+            servicio.estado_proteccion_proyecto(proyecto_id))
+
+    @app.post("/api/proyectos/{proyecto_id}/proteccion/asistente")
+    def guardar_asistente_proteccion(
+        proyecto_id: str, entrada: AsistenteProteccionEntrada,
+    ) -> Any:
+        """Terminado o saltado, con pasos saltados declarados."""
+        return _a_jsonable(
+            servicio.guardar_asistente_proteccion(
+                proyecto_id, entrada.model_dump()))
+
+    # F8 G5 correccion 2 (P4): minimizar/terminar la visita
+    # guiada se recuerda por proyecto (patron F7 D9, otra pieza);
+    # el payload del Dashboard declara si ya se vio.
+    @app.post("/api/proyectos/{proyecto_id}/dashboard/guia")
+    def registrar_guia_proyecto(
+        proyecto_id: str, entrada: GuiaProyectoEntrada,
+    ) -> Any:
+        """Minimizada o terminada, una fila por proyecto."""
+        return _a_jsonable(
+            servicio.registrar_guia_proyecto(
+                proyecto_id, entrada.model_dump()))
+
     # F5 G1 (D1/D2/D7 recomendadas): foto de exportación, la
     # verdad congelada del panel tal como se ve. Solo compone y
     # devuelve el payload: sin archivo todavía (G2-G5),
@@ -2675,6 +3875,9 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
     ) -> Any:
         """Compone la foto de exportación; no ejecuta ni recarga."""
         entrada = entrada or FotoExportacionEntrada()
+        _rechazar_guardar_llave_transporte(
+            "Exportar", entrada.guardar_llave,
+            cierre="No se ha exportado ni guardado nada.")
         try:
             return _a_jsonable(
                 servicio.componer_foto_exportacion(
@@ -2685,6 +3888,7 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
                         entrada.confirmar_datos_viejos),
                     incluir_personales=entrada.incluir_personales,
                     foto_comparada_id=entrada.foto_comparada_id,
+                    niveles_mapa=entrada.niveles_mapa,
                 )
             )
         except ValueError as error:
@@ -2709,6 +3913,9 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
     ) -> Any:
         """Declara qué incluiría la exportación; no exporta nada."""
         entrada = entrada or FotoExportacionEntrada()
+        _rechazar_guardar_llave_transporte(
+            "Exportar", entrada.guardar_llave,
+            cierre="No se ha exportado ni guardado nada.")
         try:
             return _a_jsonable(
                 servicio.preparar_exportacion_panel(
@@ -2716,6 +3923,8 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
                     panel_id,
                     definicion=entrada.definicion,
                     foto_comparada_id=entrada.foto_comparada_id,
+                    niveles_mapa=entrada.niveles_mapa,
+                    incluir_personales=entrada.incluir_personales,
                 )
             )
         except ValueError as error:
@@ -2737,6 +3946,9 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
     ) -> Any:
         """Nombre que llevará el archivo compartido, fiel al real."""
         entrada = entrada or NombrePrevistoExportacionEntrada()
+        _rechazar_guardar_llave_transporte(
+            "Exportar", entrada.guardar_llave,
+            cierre="No se ha exportado ni guardado nada.")
         try:
             return _a_jsonable(
                 servicio.nombre_previsto_exportacion_panel(
@@ -2747,6 +3959,7 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
                     formato=entrada.formato,
                     incluir_personales=entrada.incluir_personales,
                     foto_comparada_id=entrada.foto_comparada_id,
+                    niveles_mapa=entrada.niveles_mapa,
                 )
             )
         except ValueError as error:
@@ -2770,6 +3983,9 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         from etlmaster.aplicacion import ExportacionCanceladaError
 
         entrada = entrada or ExportarPdfEntrada()
+        _rechazar_guardar_llave_transporte(
+            "Exportar", entrada.guardar_llave,
+            cierre="No se ha exportado ni guardado nada.")
         try:
             datos, nombre, mime = \
                 await _exportar_con_puerta_cancelacion(
@@ -2785,6 +4001,7 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
                             entrada.incluir_personales),
                         foto_comparada_id=(
                             entrada.foto_comparada_id),
+                        niveles_mapa=entrada.niveles_mapa,
                         imagenes=[imagen.model_dump()
                                   for imagen in entrada.imagenes],
                         cancelado=cancelado,
@@ -2812,6 +4029,9 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         from etlmaster.aplicacion import ExportacionCanceladaError
 
         entrada = entrada or ExportarDocumentoEntrada()
+        _rechazar_guardar_llave_transporte(
+            "Exportar", entrada.guardar_llave,
+            cierre="No se ha exportado ni guardado nada.")
         try:
             datos, nombre, mime = \
                 await _exportar_con_puerta_cancelacion(
@@ -2827,6 +4047,7 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
                             entrada.incluir_personales),
                         foto_comparada_id=(
                             entrada.foto_comparada_id),
+                        niveles_mapa=entrada.niveles_mapa,
                         imagenes=[imagen.model_dump()
                                   for imagen in entrada.imagenes],
                         cancelado=cancelado,
@@ -2854,6 +4075,9 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         from etlmaster.aplicacion import ExportacionCanceladaError
 
         entrada = entrada or ExportarDocumentoEntrada()
+        _rechazar_guardar_llave_transporte(
+            "Exportar", entrada.guardar_llave,
+            cierre="No se ha exportado ni guardado nada.")
         try:
             datos, nombre, mime = \
                 await _exportar_con_puerta_cancelacion(
@@ -2869,6 +4093,7 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
                             entrada.incluir_personales),
                         foto_comparada_id=(
                             entrada.foto_comparada_id),
+                        niveles_mapa=entrada.niveles_mapa,
                         imagenes=[imagen.model_dump()
                                   for imagen in entrada.imagenes],
                         cancelado=cancelado,
@@ -2896,6 +4121,9 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         from etlmaster.aplicacion import ExportacionCanceladaError
 
         entrada = entrada or ExportarDatosEntrada()
+        _rechazar_guardar_llave_transporte(
+            "Exportar", entrada.guardar_llave,
+            cierre="No se ha exportado ni guardado nada.")
         try:
             datos, nombre, mime = \
                 await _exportar_con_puerta_cancelacion(
@@ -2912,6 +4140,7 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
                             entrada.incluir_personales),
                         foto_comparada_id=(
                             entrada.foto_comparada_id),
+                        niveles_mapa=entrada.niveles_mapa,
                         cancelado=cancelado,
                     ))
         except ExportacionCanceladaError as error:
@@ -2964,6 +4193,9 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
 
     @app.post("/api/proyectos/{proyecto_id}/informes/{informe_id}/exportar-copia")
     def exportar_copia(proyecto_id: str, informe_id: str, entrada: CopiaEntrada) -> Response:
+        _rechazar_guardar_llave_transporte(
+            "Exportar una copia", entrada.guardar_llave,
+            cierre="No se ha exportado ni guardado nada.")
         datos, nombre, mime = servicio.exportar_copia_informe(
             proyecto_id,
             informe_id,

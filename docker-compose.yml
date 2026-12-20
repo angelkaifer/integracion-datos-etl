@@ -70,10 +70,17 @@ services:
       # falta un proxy HTTPS delante (docs/modo-servidor.md).
       ETLMASTER_MODO_SERVIDOR: "${ETLMASTER_MODO_SERVIDOR:-0}"
       ETLMASTER_SERVIDOR_DIR: "${ETLMASTER_SERVIDOR_DIR:-/datos/servidor}"
-      ETLMASTER_REGISTRO_ABIERTO: "${ETLMASTER_REGISTRO_ABIERTO:-1}"
+      # Sin definir = solo la primera cuenta; =1 abre a cualquiera
+      # (apertura expresa), =0 cierra siempre (F7 G3, D2).
+      ETLMASTER_REGISTRO_ABIERTO: "${ETLMASTER_REGISTRO_ABIERTO:-}"
+      ETLMASTER_SESION_INACTIVIDAD_MINUTOS: "${ETLMASTER_SESION_INACTIVIDAD_MINUTOS:-30}"
       ETLMASTER_SESION_HORAS: "${ETLMASTER_SESION_HORAS:-24}"
       ETLMASTER_PROXIES_CONFIABLES: "${ETLMASTER_PROXIES_CONFIABLES:-}"
       ETLMASTER_SERVIDOR_MAX_SERVICIOS: "${ETLMASTER_SERVIDOR_MAX_SERVICIOS:-64}"
+      ETLMASTER_SERVIDOR_MAX_PASADAS: "${ETLMASTER_SERVIDOR_MAX_PASADAS:-2}"
+      # Maestra para llaves de fuentes cifradas por cuenta en
+      # servidor (G4.1): sin ella no se guarda ninguna llave.
+      ETLMASTER_LLAVE_MAESTRA: "${ETLMASTER_LLAVE_MAESTRA:-}"
     volumes:
       - datos:/datos
     restart: unless-stopped

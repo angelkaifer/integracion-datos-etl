@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "etlmaster"
-version = "0.11.161"
+version = "0.11.263"
 description = "ETLMaster: herramienta web local para traer datos en bruto, trabajarlos en un lienzo, exportar el resultado y generar informes."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -28,6 +28,12 @@ dependencies = [
     "xlrd>=2.0.2",
     "pyyaml>=6.0.4",
     "fastavro>=1.14.0",
+    # G4.1 llaves desatendidas: llavero del sistema en local
+    # (Windows Credential Manager, macOS Keychain, Linux Secret
+    # Service) y cifrado AEAD en servidor. Sin gasto; sin ellas no
+    # se guarda ninguna llave en claro como apaño.
+    "keyring>=25",
+    "cryptography>=42",
 ]
 
 [project.optional-dependencies]

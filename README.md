@@ -102,6 +102,21 @@ una con sus archivos, sus palabras y su informe.
    proyecto se ejecuta solo a la hora que digas (hora de tu equipo),
    el resultado queda listo para cuando llegues y cada ejecución
    queda en su historial, con sus avisos si algo cambió ese mes.
+   Corre con la aplicación abierta o con el programador en segundo
+   plano sin ventana (`etlmaster programador`, hoy se arranca a mano;
+   el arranque automático al iniciar sesión llegará con el
+   instalador): cerrar la ventana no para las pasadas si el segundo
+   plano sigue, pero hace falta el equipo encendido y tu sesión
+   abierta; si a su hora no estaba en marcha ninguno de los dos y al
+   volver han pasado más de 2 minutos, la vez queda omitida declarada
+   en el historial, sin ejecutarse de golpe. Nunca envía correo.
+   Nunca corren dos programadores a la vez sobre la misma base en
+   este equipo y con tu usuario del sistema, se escriba la base
+   como se escriba (también como URI `file:` de SQLite, y con base
+   remota aunque cambie la credencial o la carpeta de datos); con
+   base remota, desde otro equipo o con otro usuario del sistema
+   esa exclusión no llega: para correr sin tu equipo está el modo
+   servidor.
 
 ![Histórico mes a mes en la tarjeta de salida](docs/capturas/384-salida-historico-meses-oscuro.png)
 
