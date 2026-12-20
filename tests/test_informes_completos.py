@@ -333,6 +333,7 @@ def test_flujo_dashboard_copia_csv_y_sqlite(cliente, tmp_path):
             "tabla_destino": "ventas_por_canal",
             "modo": "insertar",
             "clave": [],
+            "confirmado": True,
         },
     )
     assert copia_bd.status_code == 200, copia_bd.text
@@ -356,6 +357,7 @@ def test_flujo_dashboard_copia_csv_y_sqlite(cliente, tmp_path):
             "tabla_destino": "ventas_por_canal",
             "modo": "actualizar",
             "clave": ["canal"],
+            "confirmado": True,
         },
     )
     assert actualizada.status_code == 200, actualizada.text

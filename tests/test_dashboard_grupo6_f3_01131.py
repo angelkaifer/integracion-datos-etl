@@ -76,5 +76,5 @@ def test_elemento_enfocado_intocable_en_rama_minimizada():
 
 
 def test_version_01131():
-    assert __version__ == "0.11.131"
-    assert "dashboard.js?v=0.11.131" in HTML
+    assert __version__ == "0.11.263"
+    assert "dashboard.js?v=0.11.263" in HTML

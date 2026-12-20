@@ -147,5 +147,5 @@ def test_mover_flecha_y_arrastre_aterrizan_donde_manda():
 
 
 def test_version_01129():
-    assert __version__ == "0.11.129"
-    assert "dashboard.js?v=0.11.129" in HTML
+    assert __version__ == "0.11.263"
+    assert "dashboard.js?v=0.11.263" in HTML

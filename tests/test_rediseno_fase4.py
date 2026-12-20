@@ -117,6 +117,7 @@ def test_sin_ejecutar_no_hay_resultado_ni_descarga_ni_bd(servicio, tmp_path):
                 "tabla_destino": "ventas",
                 "modo": "insertar",
                 "clave": [],
+                "confirmado": True,
             },
         )
     # La muestra para preparar sí enseña datos, etiquetada como muestra.
@@ -194,6 +195,7 @@ def test_recargar_fuente_marca_cambios_y_bloquea_bd(servicio, tmp_path):
                 "tabla_destino": "ventas",
                 "modo": "insertar",
                 "clave": [],
+                "confirmado": True,
             },
         )
     with pytest.raises(ValueError, match="cambios sin ejecutar"):

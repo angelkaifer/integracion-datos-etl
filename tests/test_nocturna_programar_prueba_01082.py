@@ -8,6 +8,7 @@ consta en curso antes del hilo, como la ejecución manual, y la vez
 por horario que coincide queda omitida con su motivo.
 """
 
+import tempfile
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -28,7 +29,12 @@ def servicio(tmp_path):
 
 def _proyecto_programado(servicio):
     proyecto = servicio.crear_proyecto("Cierre tienda", "")
-    servicio.subir_fuente(proyecto["id"], "ventas.csv", b"sede,importe\nNorte,100\n")
+    subida = servicio.subir_fuente(
+        proyecto["id"], "ventas.csv", b"sede,importe\nNorte,100\n")
+    # G1.1 (D4): sin ruta vigilada la pasada no ejecutaría.
+    ruta = Path(tempfile.mkdtemp()) / "ventas.csv"
+    ruta.write_bytes(b"sede,importe\nNorte,100\n")
+    servicio.declarar_ruta_vigilada(proyecto["id"], subida["id"], str(ruta))
     flujo = servicio.obtener_flujo(proyecto["id"])
     fuente = next(n for n in flujo["nodos"] if n["tipo"] == "fuente")
     servicio.guardar_flujo(
@@ -90,8 +96,8 @@ def test_prueba_consta_en_curso_y_horario_coincidente_omitido(servicio):
 
 def test_version_01082():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.11.122"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.122"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.263"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.263"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## Estado" not in (RAIZ / "README.md").read_text(encoding="utf-8")

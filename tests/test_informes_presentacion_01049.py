@@ -200,7 +200,8 @@ def test_cierre_con_logro_guardado_real_y_sin_aviso_prometido(servicio: Servicio
     proyecto_id, _informe = _informe_media(servicio)
     resultado = servicio.guardar_cierre(proyecto_id)
     assert resultado["mes_siguiente"] == "enero"
-    assert "Guardado en tu equipo a las" in resultado["mensaje"]
+    assert "Guardado a las" in resultado["mensaje"]
+    assert "tu equipo" not in resultado["mensaje"]
     assert "puedes cerrar y seguir mañana" in resultado["mensaje"]
     actividad = servicio.repo.listar_actividad(proyecto_id, limite=5)
     assert any("Cierre guardado desde Informes" in h["texto"] for h in actividad)

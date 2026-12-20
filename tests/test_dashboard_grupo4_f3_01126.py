@@ -95,5 +95,5 @@ def test_vecino_sin_comparacion_sin_nota_larga_ni_regla_nueva():
 
 
 def test_version_01126():
-    assert __version__ == "0.11.126"
-    assert "dashboard.js?v=0.11.126" in HTML
+    assert __version__ == "0.11.263"
+    assert "dashboard.js?v=0.11.263" in HTML

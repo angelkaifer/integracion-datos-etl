@@ -306,7 +306,7 @@ def test_ventana_columna_cifra_frente_en_llano():
 
 
 def test_version_01124():
-    assert __version__ == "0.11.124"
-    assert 'version = "0.11.124"' in (
+    assert __version__ == "0.11.263"
+    assert 'version = "0.11.263"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.124" in HTML
+    assert "dashboard.js?v=0.11.263" in HTML

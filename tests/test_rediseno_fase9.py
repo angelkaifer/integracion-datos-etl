@@ -253,7 +253,7 @@ def test_previa_bd_por_numeros_sin_escribir(servicio, tmp_path):
         "usuario": "",
         "contrasena": "",
     }
-    datos = {**conexion, "tabla_destino": "ventas", "modo": "insertar", "clave": []}
+    datos = {**conexion, "tabla_destino": "ventas", "modo": "insertar", "clave": [], "confirmado": True}
     previa = servicio.previsualizar_exportacion_bd(proyecto_id, salida["id"], datos)
     assert previa["insertarian"] == 4
     assert previa["actualizarian"] == 0

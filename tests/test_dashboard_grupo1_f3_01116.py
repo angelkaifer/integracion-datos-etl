@@ -85,7 +85,7 @@ def test_p15_banner_sin_repintar_recoloca_la_guia():
 
 
 def test_version_01116():
-    assert __version__ == "0.11.122"
-    assert 'version = "0.11.122"' in (
+    assert __version__ == "0.11.263"
+    assert 'version = "0.11.263"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.122" in HTML
+    assert "dashboard.js?v=0.11.263" in HTML

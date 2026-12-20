@@ -142,6 +142,7 @@ def _exportar_bd(servicio, pid: str, salida_id: str, destino) -> dict:
             "tabla_destino": "ventas",
             "modo": "insertar",
             "clave": [],
+                "confirmado": True,
         },
     )
 

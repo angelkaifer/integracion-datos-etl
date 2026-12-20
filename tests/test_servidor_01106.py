@@ -29,7 +29,9 @@ CONTRASENA = "frase larga y segura"
 
 @pytest.fixture()
 def gestor(tmp_path):
-    return GestorServidor(tmp_path / "servidor")
+    # Apertura expresa: estos escenarios registran varias cuentas
+    # por la vía pública (F7 G3 D2: sin ella, solo la primera).
+    return GestorServidor(tmp_path / "servidor", registro_abierto=True)
 
 
 @pytest.fixture()

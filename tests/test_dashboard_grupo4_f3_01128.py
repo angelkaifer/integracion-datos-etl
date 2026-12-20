@@ -56,5 +56,5 @@ def test_ventana_c_y_barra_intactas():
 
 
 def test_version_01128():
-    assert __version__ == "0.11.128"
-    assert "dashboard.js?v=0.11.128" in HTML
+    assert __version__ == "0.11.263"
+    assert "dashboard.js?v=0.11.263" in HTML

@@ -46,6 +46,13 @@ def servicio(tmp_path):
     servicio = Servicio(repo, reloj=lambda: AHORA)
     proyecto = servicio.crear_proyecto_ejemplo()
     servicio._proyecto_prueba = proyecto["id"]
+    # G1.1 (D4): la pasada trae las fuentes o no ejecuta; el ejemplo
+    # declara su ruta vigilada sobre una copia temporal del CSV.
+    ruta = tmp_path / "ventas_sucias.csv"
+    ruta.write_bytes(
+        (RAIZ / "src/etlmaster/examples/ventas_sucias.csv").read_bytes())
+    fuente = servicio.repo.listar_fuentes(proyecto["id"])[0]
+    servicio.declarar_ruta_vigilada(proyecto["id"], fuente.id, str(ruta))
     yield servicio
     servicio.detener_programador()
     repo.cerrar()
@@ -150,8 +157,9 @@ def test_crear_programacion_con_proxima_visible(servicio):
     )
     assert creada["historial"] == []
     datos = servicio.listar_programaciones(servicio._proyecto_prueba)
-    assert "Solo se ejecuta con ETLMaster en marcha" in datos["limite"]
-    assert "No envía nada fuera" in datos["que_hace"]
+    assert "segundo plano" in datos["limite"]
+    assert "etlmaster programador" in datos["limite"]
+    assert "Sin carpeta destino" in datos["que_hace"]
 
 
 def test_crear_con_hora_mala_falla_en_llano(servicio):
@@ -275,7 +283,7 @@ def test_omitida_si_el_proyecto_esta_archivado(servicio):
 def test_error_de_ejecucion_queda_en_llano_en_el_historial(servicio, monkeypatch):
     _crear(servicio)
 
-    def fallar(proyecto_id):
+    def fallar(proyecto_id, **_kwargs):
         raise ValueError("El flujo no es válido: hay un paso sin conectar.")
 
     monkeypatch.setattr(servicio, "ejecutar_transformacion", fallar)
@@ -400,8 +408,11 @@ def test_pestana_programar_despues_de_informes_en_nav_y_flechas():
 
 def test_programar_declara_el_limite_y_no_redirige():
     seccion = INTERFAZ.split('id="etapa-programar"')[1].split('id="etapa-herramientas"')[0]
-    assert "Solo se ejecuta con ETLMaster en marcha" in seccion
-    assert "No hay" in seccion and "segundo plano" in seccion
+    assert "segundo plano" in seccion
+    assert "etlmaster programador" in seccion
+    # G3.2: segundo plano sin ventana; arranque con la sesión, instalador.
+    assert "cerrar la ventana no para" in seccion
+    assert "instalador" in seccion
     assert "hora del sistema" in seccion
     assert "Ejecutar ahora" in INTERFAZ
     assert "Historial" in INTERFAZ
@@ -433,8 +444,8 @@ def test_programar_objetivos_44_y_estados_con_palabras():
 
 
 def test_version_01055_en_todo():
-    assert 'version = "0.11.122"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.122"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
+    assert 'version = "0.11.263"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.263"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## Estado" not in (RAIZ / "README.md").read_text(encoding="utf-8")

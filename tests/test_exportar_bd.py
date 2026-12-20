@@ -177,7 +177,10 @@ def test_valor_que_no_encaja_no_escribe_nada(destino):
     filas = [dict(FILAS[0], importe="NO ES UN NÚMERO")]
     with pytest.raises(ValueError, match="columna «importe» no encaja"):
         escribir_tabla_bd(destino, "clientes", COLUMNAS, filas, "insertar", [])
-    assert probar_conexion("sqlite", base_datos=destino["base_datos"]) == []
+    # Leer no crea el archivo destino (F7 G4): probar en solo
+    # lectura sobre un archivo que no existe falla en llano.
+    with pytest.raises(ValueError, match="No se ha podido abrir el archivo SQLite"):
+        probar_conexion("sqlite", base_datos=destino["base_datos"])
 
 
 def test_lote_atomico_si_la_base_rechaza_una_fila(destino):
@@ -329,7 +332,7 @@ def test_exportar_bd_por_api_insertar_y_actualizar(cliente, tmp_path):
 
     insertar = cliente.post(
         base,
-        json={**conexion, "tabla_destino": "clientes_exportados", "modo": "insertar", "clave": []},
+        json={**conexion, "tabla_destino": "clientes_exportados", "modo": "insertar", "clave": [], "confirmado": True},
     )
     assert insertar.status_code == 200, insertar.text
     assert insertar.json() == {
@@ -364,6 +367,7 @@ def test_exportar_bd_por_api_insertar_y_actualizar(cliente, tmp_path):
             "tabla_destino": "clientes_exportados",
             "modo": "actualizar",
             "clave": ["email"],
+            "confirmado": True,
         },
     )
     assert bloqueado.status_code == 400
@@ -376,6 +380,7 @@ def test_exportar_bd_por_api_insertar_y_actualizar(cliente, tmp_path):
             "tabla_destino": "clientes_exportados",
             "modo": "actualizar",
             "clave": ["email"],
+            "confirmado": True,
         },
     )
     assert actualizar.status_code == 200, actualizar.text
@@ -395,7 +400,7 @@ def test_exportar_bd_por_api_insertar_y_actualizar(cliente, tmp_path):
 
     # Errores llanos: modo malo, clave vacía y salida inexistente.
     modo_malo = cliente.post(
-        base, json={**conexion, "tabla_destino": "x", "modo": "borrar", "clave": []}
+        base, json={**conexion, "tabla_destino": "x", "modo": "borrar", "clave": [], "confirmado": True}
     )
     assert modo_malo.status_code == 400
     assert "insertar" in modo_malo.json()["detail"]
@@ -406,6 +411,7 @@ def test_exportar_bd_por_api_insertar_y_actualizar(cliente, tmp_path):
             "tabla_destino": "clientes_exportados",
             "modo": "actualizar",
             "clave": [],
+            "confirmado": True,
         },
     )
     assert sin_clave.status_code == 400
@@ -417,6 +423,7 @@ def test_exportar_bd_por_api_insertar_y_actualizar(cliente, tmp_path):
             "tabla_destino": "clientes_exportados",
             "modo": "actualizar",
             "clave": ["telefono"],
+            "confirmado": True,
         },
     )
     assert clave_fuera.status_code == 400
@@ -467,13 +474,13 @@ def test_mensaje_singular_y_plural_en_el_servicio(tmp_path):
     insertar = servicio.exportar_salida_bd(
         proyecto["id"],
         salida["id"],
-        {**conexion, "tabla_destino": "uno", "modo": "insertar", "clave": []},
+        {**conexion, "tabla_destino": "uno", "modo": "insertar", "clave": [], "confirmado": True},
     )
     assert insertar["mensaje"] == "Insertada 1 fila, actualizadas 0 en «uno»."
     actualizar = servicio.exportar_salida_bd(
         proyecto["id"],
         salida["id"],
-        {**conexion, "tabla_destino": "uno", "modo": "actualizar", "clave": ["email"]},
+        {**conexion, "tabla_destino": "uno", "modo": "actualizar", "clave": ["email"], "confirmado": True},
     )
     assert actualizar["mensaje"] == "Insertadas 0 filas, actualizada 1 en «uno»."
     prueba = servicio.probar_exportacion_bd(proyecto["id"], salida["id"], conexion)

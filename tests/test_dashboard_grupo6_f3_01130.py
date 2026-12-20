@@ -125,5 +125,5 @@ def test_mayus_f10_fuera_de_general_y_en_su_banco():
 
 
 def test_version_01130():
-    assert __version__ == "0.11.130"
-    assert "dashboard.js?v=0.11.130" in HTML
+    assert __version__ == "0.11.263"
+    assert "dashboard.js?v=0.11.263" in HTML

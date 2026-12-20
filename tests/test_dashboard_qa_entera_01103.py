@@ -81,7 +81,10 @@ def test_d3_anuncio_sin_comparacion_y_concordancia():
 def test_d4_conteos_resumen_categorias_y_una_comunidad():
     # Las sin datos cuentan en el total; una sola no es mayor y menor.
     assert "todasCategorias" in JS
-    assert "la única comunidad con datos" in JS
+    # Corrección 5 F8 G4 p.6: el nivel se compone (comunidad/
+    # provincia/municipio), ya no es «comunidad» fijo.
+    assert 'singular: "comunidad"' in JS
+    assert 'singular: "municipio"' in JS
     assert "la única categoría con datos" in JS
     assert "sin datos)." in JS
 

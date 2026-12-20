@@ -94,7 +94,7 @@ def test_p7_p15_opcion_c_comparar_en_ventana_flotante():
 
 
 def test_version_01114():
-    assert __version__ == "0.11.122"
-    assert 'version = "0.11.122"' in (
+    assert __version__ == "0.11.263"
+    assert 'version = "0.11.263"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.122" in HTML
+    assert "dashboard.js?v=0.11.263" in HTML

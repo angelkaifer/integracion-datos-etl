@@ -94,5 +94,5 @@ def test_chip_sevilla_sin_elegida_guardada_cifra_es_sevilla():
 
 
 def test_version_01125():
-    assert __version__ == "0.11.125"
-    assert "dashboard.js?v=0.11.125" in HTML
+    assert __version__ == "0.11.263"
+    assert "dashboard.js?v=0.11.263" in HTML

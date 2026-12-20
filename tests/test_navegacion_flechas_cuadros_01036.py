@@ -108,7 +108,10 @@ def test_plantillas_cerrar_visible_cierra_directo_sin_aviso():
     )
 
 
-def test_plantillas_clic_fuera_y_escape_piden_confirmacion():
+def test_plantillas_clic_fuera_pide_confirmacion_y_escape_cierra():
+    # Corrección 9 F8 G4 p.3: Escape cierra la capa superior
+    # igual que Cerrar en todo el inventario; la confirmación
+    # anti-descuido queda para el clic fuera.
     clic = _trozo(
         '$("dialogo-plantillas").addEventListener("click"',
         '$("dialogo-plantillas").addEventListener("cancel"',
@@ -119,9 +122,10 @@ def test_plantillas_clic_fuera_y_escape_piden_confirmacion():
         '$("dialogo-plantillas").addEventListener("cancel"',
         '$("plantillas-confirmar-cierre")',
     )
-    # Escape no cierra directo: se intercepta y pasa por el aviso.
+    # Escape cierra directo, igual que el botón Cerrar.
     assert "evento.preventDefault();" in escape
-    assert "intentarCerrarPlantillas();" in escape
+    assert '$("dialogo-plantillas").close();' in escape
+    assert "intentarCerrarPlantillas();" not in escape
     # El aviso, con su casilla de no volver a mostrar.
     assert "¿Seguro que quieres cerrar?" in HTML
     assert 'id="plantillas-no-volver-avisar"' in HTML
