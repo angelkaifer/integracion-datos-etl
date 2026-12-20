@@ -5,8 +5,11 @@ llegan tal cual vienen, sin limpiar textos ni corregir valores «malos»
 (eso es trabajo del lienzo). Los objetos o listas anidados dentro de una
 fila de API se conservan como texto JSON para no perder información.
 
-La clave de una API solo vive en la cabecera de la petición del momento:
-nunca se guarda en el proyecto ni aparece en mensajes de error.
+Este módulo no guarda la clave de una API: solo vive en la cabecera de
+la petición del momento y nunca aparece en mensajes de error. Si la
+persona marca guardarla como llave de la fuente al cargar (o la guarda
+en Ajustes), quien llama la deja fuera del proyecto, en el llavero del
+sistema en local o cifrada por cuenta en servidor (G4.1).
 """
 
 import ipaddress
@@ -25,9 +28,23 @@ from etlmaster.formatos import (
     cargar_json_sin_duplicadas,
     leer_archivo,
 )
+from etlmaster.validaciones import TextoNoSanoError
 
 # Espera máxima de una petición web, en segundos.
 _ESPERA_SEGUNDOS = 15.0
+
+
+def token_api_enviable(clave: str) -> bool:
+    """Si un token puede viajar en ``Authorization: Bearer``.
+
+    La cabecera admite caracteres ASCII visibles sin espacios
+    (RFC 6750); un token con acentos, eñes o espacios no tiene
+    codificación estándar que el servicio reconozca como el
+    mismo token, así que se rechaza en llano al guardarlo y al
+    usarlo en vez de caer en un error genérico de codificación.
+    """
+    limpia = clave.strip()
+    return bool(limpia) and all(33 <= ord(c) <= 126 for c in limpia)
 
 
 def validar_direccion(direccion: str) -> str:
@@ -52,7 +69,8 @@ def validar_direccion(direccion: str) -> str:
     partes = urlparse(texto)
     if partes.scheme.lower() not in ("http", "https"):
         raise ValueError(
-            f"La dirección debe empezar por http:// o https://. Has puesto: «{texto}»."
+            "La dirección debe empezar por http:// o https://; revísala "
+            "y vuelve a pegarla sin usuario ni contraseña dentro."
         )
     if not partes.hostname:
         raise ValueError("A esa dirección le falta el servidor (por ejemplo, https://ejemplo.com).")
@@ -630,8 +648,10 @@ def leer_api(
     Args:
         direccion: dirección http/https de la API.
         clave: clave de acceso, si la API la pide; se envía como
-            ``Authorization: Bearer <clave>`` solo en esta petición y
-            no se guarda en ningún sitio.
+            ``Authorization: Bearer <clave>`` solo en esta petición;
+            esta función no la guarda en ningún sitio (guardarla
+            como llave, si se marca al cargar, es de quien llama y
+            fuera del proyecto).
         transporte: transporte httpx alternativo, solo para las pruebas.
 
     Returns:
@@ -647,6 +667,18 @@ def leer_api(
     direccion_valida = validar_direccion(direccion)
     cabeceras = {"Accept": "application/json"}
     if clave and clave.strip():
+        if not token_api_enviable(clave):
+            raise ValueError(
+                "El token de la API lleva caracteres que no se "
+                "pueden enviar en la cabecera de acceso (acentos, "
+                "eñes, espacios o caracteres de control): los "
+                "tokens de API solo admiten letras, números y "
+                "signos habituales sin espacios. Revisa el token "
+                "en el servicio, vuelve a meterlo tal cual te lo "
+                "dieron y, si era la llave guardada de la fuente, "
+                "cámbiala en Ajustes, «Llaves de fuentes». No se "
+                "ha enviado nada."
+            )
         esquema, anfitrion, _puerto = _origen(direccion_valida)
         ip = _ip_de_anfitrion(anfitrion)
         es_local = anfitrion.rstrip(".") in ("localhost",) or (ip is not None and ip.is_loopback)
@@ -669,6 +701,13 @@ def leer_api(
         raise ValueError(
             f"Ese servicio devuelve la clave «{fallo.clave}» repetida en "
             "un objeto y un valor taparía al otro. No se ha traído nada."
+        ) from None
+    except TextoNoSanoError as fallo:
+        raise ValueError(
+            f"Ese servicio devuelve en «{fallo.ruta}» un texto con "
+            "caracteres que no se pueden guardar (un carácter suelto "
+            "o de control). No se ha traído nada: revisa ese campo "
+            "en el servicio y vuelve a intentarlo."
         ) from None
     except ValueError:
         raise ValueError(

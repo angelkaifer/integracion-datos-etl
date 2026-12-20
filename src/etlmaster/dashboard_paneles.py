@@ -309,7 +309,7 @@ _CLAVES_RECETA = {
 }
 
 
-def _validar_receta(receta: Any) -> dict[str, Any]:
+def validar_receta(receta: Any) -> dict[str, Any]:
     """Receta de una pieza de la salida, validada en el borde (grupo 5).
 
     Medida, agregación, formato, comparación y título automático o
@@ -512,10 +512,24 @@ def _pieza(valor: Any, indice: int, ids_conocidos: set[str] | None = None) -> di
         "opciones": copy.deepcopy(opciones),
     }
     if isinstance(receta_arranque, dict) and receta_arranque.get("rol"):
-        pieza["opciones"]["arranque"] = _validar_receta(receta_arranque)
+        pieza["opciones"]["arranque"] = validar_receta(receta_arranque)
     if informe_id is None and es_arranque:
         pieza["datos"] = {}
     elif informe_id is None:
+        # «El resto» reaplicado desde un aviso (F6 G4): excluir las
+        # nombradas es estado de interacción del filtro de categoría,
+        # no un dato del contrato F0. Se aparta antes de validar y
+        # se devuelve después solo si es sí; dejarlo dentro degradaba
+        # el filtro a aviso mal formada, perdía su receta y el panel
+        # prometía un recorte que los datos no tenían (QA G4 P3).
+        excluir_filtro = None
+        if tipo == "filtro" and "excluir" in datos:
+            excluir_filtro = datos["excluir"]
+            if not isinstance(excluir_filtro, bool):
+                raise _error(
+                    "«El resto» del filtro tiene que ser sí o no.")
+            datos = {clave: valor for clave, valor in datos.items()
+                     if clave != "excluir"}
         # Pieza propia del lienzo: el catálogo manda datos simples y
         # los productores F0 los completan al contrato exacto; si ni
         # así encaja, entra como aviso en su hueco, nunca rota.
@@ -567,6 +581,8 @@ def _pieza(valor: Any, indice: int, ids_conocidos: set[str] | None = None) -> di
         pieza["tipo"] = validada["tipo"]
         pieza["datos"] = validada["datos"]
         pieza["opciones"] = validada["opciones"]
+        if excluir_filtro and pieza["tipo"] == "filtro":
+            pieza["datos"] = {**pieza["datos"], "excluir": True}
     return pieza
 
 
@@ -579,7 +595,10 @@ def _completar_datos(
     opciones: dict[str, Any],
 ) -> dict[str, Any]:
     """Completa datos simples del catálogo al contrato F0 exacto."""
-    if "avisos" in datos:
+    if "avisos" in datos and not (
+            tipo == "filtro"
+            and datos.get("tipo_filtro") == "rango"
+            and not isinstance(datos.get("limites"), dict)):
         return datos
     try:
         if tipo == "texto":
@@ -627,15 +646,34 @@ def _completar_datos(
                 opciones=opciones,
             )["datos"]
         if tipo == "filtro":
+            # Filtro de rango recién creado al reaplicar el recorte
+            # de un aviso (F6 G4): nace con su selección y sin
+            # límites conocidos; se completan desde la selección
+            # para que recorte de verdad en vez de degradarse a
+            # aviso mal formada sin recortar nada (QA G4 P3 vecino).
+            limites = datos.get("limites")
+            if not isinstance(limites, dict):
+                limites = {}
+            seleccion = datos.get("seleccion")
+            desde = (seleccion.get("desde")
+                     if isinstance(seleccion, dict) else None)
+            hasta = (seleccion.get("hasta")
+                     if isinstance(seleccion, dict) else None)
+            minimo = datos.get("minimo", limites.get("minimo", desde))
+            maximo = datos.get("maximo", limites.get("maximo", hasta))
+            if minimo is None:
+                minimo = maximo
+            if maximo is None:
+                maximo = minimo
             return producir_filtro(
                 id_pieza,
                 titulo,
                 str(datos.get("tipo_filtro") or "periodo"),
                 datos.get("opciones") or [],
-                seleccion=datos.get("seleccion"),
-                minimo=datos.get("minimo"),
-                maximo=datos.get("maximo"),
-                paso=datos.get("paso"),
+                seleccion=seleccion,
+                minimo=minimo,
+                maximo=maximo,
+                paso=datos.get("paso", limites.get("paso")),
                 afectadas=datos.get("afectadas") or [],
                 posicion=posicion,
                 opciones=opciones,
@@ -685,7 +723,9 @@ def validar_definicion(valor: Any) -> dict[str, Any]:
     if len(piezas_crudas) > MAX_PIEZAS_PANEL:
         raise _error(
             f"Un panel resumen admite hasta {MAX_PIEZAS_PANEL} piezas en una pantalla; "
-            "el detalle vive fuera, en su tabla."
+            "quita una o parte el panel en otro panel nuevo. "
+            "El detalle vive fuera, en su tabla. El porqué está "
+            "en «Qué promete ETLMaster», en Ajustes y ayuda."
         )
     ids_crudos = {
         pieza["id"] if isinstance(pieza.get("id"), str) and pieza["id"] else f"pieza-{indice + 1}"
@@ -789,9 +829,32 @@ def _interaccion(valor: Any) -> dict[str, Any] | None:
     """
     if valor is None:
         return None
-    if not isinstance(valor, dict) or set(valor) - {"cruce", "comparacion"}:
+    if not isinstance(valor, dict) or set(valor) - {
+            "cruce", "comparacion", "periodo_exacto", "aviso_recorte",
+            "salida_limite", "salida_limite_origen"}:
         raise _error("La interacción del panel no se entiende.")
     resultado: dict[str, Any] = {}
+    salida_limite = valor.get("salida_limite")
+    if salida_limite is not None:
+        # Salida D4 al superar el límite de filas (F8 G3): elección
+        # de la persona, deshacible cambiando a otra o quitándola;
+        # ninguna cifra se guarda, solo qué salida eligió.
+        if salida_limite not in ("agregar", "muestra", "seguir"):
+            raise _error(
+                "La salida al superar el límite tiene que ser "
+                "agregar antes de pintar, muestra declarada o "
+                "seguir asumiendo la espera.")
+        resultado["salida_limite"] = salida_limite
+        origen = valor.get("salida_limite_origen")
+        if origen is not None:
+            # De dónde nació la elección (corrección 4 G3 p.15): la
+            # de la banda de límite caduca al volver dentro; la del
+            # aviso de espera larga G2 sigue dentro con deshacer.
+            if origen not in ("limite", "espera"):
+                raise _error(
+                    "El origen de la salida al superar el límite "
+                    "tiene que ser el aviso de límite o el de espera.")
+            resultado["salida_limite_origen"] = origen
     cruce = valor.get("cruce")
     if cruce is not None:
         if not isinstance(cruce, dict) or set(cruce) - {
@@ -840,6 +903,45 @@ def _interaccion(valor: Any) -> dict[str, Any] | None:
                 if cruce.get("pieza_id") is not None else None
             ),
             **({"excluir": True} if cruce.get("excluir") else {}),
+        }
+    periodo_exacto = valor.get("periodo_exacto")
+    if periodo_exacto is not None:
+        # Periodo concreto reaplicado desde un aviso (F6 G4): rango
+        # de fechas declarado [desde, hasta) sobre la columna
+        # temporal, para que la cifra vista cuadre con la tarjeta
+        # aunque el filtro de periodo del panel mire por semanas.
+        if not isinstance(periodo_exacto, dict) or set(
+                periodo_exacto) - {"columna", "desde", "hasta",
+                                   "etiqueta"}:
+            raise _error("El periodo concreto del panel no se entiende.")
+        desde = _texto_interaccion(periodo_exacto.get("desde"), "desde")
+        hasta = _texto_interaccion(periodo_exacto.get("hasta"), "hasta")
+        patron = r"\d{4}-\d{2}-\d{2}"
+        if not re.fullmatch(patron, desde) or not re.fullmatch(
+                patron, hasta) or desde >= hasta:
+            raise _error(
+                "El periodo concreto tiene que ir de una fecha a "
+                "otra posterior, como 2026-12-13 a 2026-12-14.")
+        resultado["periodo_exacto"] = {
+            "columna": _texto_interaccion(
+                periodo_exacto.get("columna"), "columna"),
+            "desde": desde, "hasta": hasta,
+            "etiqueta": _texto_interaccion(
+                periodo_exacto.get("etiqueta"), "etiqueta")
+            if periodo_exacto.get("etiqueta") is not None else desde,
+        }
+    aviso_recorte = valor.get("aviso_recorte")
+    if aviso_recorte is not None:
+        # Recorte personal de un aviso reaplicado (F6 G4 P17): la
+        # definición solo lleva la referencia al episodio; el valor
+        # personal nunca viaja ni se guarda, lo resuelve el
+        # servidor contra la regla guardada al recalcular.
+        if not isinstance(aviso_recorte, dict) or set(
+                aviso_recorte) - {"episodio_id"}:
+            raise _error("El recorte del aviso no se entiende.")
+        resultado["aviso_recorte"] = {
+            "episodio_id": _texto_interaccion(
+                aviso_recorte.get("episodio_id"), "aviso"),
         }
     comparacion = valor.get("comparacion")
     if comparacion is not None:
@@ -976,7 +1078,11 @@ def duplicar_pieza(definicion: dict[str, Any], pieza_id: str) -> dict[str, Any]:
     if original is None:
         raise _error("Esa pieza ya no está en el panel.")
     if len(nueva["piezas"]) >= MAX_PIEZAS_PANEL:
-        raise _error(f"El panel ya tiene {MAX_PIEZAS_PANEL} piezas, el máximo de una pantalla.")
+        raise _error(
+            f"El panel ya tiene {MAX_PIEZAS_PANEL} piezas, el máximo "
+            "de una pantalla: quita una o parte el panel en otro "
+            "panel nuevo antes de duplicar. El porqué está en "
+            "«Qué promete ETLMaster», en Ajustes y ayuda.")
     copia = copy.deepcopy(original)
     copia["id"] = f"{original['id'][:64]}-copia-{uuid.uuid4().hex[:8]}"[:80]
     copia["titulo"] = f"{original['titulo']} (copia)"[:200]

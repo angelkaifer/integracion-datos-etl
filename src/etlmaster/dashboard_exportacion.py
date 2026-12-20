@@ -4,9 +4,11 @@ La verdad congelada que consumirán PDF/PNG/HTML/CSV (G2-G5): una
 sola foto compuesta en servidor desde el estado que se está viendo.
 Este módulo guarda solo la pieza pura y declarada de personales
 (propuesta D2 de la matriz G1): qué nombres de columna se tratan
-como personales por defecto. La marca persistente por columna es
-F7; aquí la detección es una red por nombre, declarada en la propia
-foto, y un nombre raro no detectado es riesgo residual declarado,
+como personales por defecto. Desde F7 G1 la marca persistente
+confirmada por la persona (por proyecto y nombre de columna
+normalizado, D1 A) manda sobre esta detección en los dos sentidos;
+sin marca sigue mandando la red por nombre, declarada en la propia
+foto, y un nombre raro sin marcar es riesgo residual declarado,
 no escondido. Sin formatos, sin ventana y sin enlaces: compartir
 es archivo local y nadie se conecta.
 """
@@ -108,6 +110,208 @@ def columnas_personales(nombres: Any) -> list[str]:
             vistas.append(nombre)
     return vistas
 
+
+# Marca persistente de personales (F7 G1, D1 A): estado y origen
+# cerrados, límite declarado por proyecto. La marca es del proyecto
+# y del nombre de columna normalizado con la MISMA función que la
+# detección (_normalizar): acentos, mayúsculas y separadores casan
+# igual en los dos caminos, nunca dos normalizaciones distintas.
+ESTADOS_MARCA_PERSONAL = ("personal", "se_puede_ensenar")
+ORIGENES_MARCA_PERSONAL = ("propuesta_confirmada", "puesta_a_mano")
+LIMITE_MARCAS_PERSONALES_PROYECTO = 200
+VERSION_ESQUEMA_MARCA_PERSONAL = 1
+
+
+def normalizar_nombre_columna(nombre: Any) -> str:
+    """Nombre de columna normalizado: sin acentos ni caja, ``_``.
+
+    Es la clave de la marca persistente (D1 A) y la misma que usa
+    la detección por nombres conocidos: «Teléfono contacto»,
+    ``telefono_contacto`` y ``TELEFONO-CONTACTO`` son la misma
+    columna a efectos de marca y de detección.
+    """
+    return _normalizar(nombre)
+
+
+def _marca_es_valida(marca: Any) -> bool:
+    """¿La marca guardada se entiende entera (G1-16)?
+
+    Estado u origen fuera de los cerrados, versión de esquema no
+    entendida, nombre vacío o normalizado que no casa con el
+    nombre visible: corrupta. Quien resuelve la trata como
+    personal (fallo hacia ocultar) y la declara, nunca la ignora
+    destapando en silencio.
+    """
+    if not isinstance(marca, dict) or marca.get("corrupta"):
+        return False
+    nombre = marca.get("nombre")
+    if not isinstance(nombre, str) or not nombre.strip():
+        return False
+    normalizado = marca.get("nombre_normalizado")
+    if normalizado != _normalizar(nombre) or not normalizado:
+        return False
+    if marca.get("estado") not in ESTADOS_MARCA_PERSONAL:
+        return False
+    if marca.get("origen") not in ORIGENES_MARCA_PERSONAL:
+        return False
+    version = marca.get("version_esquema", VERSION_ESQUEMA_MARCA_PERSONAL)
+    if version != VERSION_ESQUEMA_MARCA_PERSONAL:
+        return False
+    # El servicio entrega la fecha ya en texto ISO o None si la
+    # guardada no se entendía; otra forma no se entiende.
+    fecha = marca.get("fecha")
+    return fecha is None or isinstance(fecha, str)
+
+
+marca_personal_valida = _marca_es_valida
+
+
+def resolver_personales(
+    nombres: Any, marcas: Any,
+) -> list[dict]:
+    """Quién manda por columna: marca confirmada o detección.
+
+    Una decisión por nombre normalizado distinto, en el orden en
+    que las columnas llegan, con el primer nombre visible visto y
+    todas sus variantes visibles en ``variantes`` (P9: cada
+    variante se nombra en la declaración). Sin marca manda la
+    detección F5; con marca válida manda la
+    marca en los dos sentidos (personal tapa el nombre raro,
+    se-puede-enseñar destapa el falso positivo); marca corrupta
+    o gemelas contradictorias tapan y se declaran (G1-16).
+    """
+    por_normalizado: dict[str, list[dict]] = {}
+    for marca in marcas or []:
+        if not isinstance(marca, dict):
+            continue
+        clave = marca.get("nombre_normalizado")
+        if not isinstance(clave, str) or not clave:
+            clave = _normalizar(marca.get("nombre"))
+        if clave:
+            por_normalizado.setdefault(clave, []).append(marca)
+    decisiones: list[dict] = []
+    por_normalizado_decision: dict[str, dict] = {}
+    for nombre in nombres or []:
+        if not isinstance(nombre, str) or not nombre.strip():
+            continue
+        normalizado = _normalizar(nombre)
+        if not normalizado:
+            continue
+        anterior = por_normalizado_decision.get(normalizado)
+        if anterior is not None:
+            # Variante del mismo nombre normalizado (corrección QA
+            # 0.11.182 P9): se tapa o se enseña igual que la
+            # primera, pero se nombra también en la declaración;
+            # una columna tapada sin nombrar no es declaración fiel.
+            if nombre not in anterior["variantes"]:
+                anterior["variantes"].append(nombre)
+            continue
+        detectada = es_columna_personal(nombre)
+        candidatas = por_normalizado.get(normalizado) or []
+        decision = {
+            "columna": nombre,
+            "variantes": [nombre],
+            "nombre_normalizado": normalizado,
+            "detectada": detectada,
+            "personal": detectada,
+            "mando": "deteccion",
+            "estado_marca": None,
+            "origen": None,
+            "fecha": None,
+            "aviso": None,
+            "renombrada_desde": None,
+        }
+        if len(candidatas) == 1 and _marca_es_valida(candidatas[0]):
+            marca = candidatas[0]
+            decision.update({
+                "personal": marca["estado"] == "personal",
+                "mando": "marca",
+                "estado_marca": marca["estado"],
+                "origen": marca["origen"],
+                "fecha": marca.get("fecha"),
+                "renombrada_desde": marca.get("renombrada_desde"),
+            })
+        elif candidatas:
+            decision.update({
+                "personal": True,
+                "mando": "marca_corrupta",
+                "renombrada_desde": candidatas[0].get(
+                    "renombrada_desde"),
+                "aviso": (
+                    f"La marca guardada de «{nombre}» no se "
+                    "entiende: la columna se trata como personal "
+                    "y se oculta al exportar y compartir hasta "
+                    "que la revises."),
+            })
+        decisiones.append(decision)
+        por_normalizado_decision[normalizado] = decision
+    return decisiones
+
+
+def marcas_sin_columna(nombres: Any, marcas: Any) -> list[dict]:
+    """Marcas cuya columna no está entre ``nombres`` (G1-10/11).
+
+    Renombrar en el lienzo o marcar algo que ya no está no
+    destapa en silencio: la marca queda declarada sin columna y
+    sin efecto sobre ninguna otra; la detección sigue tapando
+    los nombres conocidos que sí están. Corrección QA 0.11.182
+    P11: si la marca sigue al renombre (hay una seguida con
+    ``renombrada_desde``), la original no es «sin columna» — está
+    mandando por la seguida y el detalle lo declara — y no se
+    lista con un «no tapa ni destapa» contradictorio; si el
+    destino del renombre tampoco está aquí, se declara la
+    seguida con su aviso fiel. Foto y listado pasan las marcas
+    efectivas (reales + seguidas) y dicen la misma verdad.
+    """
+    presentes = {
+        _normalizar(nombre) for nombre in nombres or []
+        if isinstance(nombre, str) and _normalizar(nombre)}
+    lista = [marca for marca in marcas or []
+             if isinstance(marca, dict)]
+    seguidas_desde = {
+        _normalizar(marca.get("renombrada_desde"))
+        for marca in lista if marca.get("renombrada_desde")}
+    sueltas: list[dict] = []
+    vistas: set[str] = set()
+    for marca in lista:
+        clave = marca.get("nombre_normalizado")
+        if not isinstance(clave, str) or not clave:
+            clave = _normalizar(marca.get("nombre"))
+        if not clave or clave in presentes or clave in vistas:
+            continue
+        if clave in seguidas_desde:
+            # La seguida manda en su destino (presente: lo declara
+            # el detalle; ausente: se declara ella misma abajo).
+            continue
+        vistas.add(clave)
+        renombrada_desde = marca.get("renombrada_desde")
+        if renombrada_desde:
+            aviso = (
+                "Hay una marca de personal que sigue al renombre "
+                f"desde «{renombrada_desde}» hasta "
+                f"«{marca.get('nombre')}», pero ese destino no "
+                "está entre las columnas de aquí: no tapa ni "
+                "destapa ninguna otra columna; si la columna "
+                "vuelve con ese nombre, la marca volverá a "
+                "mandar.")
+        else:
+            aviso = (
+                "Hay una marca de personal sin columna en "
+                f"este panel («{marca.get('nombre')}»): no "
+                "tapa ni destapa ninguna otra columna; si la "
+                "columna se renombró, confirma la marca con "
+                "el nombre nuevo.")
+        sueltas.append({
+            "columna": marca.get("nombre"),
+            "nombre_normalizado": clave,
+            "estado_marca": marca.get("estado"),
+            "origen": marca.get("origen"),
+            "fecha": marca.get("fecha"),
+            "corrupta": not _marca_es_valida(marca),
+            "renombrada_desde": renombrada_desde,
+            "aviso": aviso,
+        })
+    return sueltas
 
 def sin_enlaces_ni_rutas(valor: Any) -> Any:
     """Quita URLs y rutas del equipo de cualquier texto de la foto.
@@ -226,6 +430,9 @@ def _normalizar_con_mapa(texto: str) -> tuple[str, list[int]]:
 def _tapar_variantes(
     texto: str, agujas_norm: list[str],
     patrones: tuple[re.Pattern, ...] = (),
+    patrones_libres: tuple[re.Pattern, ...] = (),
+    exentos: frozenset[str] = frozenset(),
+    libre_entero: bool = False,
 ) -> str:
     """Sustituye por la marca todo tramo que case sin caja/acentos.
 
@@ -233,15 +440,48 @@ def _tapar_variantes(
     agujas se recogen, se quedan los más largos sin solapar y se
     sustituyen; la marca puesta nunca se vuelve a buscar. Los
     patrones de identificador (teléfono/DNI con separadores)
-    aportan sus tramos a la misma pasada.
+    aportan sus tramos a la misma pasada. Los patrones libres
+    (teléfono/correo por forma, corrección QA 0.11.182 P12)
+    tapan lo incrustado en texto libre; una celda cuyo valor
+    entero es el teléfono no se tapa por forma — es el dato de
+    su propia columna — salvo en texto suelto (``libre_entero``:
+    título, nombre de archivo, registro), y un valor declarado
+    enseñable (``exentos``, compacto sin separadores) no se tapa
+    por forma ni incrustado.
     """
-    normalizado, mapa = _normalizar_con_mapa(texto)
+    # Corrección 2 F8 G1: sin agujas ni patrones sembrados, la
+    # red libre solo puede casar teléfono (dígitos) o correo
+    # («@»); un texto sin ninguno sale tal cual sin normalizar,
+    # y la normalización con mapa solo hace falta para agujas.
+    if not agujas_norm and not patrones and patrones_libres \
+            and "@" not in texto \
+            and not any(caracter.isdigit() for caracter in texto):
+        return texto
     tramos: list[tuple[int, int]] = []
     if patrones and len(texto) >= 8 \
             and any(caracter.isdigit() for caracter in texto):
         for patron in patrones:
             for coincidencia in patron.finditer(texto):
                 tramos.append(coincidencia.span())
+    if patrones_libres and len(texto) >= 8:
+        recortado = texto.strip()
+        for patron in patrones_libres:
+            for coincidencia in patron.finditer(texto):
+                hallado = coincidencia.group(0)
+                if not libre_entero and hallado == recortado:
+                    continue
+                compacto = re.sub(
+                    r"[^0-9a-z@.]", "",
+                    _normalizar_con_mapa(hallado)[0])
+                nacional = compacto
+                if re.fullmatch(r"(?:0034|34)[6789]\d{8}",
+                                compacto):
+                    nacional = compacto[-9:]
+                if compacto in exentos or nacional in exentos:
+                    continue
+                tramos.append(coincidencia.span())
+    if agujas_norm:
+        normalizado, mapa = _normalizar_con_mapa(texto)
     for aguja in agujas_norm:
         inicio = normalizado.find(aguja)
         while inicio != -1:
@@ -278,6 +518,24 @@ def _tapar_variantes(
 # sembrado y no debe escaparse (QA final 0.11.146 P8).
 _SEPARADORES_IDENTIFICADOR = r"[\s.\-/()]*"
 _TELEFONO_ES = re.compile(r"[6789]\d{8}")
+
+# Red genérica de texto libre (matriz G1-12, corrección QA
+# 0.11.182 P12): un teléfono español o un correo incrustado en
+# una nota se tapa siempre al exportar/compartir sin inclusión,
+# aunque la columna del texto no esté marcada ni el valor salga
+# de una columna personal sembrada. Solo forma inequívoca:
+# teléfono compacto o 3-3-3 con separador, prefijo +34/0034
+# opcional, bordes no alfanuméricos para no tapar parte de un
+# código más largo; correo con arroba y dominio con punto.
+_PATRONES_TEXTO_LIBRE = (
+    re.compile(
+        r"(?<![0-9A-Za-z])(?:(?:\+34|0034)[\s.\-]?)?"
+        r"[6789](?:\d{8}|\d{2}[\s.\-]\d{3}[\s.\-]\d{3})"
+        r"(?![0-9A-Za-z])"),
+    re.compile(
+        r"(?<![\w.+\-])[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+"
+        r"(?![\w\-])"),
+)
 
 
 def _patrones_identificador(
@@ -342,7 +600,10 @@ def _es_nombre_estructural(ruta: tuple) -> bool:
 
 
 def ocultar_valores_personales(
-    valor: Any, columnas: list[str], valores: set[str]
+    valor: Any, columnas: list[str], valores: set[str],
+    red_libre: bool = False,
+    valores_ensenables: Any = (),
+    libre_entero: bool = False,
 ) -> Any:
     """Oculta personales en la foto entera, no solo en el detalle.
 
@@ -362,23 +623,75 @@ def ocultar_valores_personales(
       igual (QA final 0.11.146 P8).
     Valores de menos de 3 caracteres no se buscan como subtexto
     (taparían media foto); su columna igualmente desaparece.
+    Con ``red_libre`` (G1-12) además se tapa por forma el
+    teléfono/correo incrustado en texto libre aunque no haya
+    columnas personales ni valor sembrado; los valores de
+    columnas marcadas enseñables (``valores_ensenables``) quedan
+    exentos de esa red, y si un valor es a la vez personal
+    sembrado manda lo personal.
     """
-    if not columnas:
+    if not columnas and not red_libre:
         return valor
     columnas_norm = {_normalizar(columna) for columna in columnas}
     patrones, cubiertos = _patrones_identificador(valores)
     agujas_norm = sorted(
-        {_normalizar_con_mapa(v)[0] for v in valores - cubiertos
-         if len(v) >= 3 and len(_normalizar_con_mapa(v)[0]) >= 3},
+        {normalizada for v in valores - cubiertos if len(v) >= 3
+         for normalizada in (_normalizar_con_mapa(v)[0],)
+         if len(normalizada) >= 3},
         key=len, reverse=True)
+    patrones_libres = _PATRONES_TEXTO_LIBRE if red_libre else ()
+    exentos: set[str] = set()
+    if red_libre:
+        personales_compactos = {
+            re.sub(r"[^0-9a-z@.]", "",
+                   _normalizar_con_mapa(str(v))[0])
+            for v in valores}
+        for valor_ensenado in valores_ensenables or ():
+            if valor_ensenado is None:
+                continue
+            compacto = re.sub(
+                r"[^0-9a-z@.]", "",
+                _normalizar_con_mapa(str(valor_ensenado).strip())[0])
+            if not compacto or compacto in personales_compactos:
+                continue
+            exentos.add(compacto)
+            if re.fullmatch(r"(?:0034|34)[6789]\d{8}", compacto):
+                exentos.add(compacto[-9:])
+
+    # Corrección 2 F8 G1: con 100.000 filas las claves y los
+    # textos se repiten miles de veces; norma de clave y tapado
+    # se memoizan por valor distinto dentro de esta llamada.
+    # Misma salida: la función de tapar es pura para estas
+    # agujas/patrones/exentos fijos.
+    exentos_fijos = frozenset(exentos)
+    normas_clave: dict[str, str] = {}
+    tapados: dict[str, str] = {}
+
+    def _tapar(texto: str) -> str:
+        resultado = tapados.get(texto)
+        if resultado is None:
+            resultado = _tapar_variantes(
+                texto, agujas_norm, patrones, patrones_libres,
+                exentos_fijos, libre_entero)
+            tapados[texto] = resultado
+        return resultado
+
+    def _norma(clave: Any) -> str:
+        if not isinstance(clave, str):
+            return _normalizar(clave)
+        norma = normas_clave.get(clave)
+        if norma is None:
+            norma = _normalizar(clave)
+            normas_clave[clave] = norma
+        return norma
 
     def _ocultar(item: Any, ruta: tuple = ()) -> Any:
         if isinstance(item, dict):
             salida = {}
             for clave, dato in item.items():
                 if isinstance(clave, str) \
-                        and _normalizar(clave) in columnas_norm \
-                        and not (_normalizar(clave) == "nombre"
+                        and _norma(clave) in columnas_norm \
+                        and not (_norma(clave) == "nombre"
                                  and _es_nombre_estructural(ruta)):
                     continue
                 if clave in ("columnas", "columnas_vacias") \
@@ -389,30 +702,34 @@ def ocultar_valores_personales(
                     dato = [
                         columna for columna in dato
                         if not (isinstance(columna, dict)
-                                and _normalizar(columna.get("nombre"))
+                                and _norma(columna.get("nombre"))
                                 in columnas_norm)
                         and not (isinstance(columna, str)
-                                 and _normalizar(columna)
+                                 and _norma(columna)
                                  in columnas_norm)
                     ]
                 clave_salida = (
-                    _tapar_variantes(clave, agujas_norm, patrones)
+                    _tapar(clave)
                     if isinstance(clave, str)
-                    and (agujas_norm or patrones) else clave)
+                    and (agujas_norm or patrones
+                         or patrones_libres) else clave)
                 salida[clave_salida] = _ocultar(dato, ruta + (clave,))
             return salida
         if isinstance(item, list | tuple):
             return [_ocultar(dato, ruta + (indice,))
                     for indice, dato in enumerate(item)]
-        if isinstance(item, str) and (agujas_norm or patrones):
-            return _tapar_variantes(item, agujas_norm, patrones)
+        if isinstance(item, str) and (agujas_norm or patrones
+                                      or patrones_libres):
+            return _tapar(item)
         return item
 
     return _ocultar(valor)
 
 
 def tapar_valores_personales_en_texto(
-    texto: str, columnas: list[str], valores: Any
+    texto: str, columnas: list[str], valores: Any,
+    red_libre: bool = False,
+    valores_ensenables: Any = (),
 ) -> str:
     """Tapa en un texto suelto los valores personales sembrados.
 
@@ -427,8 +744,12 @@ def tapar_valores_personales_en_texto(
     ``ocultar_valores_personales``: tapar un título corto no compila
     un patrón por cada personal distinto de la salida entera.
     ``valores`` puede ser cualquier iterable (se recorre una vez).
+    Con ``red_libre`` (G1-12) el teléfono/correo por forma se
+    tapa también sin columnas personales y aunque sea el texto
+    entero: un título o un nombre de archivo no llevan valores,
+    salvo los declarados enseñables.
     """
-    if not columnas or not texto:
+    if not texto or (not columnas and not red_libre):
         return texto
     texto_norm = _normalizar_con_mapa(texto)[0]
     texto_compacto = re.sub(r"[^0-9a-z]", "", texto_norm)
@@ -453,6 +774,8 @@ def tapar_valores_personales_en_texto(
             # Sembrado con prefijo y tecleado nacional, o al revés
             # lo cubre el núcleo dentro del compacto de arriba.
             candidatos.add(limpio)
-    if not candidatos:
+    if not candidatos and not red_libre:
         return texto
-    return ocultar_valores_personales(texto, columnas, candidatos)
+    return ocultar_valores_personales(
+        texto, columnas, candidatos, red_libre=red_libre,
+        valores_ensenables=valores_ensenables, libre_entero=True)

@@ -136,11 +136,122 @@ def _parrafos(texto: Any, clase: str = "") -> str:
         f"<p{atributo}>{_e(parte)}</p>" for parte in partes if parte)
 
 
+def _nivel_visto_mapa(datos: dict) -> dict:
+    """Nivel del mapa mirado al exportar, sellado en la foto."""
+    geo = (datos.get("extras") or {}).get("geo") or {}
+    visto = geo.get("nivel_visto") or {}
+    return visto if isinstance(visto, dict) else {}
+
+
 def _titulo_pieza(pieza: dict) -> str:
     datos = pieza.get("datos") or {}
     extras = datos.get("extras") or {}
-    return str(extras.get("titulo_visible") or pieza.get("titulo")
-               or "Pieza")
+    titulo = str(extras.get("titulo_visible") or pieza.get("titulo")
+                 or "Pieza")
+    # Corrección 5 F8 G4 p.18: el título automático dice el
+    # nivel mirado, como en la app; uno manual se respeta.
+    nivel = _nivel_visto_mapa(datos).get("nivel")
+    plural = {"comunidad": "comunidades", "provincia": "provincias",
+              "municipio": "municipios"}.get(nivel)
+    if plural:
+        for otro in ("comunidades", "provincias", "municipios"):
+            titulo = titulo.replace(
+                f"Mapa por {otro}", f"Mapa por {plural}")
+    return titulo
+
+
+def _grupos_mapa(pieza: dict, datos: dict):
+    """Territorios agregados al nivel que dice la pieza.
+
+    Corrección 3 F8 G4 p.18: conclusión, leyenda y tabla exacta
+    del mapa van al mismo nivel (comunidades si comunidades),
+    sin mezclar municipios en la tabla de comunidades. Devuelve
+    (nivel, singular, [(nombre, valor o None)], no_reconocidos)
+    o None si no hay territorios geo.
+    """
+    geo = (datos.get("extras") or {}).get("geo") or {}
+    territorios = geo.get("territorios") or []
+    if not territorios:
+        return None
+    # Corrección 5 F8 G4 p.18: manda el nivel mirado sellado
+    # en la foto (con su ámbito: provincias de la comunidad
+    # mirada, municipios de la provincia mirada, como la
+    # app). Sin sello (fotos viejas) se infiere del título,
+    # como hasta ahora.
+    visto = _nivel_visto_mapa(datos)
+    if visto.get("nivel") in ("comunidad", "provincia", "municipio"):
+        singular = visto["nivel"]
+        nivel = singular.capitalize()
+        if singular == "provincia" and visto.get("comunidad_codigo"):
+            territorios = [
+                t for t in territorios
+                if str(t.get("comunidad_codigo") or "")
+                == str(visto["comunidad_codigo"])]
+        elif singular == "municipio" and visto.get("provincia_codigo"):
+            territorios = [
+                t for t in territorios
+                if str(t.get("provincia_codigo") or "")
+                == str(visto["provincia_codigo"])]
+        if not territorios:
+            return None
+    else:
+        titulo_mapa = str(pieza.get("titulo") or "").casefold()
+        if "provincias" in titulo_mapa:
+            nivel, singular = "Provincia", "provincia"
+        elif "municipios" in titulo_mapa:
+            nivel, singular = "Municipio", "municipio"
+        else:
+            nivel, singular = "Comunidad", "comunidad"
+    agregacion = geo.get("agregacion") or "suma"
+    grupos: dict[str, dict] = {}
+    for territorio in territorios:
+        if nivel == "Comunidad":
+            codigo = (territorio.get("comunidad_codigo")
+                      or territorio.get("codigo"))
+            nombre_grupo = (territorio.get("comunidad_nombre")
+                            or territorio.get("nombre"))
+        elif nivel == "Provincia":
+            codigo = (territorio.get("provincia_codigo")
+                      or territorio.get("codigo"))
+            nombre_grupo = (territorio.get("provincia_nombre")
+                            or territorio.get("nombre"))
+        else:
+            codigo = territorio.get("codigo")
+            nombre_grupo = territorio.get("nombre")
+        if not codigo or not nombre_grupo:
+            continue
+        grupo = grupos.setdefault(str(codigo), {
+            "x": str(nombre_grupo), "valor": None, "cuantos": 0})
+        valor = territorio.get("valor")
+        if valor is None:
+            continue
+        valor = float(valor)
+        cuantos = float(territorio.get("cuantos") or 0)
+        if grupo["valor"] is None:
+            grupo["valor"] = valor
+        elif agregacion in ("media", "porcentaje"):
+            peso = grupo["cuantos"]
+            grupo["valor"] = (
+                (grupo["valor"] * peso + valor * cuantos)
+                / (peso + cuantos) if peso + cuantos else valor)
+        elif agregacion == "maximo":
+            grupo["valor"] = max(grupo["valor"], valor)
+        elif agregacion == "minimo":
+            grupo["valor"] = min(grupo["valor"], valor)
+        else:
+            grupo["valor"] += valor
+        grupo["cuantos"] += cuantos
+    filas = sorted(
+        ((grupo["x"], grupo["valor"]) for grupo in grupos.values()),
+        key=lambda fila: -(fila[1] or 0))
+    no_reconocidos = []
+    if nivel == "Comunidad":
+        for n in geo.get("no_reconocidos") or []:
+            no_reconocidos.append((
+                f"{n.get('nombre')} (sin sitio en el mapa: "
+                f"{n.get('motivo') or 'no reconocido'})",
+                n.get("valor")))
+    return nivel, singular, filas, no_reconocidos
 
 
 def _leyenda_grafico(pieza: dict) -> list[str]:
@@ -150,6 +261,12 @@ def _leyenda_grafico(pieza: dict) -> list[str]:
     se escriben tal cual escapados, sin rechazo de fuente.
     """
     datos = pieza.get("datos") or {}
+    if datos.get("tipo_grafico") == "mapa":
+        grupos = _grupos_mapa(pieza, datos)
+        if grupos:
+            _nivel, _singular, filas_mapa, no_rec = grupos
+            return [f"{nombre}: {_valor_celda(valor)}"
+                    for nombre, valor in filas_mapa + no_rec]
     tabla = datos.get("tabla_exacta") or {}
     filas = tabla.get("filas") or []
     columnas = [c.get("nombre") for c in tabla.get("columnas") or []]
@@ -240,6 +357,341 @@ def _ancho_pieza(pieza: dict) -> int:
     return min(max(ancho, 2), 12)
 
 
+def _conclusion_grafico(pieza: dict, datos: dict) -> str:
+    """Conclusión en llano del gráfico (F8 G4, matriz p.6/18).
+
+    Espejo de la conclusión que el lienzo enseña y anuncia
+    (``conclusionGrafico`` en dashboard.js): se compone desde los
+    mismos puntos exactos que lleva la leyenda, sin recalcular
+    ninguna cifra nueva. Los empates se dicen enteros (corrección
+    1 G4 p.6: «Málaga mayor» escondía a Granada empatada a
+    1.500 €) y la dispersión concluye en llano (puntos, rangos y
+    relación), nunca como categorías.
+    """
+    cifra_info = pieza.get("cifra") or {}
+    decimales = cifra_info.get("decimales") or datos.get(
+        "decimales") or 0
+    moneda = cifra_info.get("moneda") or datos.get("moneda")
+
+    def cifra(valor: Any) -> str:
+        texto = _numero(valor, decimales)
+        formato_y = (datos.get("extras") or {}).get("formato_y")
+        if moneda == "EUR" or formato_y == "moneda":
+            return texto + " €"
+        if formato_y == "porcentaje":
+            return texto + " %"
+        return texto
+
+    def numero_sin_relleno(valor: Any) -> str:
+        """Hasta 2 decimales sin ceros de relleno, como la app
+        (``maximumFractionDigits: 2``): 7,74 y 0,6, no 8 ni 0,60.
+        Corrección 2 G4 p.6/18: la media del HTML redondeaba a
+        enteros y no decía lo mismo que el resumen de la app."""
+        texto = _numero(valor, 2)
+        if "," in texto:
+            texto = texto.rstrip("0").rstrip(",")
+        return texto
+
+    def cifra_dispersion(valor: Any) -> str:
+        formato_y = (datos.get("extras") or {}).get("formato_y")
+        texto = numero_sin_relleno(valor)
+        if formato_y == "moneda" or moneda == "EUR":
+            return texto + " €"
+        if formato_y == "porcentaje":
+            return texto + " %"
+        return texto
+
+    def nombre(punto: dict) -> str:
+        base = str(punto.get("x"))
+        serie = punto.get("serie")
+        if serie and serie != pieza.get("titulo"):
+            base += " · " + str(serie)
+        return base
+
+    def lista(nombres: list[str]) -> str:
+        if len(nombres) <= 1:
+            return nombres[0] if nombres else ""
+        return ", ".join(nombres[:-1]) + " y " + nombres[-1]
+
+    def extremo(pares, valor, etiqueta, cada="cada una"):
+        """«A mayor (10 €)» o «A y B empatan como mayor
+        (10 € cada una)» con todas las empatadas."""
+        empatadas = [nombre(punto) for y, punto in pares
+                     if y == valor]
+        if len(empatadas) == 1:
+            return f"{empatadas[0]} {etiqueta} ({cifra(valor)})"
+        return (f"{lista(empatadas)} empatan como {etiqueta} "
+                f"({cifra(valor)} {cada})")
+
+    # Corrección 6 F8 G4 p.6/18: apiladas y calor concluyen
+    # sobre todas las combinaciones reales (extras del
+    # productor), no sobre las enseñadas en el gráfico, y
+    # declaran cuántas se enseñan de cuántas. Espejo de la app.
+    combinaciones = (datos.get("extras") or {}).get(
+        "combinaciones")
+    if datos.get("tipo_grafico") in (
+            "mapa_calor", "barras_apiladas"):
+        es_calor = datos.get("tipo_grafico") == "mapa_calor"
+        ensenados = []
+        for punto in datos.get("puntos") or []:
+            valor_punto = ((punto.get("extras") or {}).get("valor")
+                           if es_calor else punto.get("y"))
+            if valor_punto is None:
+                continue
+            try:
+                valor_punto = float(valor_punto)
+            except (TypeError, ValueError):
+                continue
+            ensenados.append((
+                f"{punto.get('x')} · "
+                f"{punto.get('y') if es_calor else punto.get('serie')}",
+                valor_punto))
+
+        def extremo_real(extremo, etiqueta, etiqueta_empate=None):
+            nombres = extremo["nombres"]
+            if len(nombres) == 1:
+                return (f"{nombres[0]} {etiqueta} "
+                        f"({cifra(extremo['valor'])})")
+            return (f"{lista(nombres)} empatan como "
+                    f"{etiqueta_empate or etiqueta} "
+                    f"({cifra(extremo['valor'])} cada una)")
+
+        mayor = menor = None
+        total = None
+        nota = ""
+        if combinaciones and combinaciones.get("mayor") \
+                and combinaciones.get("menor"):
+            mayor = {
+                "valor": float(combinaciones["mayor"]["valor"]),
+                "nombres": [f"{par[0]} · {par[1]}" for par in
+                            combinaciones["mayor"]["nombres"]]}
+            menor = {
+                "valor": float(combinaciones["menor"]["valor"]),
+                "nombres": [f"{par[0]} · {par[1]}" for par in
+                            combinaciones["menor"]["nombres"]]}
+            total = int(combinaciones["total"])
+            if combinaciones.get("ensenadas", total) < total:
+                nota = (f"; el gráfico enseña "
+                        f"{_numero(combinaciones['ensenadas'])} de "
+                        f"{_numero(total)} combinaciones")
+        elif ensenados:
+            mayor_y = max(v for _n, v in ensenados)
+            menor_y = min(v for _n, v in ensenados)
+            mayor = {"valor": mayor_y, "nombres": [
+                n for n, v in ensenados if v == mayor_y]}
+            menor = {"valor": menor_y, "nombres": [
+                n for n, v in ensenados if v == menor_y]}
+            total = len(ensenados)
+        if mayor is None:
+            return "Sin valores que resumir en el periodo que miras."
+        palabra = ("combinación" if total == 1
+                   else "combinaciones")
+        if mayor["valor"] == menor["valor"]:
+            return (f"Todas las combinaciones empatan a "
+                    f"{cifra(mayor['valor'])} en {_numero(total)} "
+                    f"{palabra}{nota}.")
+        mayor_txt = extremo_real(
+            mayor, "es la celda mayor" if es_calor else "mayor",
+            "la celda mayor" if es_calor else "mayor")
+        menor_txt = extremo_real(
+            menor, "la celda menor" if es_calor else "menor")
+        return (f"{mayor_txt}, {menor_txt} "
+                f"en {_numero(total)} {palabra}{nota}.")
+    puntos = []
+    for punto in datos.get("puntos") or []:
+        try:
+            y = float(punto.get("y"))
+        except (TypeError, ValueError):
+            continue
+        puntos.append((y, punto))
+    if not puntos:
+        return "Sin valores que resumir en el periodo que miras."
+    mayor_y = max(y for y, _ in puntos)
+    menor_y = min(y for y, _ in puntos)
+    tipo = datos.get("tipo_grafico")
+    if tipo == "mapa":
+        # Nivel real de la pieza (corrección 2/3 G4 p.6/18):
+        # conclusión, leyenda y tabla agregan los territorios
+        # al nivel que dice la pieza, como la app.
+        grupos_mapa = _grupos_mapa(pieza, datos)
+        if grupos_mapa:
+            _nivel, singular, filas_mapa, _no_rec = grupos_mapa
+            con_valor = [(valor, {"x": nombre_grupo})
+                         for nombre_grupo, valor in filas_mapa
+                         if valor is not None]
+            if con_valor:
+                mayor_mapa = max(y for y, _ in con_valor)
+                menor_mapa = min(y for y, _ in con_valor)
+                # Nivel real con género y número (corrección 5
+                # F8 G4 p.6/18), igual que el resumen de la app.
+                articulo = ("el único" if singular == "municipio"
+                            else "la única")
+                plural = {"comunidad": "comunidades",
+                          "provincia": "provincias",
+                          "municipio": "municipios"}[singular]
+                todas_palabra = (
+                    "Todos los municipios" if singular == "municipio"
+                    else f"Todas las {plural}")
+                cada = ("cada uno" if singular == "municipio"
+                        else "cada una")
+                if len(con_valor) == 1:
+                    return (
+                        f"{con_valor[0][1]['x']} "
+                        f"({cifra(mayor_mapa)}) es {articulo} "
+                        f"{singular} con datos.")
+                if mayor_mapa == menor_mapa:
+                    todas = lista([nombre(p) for _, p in con_valor])
+                    return (f"{todas_palabra} empatan: {todas} "
+                            f"({cifra(mayor_mapa)} {cada}).")
+                return (
+                    f"{extremo(con_valor, mayor_mapa, 'mayor', cada)}, "
+                    f"{extremo(con_valor, menor_mapa, 'menor', cada)}, "
+                    f"entre {len(con_valor)} "
+                    f"{singular if len(con_valor) == 1 else plural}.")
+    if tipo == "dispersion":
+        pares = []
+        for y, punto in puntos:
+            try:
+                pares.append((float(punto.get("x")), y))
+            except (TypeError, ValueError):
+                continue
+        if not pares:
+            return "Sin puntos que resumir en el periodo que miras."
+        columna_x = str(datos.get("columna_x") or "la primera cifra")
+        columna_y = str(datos.get("columna_y") or "la segunda cifra")
+        # Corrección 7 F8 G4 p.18: rangos y medias reales del
+        # recorte (extras.dispersion), espejo de la app; sin
+        # extras se ordena solo por x estable como la app
+        # (ordenar tuplas cambiaba las mitades y las medias).
+        real = (datos.get("extras") or {}).get("dispersion")
+        xs = [x for x, _ in pares]
+        ys = [y for _, y in pares]
+        ensenados = int(real["ensenados"]) if real else len(pares)
+        x_min = float(real["x_min"]) if real else min(xs)
+        x_max = float(real["x_max"]) if real else max(xs)
+        y_min = float(real["y_min"]) if real else min(ys)
+        y_max = float(real["y_max"]) if real else max(ys)
+        muestra_txt = (
+            f" de muestra repartida de {_numero(real['filas'])} "
+            "filas con las dos cifras"
+            if real and real.get("muestra") else ", uno por fila")
+        texto = (
+            f"{_numero(ensenados)} "
+            f"{'punto' if ensenados == 1 else 'puntos'}"
+            f"{muestra_txt}: {columna_x} entre "
+            f"{numero_sin_relleno(x_min)} y "
+            f"{numero_sin_relleno(x_max)}, y {columna_y} entre "
+            f"{cifra_dispersion(y_min)} y "
+            f"{cifra_dispersion(y_max)}.")
+        total_pares = int(real["filas"]) if real else len(pares)
+        if total_pares >= 4 and x_max > x_min:
+            if real:
+                media_baja = real.get("media_baja")
+                media_alta = real.get("media_alta")
+                relacion = real.get("relacion")
+            else:
+                ordenados = sorted(pares, key=lambda par: par[0])
+                mitad = len(ordenados) // 2
+                baja = ordenados[:mitad]
+                alta = ordenados[mitad:]
+                media_baja = sum(y for _, y in baja) / len(baja)
+                media_alta = sum(y for _, y in alta) / len(alta)
+                rango = y_max - y_min
+                relacion = (
+                    ("mayor" if media_alta > media_baja else "menor")
+                    if rango and abs(media_alta - media_baja)
+                    > 0.1 * rango else None)
+            if media_baja is not None and media_alta is not None:
+                if relacion:
+                    texto += (
+                        f" Cuando {columna_x} es mayor, {columna_y} "
+                        f"tiende a ser {relacion} (media "
+                        f"{cifra_dispersion(media_alta)} frente a "
+                        f"{cifra_dispersion(media_baja)} "
+                        "en la mitad baja).")
+                else:
+                    texto += (
+                        f" No se ve una relación clara entre "
+                        f"{columna_x} y {columna_y} en estos puntos.")
+        return texto
+    if tipo == "linea":
+        primero_y, primero = puntos[0]
+        ultimo_y, ultimo = puntos[-1]
+        direccion = ("Sube" if ultimo_y > primero_y else
+                     "Baja" if ultimo_y < primero_y else
+                     "Se mantiene")
+        maximos = lista([nombre(p) for y, p in puntos
+                         if y == mayor_y])
+        minimos = lista([nombre(p) for y, p in puntos
+                         if y == menor_y])
+        return (
+            f"{direccion} de {cifra(primero_y)} "
+            f"({nombre(primero)}) a {cifra(ultimo_y)} "
+            f"({nombre(ultimo)}); máximo {cifra(mayor_y)} en "
+            f"{maximos} y mínimo {cifra(menor_y)} en "
+            f"{minimos}.")
+    if tipo == "anillo":
+        total = sum(y for y, _ in puntos)
+        pct = ""
+        if total:
+            pct = (" (" + _numero(100 * mayor_y / total, 1)
+                   + " % del total"
+                   + (" cada una)" if sum(
+                       1 for y, _ in puntos if y == mayor_y) > 1
+                      else ")"))
+        lideres = [nombre(p) for y, p in puntos if y == mayor_y]
+        if len(lideres) > 1:
+            return (f"{lista(lideres)} empatan en cabeza: "
+                    f"{cifra(mayor_y)} cada una{pct}.")
+        return f"{lideres[0]} lidera: {cifra(mayor_y)}{pct}."
+    nombradas = [(y, punto) for y, punto in puntos
+                 if str(punto.get("x")) != "Otros"]
+    otros = [(y, punto) for y, punto in puntos
+             if str(punto.get("x")) == "Otros"]
+    if otros and nombradas:
+        if len(nombradas) == 1:
+            y, punto = nombradas[0]
+            return (f"{nombre(punto)} ({cifra(y)}) es la única "
+                    f"categoría nombrada; «Otros» "
+                    f"{cifra(otros[0][0])}.")
+        mayor_n = max(y for y, _ in nombradas)
+        menor_n = min(y for y, _ in nombradas)
+        if mayor_n == menor_n:
+            return (f"Todas las categorías nombradas empatan a "
+                    f"{cifra(mayor_n)} entre {len(nombradas)}; "
+                    f"«Otros» {cifra(otros[0][0])}.")
+        return (
+            f"{extremo(nombradas, mayor_n, 'mayor')}, "
+            f"{extremo(nombradas, menor_n, 'menor')} "
+            f"entre {len(nombradas)}; «Otros» "
+            f"{cifra(otros[0][0])}.")
+    if len(puntos) == 1:
+        singular_visto = _nivel_visto_mapa(datos).get("nivel") \
+            if tipo == "mapa" else None
+        que = (
+            f"{'el único' if singular_visto == 'municipio' else 'la única'} "
+            f"{singular_visto} con datos"
+            if singular_visto in ("comunidad", "provincia", "municipio")
+            else "la única comunidad con datos" if tipo == "mapa"
+            else "la única categoría con datos")
+        return f"{nombre(puntos[0][1])} ({cifra(mayor_y)}) es {que}."
+    categorias = {str(punto.get("x"))
+                  for punto in datos.get("puntos") or []}
+    if mayor_y == menor_y:
+        todas = lista([nombre(p) for _, p in puntos])
+        cola = (f" en {len(categorias)} categorías."
+                if tipo != "mapa" and len(categorias) > 1 else ".")
+        return (f"Todas empatan: {todas} "
+                f"({cifra(mayor_y)} cada una)" + cola)
+    if tipo == "mapa":
+        return (f"{extremo(puntos, mayor_y, 'mayor')}, "
+                f"{extremo(puntos, menor_y, 'menor')}.")
+    cola = (f" en {len(categorias)} categorías."
+            if len(categorias) > 1 else ".")
+    return (f"{extremo(puntos, mayor_y, 'mayor')}, "
+            f"{extremo(puntos, menor_y, 'menor')}" + cola)
+
+
 def _pieza_html(foto: dict, pieza: dict,
                 imagenes: dict[str, bytes],
                 descartadas: set[str]) -> str:
@@ -247,7 +699,9 @@ def _pieza_html(foto: dict, pieza: dict,
     tipo = pieza.get("tipo")
     titulo = _titulo_pieza(pieza)
     clases = ["pieza"]
-    cuerpo: list[str] = [f"<h3>{_e(titulo)}</h3>"]
+    # F8 G4: la pieza es H2 tras el H1 del documento; antes era
+    # H3 y la jerarquía saltaba un nivel (1.3.1/2.4.6).
+    cuerpo: list[str] = [f"<h2>{_e(titulo)}</h2>"]
     if pieza.get("aviso_en_su_hueco"):
         clases.append("rota")
         cuerpo.append(
@@ -290,22 +744,113 @@ def _pieza_html(foto: dict, pieza: dict,
         if datos.get("resumen"):
             cuerpo.append(_parrafos(datos["resumen"], "suave"))
     elif tipo == "grafico" or datos.get("puntos") is not None:
+        conclusion = _conclusion_grafico(pieza, datos)
         incrustada = _imagen_incrustada(imagenes.get(pieza["id"]))
         if incrustada:
+            # F8 G4: el alt lleva la conclusión, no «Gráfico
+            # «título»» a secas; y la conclusión va también como
+            # texto visible bajo la imagen, como en el lienzo.
             cuerpo.append(
                 f'<img class="grafico" src="{incrustada}" '
-                f'alt="Gráfico «{_e(titulo)}»">')
+                f'alt="Gráfico «{_e(titulo)}». {_e(conclusion)}">')
+        cuerpo.append(_parrafos(conclusion))
         resumen = (datos.get("extras") or {}).get("resumen_corto") \
             or datos.get("resumen")
-        if resumen:
+        if resumen and resumen.strip() != conclusion:
             cuerpo.append(_parrafos(resumen, "suave"))
-        tabla = datos.get("tabla_exacta") or {}
-        columnas = [c.get("nombre")
-                    for c in tabla.get("columnas") or []]
-        if columnas and tabla.get("filas"):
+        # Durante un cruce, el resumen declara qué reparto
+        # describe. En el archivo el cruce filtra también a su
+        # pieza origen (G5 T11); solo una pieza manual/de banco,
+        # que no se recalcula, sale completa y se declara.
+        cruce = ((foto.get("contexto") or {}).get("interaccion")
+                 or {}).get("cruce")
+        if cruce:
+            que_cruce = (
+                "«" + str(cruce.get("columna") or "").replace(
+                    "_", " ") + " = "
+                + str(cruce.get("etiqueta")
+                      or cruce.get("valor")) + "»")
+            es_manual_completo = (
+                "receta" in pieza
+                and not (pieza.get("receta") or {}).get("rol")
+                and datos.get("tipo_grafico") != "mapa")
+            cuerpo.append(_parrafos(
+                "Este reparto es el completo, sin aplicar el "
+                "cruce puesto (" + que_cruce + "): es una pieza "
+                "manual o de banco y el recorte no la recorta."
+                if es_manual_completo else
+                "Este reparto ya va filtrado por el cruce puesto ("
+                + que_cruce + ").", "suave"))
+        grupos_mapa = (_grupos_mapa(pieza, datos)
+                       if datos.get("tipo_grafico") == "mapa"
+                       else None)
+        if grupos_mapa:
+            nivel_mapa, _singular, filas_mapa, no_rec = grupos_mapa
+            medida_mapa = datos.get("columna_y") or "Valor"
+            visto_mapa = _nivel_visto_mapa(datos)
+            ambito_mapa = (
+                f" de {visto_mapa['comunidad_nombre']}"
+                if nivel_mapa == "Provincia"
+                and visto_mapa.get("comunidad_nombre")
+                else f" de {visto_mapa['provincia_nombre']}"
+                if nivel_mapa == "Municipio"
+                and visto_mapa.get("provincia_nombre") else "")
+            cuerpo.append(_tabla_html(
+                [nivel_mapa, medida_mapa],
+                [{nivel_mapa: nombre, medida_mapa: valor}
+                 for nombre, valor in filas_mapa + no_rec],
+                titulo="Leyenda con valores exactos por "
+                       + {"Comunidad": "comunidades",
+                          "Provincia": "provincias",
+                          "Municipio": "municipios"}[nivel_mapa]
+                       + ambito_mapa
+                       + ", al nivel que se miraba al exportar"))
+        elif (tabla := datos.get("tabla_exacta") or {}) and \
+                (columnas := [c.get("nombre")
+                              for c in tabla.get("columnas") or []]) \
+                and tabla.get("filas"):
+            combinaciones = (datos.get("extras") or {}).get(
+                "combinaciones") or {}
+            dispersion = (datos.get("extras") or {}).get(
+                "dispersion") or {}
+            # Corrección 7 F8 G4 p.18: la leyenda de dispersión
+            # trae los puntos enseñados y declara la muestra con
+            # las filas reales, como la tabla exacta de la app.
+            if dispersion.get("muestra"):
+                titulo_leyenda = (
+                    "Leyenda con valores exactos: muestra "
+                    "repartida de "
+                    f"{_numero(dispersion['ensenados'])} de "
+                    f"{_numero(dispersion['filas'])} filas con las "
+                    "dos cifras; rangos, medias y sumas por valor "
+                    f"miran las {_numero(dispersion['filas'])} "
+                    "filas enteras del recorte")
+            # La foto acota listas: si la leyenda trae menos
+            # filas que combinaciones reales, el corte se
+            # declara con el total verdadero, venga del corte
+            # de tabla o del acotado de la foto.
+            elif combinaciones.get("total") and \
+                    len(tabla["filas"]) < combinaciones["total"]:
+                titulo_leyenda = (
+                    "Leyenda con valores exactos: se enseñan las "
+                    f"primeras {_numero(len(tabla['filas']))} "
+                    f"de {_numero(combinaciones['total'])} "
+                    "combinaciones; el resto se ve exportando los "
+                    "datos del detalle filtrado desde «Exportar» "
+                    "en la aplicación")
+            elif combinaciones.get("ensenadas", 0) < \
+                    combinaciones.get("total", 0):
+                titulo_leyenda = (
+                    "Leyenda con valores exactos: todas las "
+                    f"{_numero(combinaciones['total'])} "
+                    "combinaciones; el gráfico enseña "
+                    f"{_numero(combinaciones['ensenadas'])} de "
+                    f"{_numero(combinaciones['total'])}")
+            else:
+                titulo_leyenda = "Leyenda con valores exactos"
             cuerpo.append(_tabla_html(
                 columnas, tabla["filas"],
-                titulo="Leyenda con valores exactos"))
+                titulo=titulo_leyenda))
         else:
             leyenda = _leyenda_grafico(pieza)
             if leyenda:
@@ -320,8 +865,9 @@ def _pieza_html(foto: dict, pieza: dict,
                 cuerpo.append(_parrafos(
                     "La imagen de este gráfico no se ha podido "
                     "incrustar (no era una imagen válida o la pieza "
-                    "agrupa una columna personal oculta); van sus "
-                    "cifras exactas en la leyenda.", "suave"))
+                    "agrupa una columna personal oculta o en pantalla "
+                    "enseña el reparto completo sin el cruce "
+                    "puesto); van sus cifras exactas en la leyenda.", "suave"))
             else:
                 cuerpo.append(_parrafos(
                     "Sin imagen de este gráfico en el documento; "
@@ -418,9 +964,15 @@ def _detalle_html(foto: dict) -> str:
                        else 2)
         if detalle.get("formato") == "moneda":
             suma += " €"
-        partes.append(
-            f'<p class="negrita">Suma de {_e(medida)} sobre todas '
-            f'las filas filtradas: {_e(suma)}.</p>')
+        if detalle.get("completo") is False:
+            partes.append(
+                f'<p class="negrita">Suma de {_e(medida)} sobre la '
+                f'muestra filtrada guardada: {_e(suma)}. No es la '
+                'suma del recorte entero.</p>')
+        else:
+            partes.append(
+                f'<p class="negrita">Suma de {_e(medida)} sobre '
+                f'todas las filas filtradas: {_e(suma)}.</p>')
     columnas_datos = detalle.get("columnas") or []
     columnas = [c.get("nombre") for c in columnas_datos]
     tipos = {c.get("nombre"): c.get("tipo") for c in columnas_datos}

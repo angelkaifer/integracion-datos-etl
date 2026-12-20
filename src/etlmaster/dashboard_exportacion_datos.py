@@ -110,7 +110,9 @@ def lineas_declaracion_datos(
             f"filas del recorte, acotadas al límite declarado de "
             f"{_miles(limite)} filas; quedan fuera "
             f"{_miles(total - exportadas)} filas por ese límite. "
-            "No es el recorte entero: no se finge totalidad.")
+            "No es el recorte entero: no se finge totalidad. El "
+            "porqué del límite está en «Qué promete ETLMaster», "
+            "en Ajustes y ayuda.")
     elif total is not None:
         lineas.append(
             f"Filas: salen {_miles(exportadas)} de {_miles(total)} "
@@ -137,7 +139,13 @@ def lineas_declaracion_datos(
     medida = detalle.get("medida_llana") or detalle.get("medida") \
         or "la medida"
     suma_total = _suma_texto(detalle, "suma_medida")
-    if suma_total is not None:
+    if suma_total is not None and detalle.get("completo") is False:
+        # Muestra (G3 p.6): la suma es de la muestra filtrada,
+        # nunca se presenta como suma del recorte entero.
+        lineas.append(
+            f"Suma de {medida} sobre la muestra filtrada guardada: "
+            f"{suma_total}. No es la suma del recorte entero.")
+    elif suma_total is not None:
         lineas.append(
             f"Suma de {medida} sobre todas las filas filtradas "
             f"del recorte: {suma_total}.")
@@ -146,8 +154,10 @@ def lineas_declaracion_datos(
             and exportadas < total:
         lineas.append(
             f"Suma de {medida} sobre las {_miles(exportadas)} "
-            f"filas exportadas: {suma_exportada} (la del recorte "
-            "entero es la de arriba).")
+            f"filas exportadas: {suma_exportada} (la de arriba es "
+            + ("la de la muestra filtrada guardada)."
+               if detalle.get("completo") is False
+               else "la del recorte entero)."))
     comparacion = foto.get("comparacion_foto")
     if comparacion:
         lineas.append(
@@ -302,15 +312,29 @@ def _tabla_detalle(detalle: dict) -> Tabla:
         usados.add(nombre_salida)
         originales.append(nombre)
         columnas.append(Columna(nombre_salida, tipo))
+    # Corrección 2 F8 G1: con 100.000 filas los valores se
+    # repiten; valor tipado y sin_rutas se memoizan por valor
+    # distinto y tipo dentro de esta llamada. Misma tabla.
+    cache: dict[tuple, Any] = {}
     filas = []
     for fila in detalle.get("filas") or []:
         salida = {}
         for columna, original in zip(
                 columnas, originales, strict=True):
-            valor = _valor_detalle(
-                fila.get(original), columna.tipo)
+            crudo = fila.get(original)
+            clave_cache = None
+            if isinstance(crudo, str | int | float | bool) \
+                    or crudo is None:
+                clave_cache = (
+                    columna.tipo, type(crudo).__name__, crudo)
+                if clave_cache in cache:
+                    salida[columna.nombre] = cache[clave_cache]
+                    continue
+            valor = _valor_detalle(crudo, columna.tipo)
             if isinstance(valor, str):
                 valor = str(sin_rutas(valor))
+            if clave_cache is not None:
+                cache[clave_cache] = valor
             salida[columna.nombre] = valor
         filas.append(salida)
     return Tabla(columnas, filas)

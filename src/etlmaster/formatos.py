@@ -43,6 +43,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from etlmaster.validaciones import (
+    TextoNoSanoError,
+    texto_sano,
+    validar_texto_sano_profundo,
+)
+
 if TYPE_CHECKING:
     from etlmaster.dominio import Tabla
 
@@ -143,6 +149,275 @@ class EleccionNecesariaError(ValueError):
         self.eleccion = eleccion
 
 
+class EleccionGuardadaAusenteError(ValueError):
+    """Lo elegido al cargar ya no está en el archivo renovado.
+
+    La hoja, tabla, lista o archivo de dentro del ZIP que la persona
+    eligió al cargar ha desaparecido o se ha renombrado. No es un
+    archivo corrupto ni un fallo transitorio: en la pasada desatendida
+    no se importa otra cosa en su lugar en silencio (D4, hoja
+    eliminada) y no se reintenta como si estuviera a medio guardar.
+    El texto ya viene en llano del lector de cada formato.
+    """
+
+
+class EleccionInvalidaError(ValueError):
+    """La elección de lectura en sí no vale, antes de mirar el archivo.
+
+    Separador que no es ningún candidato, columnas de ancho fijo
+    solapadas, duplicadas o fuera de rango, hoja, lista, archivo o
+    tabla con un texto que ninguna elección real puede producir
+    (detalle importado o corrupto en la base, o una opción inválida
+    en carga manual). Hermano de ``EleccionGuardadaAusenteError``:
+    no es un archivo corrupto ni a medio guardar, así que la pasada
+    desatendida no reintenta ni descarta el valor en silencio para
+    adivinar otra cosa; avisa de qué elección guardada no vale y de
+    que se arregla volviendo a cargar eligiendo de nuevo. El texto
+    es el motivo en llano, sin el prefijo del archivo: quien llama
+    añade la fuente y la salida que toca en su contexto.
+    """
+
+
+# Elecciones de lectura que una persona puede hacer al cargar y que
+# la fuente guarda para releer el archivo renovado igual (ruta
+# vigilada): hoja de Excel/ODS, separador CSV, lista JSON/YAML,
+# archivo de dentro del ZIP, tabla SQLite y columnas de ancho fijo.
+# No hay opción de codificación ni de fila de cabecera: se detectan
+# igual en cada lectura. HTML no ofrece elección (tabla mayor
+# avisada), así que no hay nada que guardar de él.
+OPCIONES_LECTURA_TEXTO = (
+    "hoja_excel", "separador_csv", "clave_json", "archivo_zip",
+    "tabla_sqlite",
+)
+
+# Nombre llano de cada separador candidato, para pedir elección sin
+# enseñar un tabulador invisible como opción. Es también el dominio
+# entero de ``separador_csv``: el separador tal cual o su nombre
+# llano, nada más (ver ``validar_opciones_lectura``).
+_NOMBRE_SEPARADOR = {
+    ",": "coma (,)",
+    ";": "punto y coma (;)",
+    "\t": "tabulador",
+    "|": "barra vertical (|)",
+}
+
+# Topes de cordura de una elección de texto guardada: holgados sobre
+# cualquier elección real (una hoja de Excel llega a 31 caracteres,
+# una de Sheets a 100) y solo cortan el detalle importado o corrupto
+# con un texto desbocado que ninguna elección real produce.
+_MAX_HOJA = 255
+_MAX_TEXTO_ELECCION = 4096
+_MAX_NOMBRE_COLUMNA_ANCHO = 255
+_MAX_POSICION_ANCHO = 100_000
+
+# Cómo se nombra cada elección en llano en el aviso de que no vale.
+_NOMBRE_ELECCION = {
+    "hoja_excel": "la hoja elegida",
+    "clave_json": "la lista elegida",
+    "archivo_zip": "el archivo de dentro del ZIP elegido",
+    "tabla_sqlite": "la tabla elegida",
+}
+
+
+def _mostrar_eleccion(valor: Any) -> str:
+    """Valor de una elección para el aviso, corto y sin controles.
+
+    Un detalle corrupto puede traer miles de caracteres o saltos de
+    línea: el aviso nombra el valor sin volcarlo entero ni romper
+    el texto del historial.
+    """
+    texto = valor if isinstance(valor, str) else repr(valor)
+    texto = "".join(
+        caracter if caracter.isprintable() else "�" for caracter in texto)
+    if len(texto) > 80:
+        texto = texto[:77] + "…"
+    return texto
+
+
+def _texto_eleccion_sano(valor: str) -> bool:
+    """True si el texto puede guardarse y mostrarse sin romperse.
+
+    Texto sano (``validaciones.texto_sano``): sin carácter nulo ni
+    demás controles (C1 incluido), sin surrogates sueltos ni Cf de
+    suplantación visual (bidi, BOM, guion suave), que ninguna hoja,
+    lista, archivo o tabla real lleva.
+    """
+    return texto_sano(valor)
+
+
+def _validar_texto_eleccion(clave: str, valor: Any) -> str:
+    """Valida una elección de texto contra el dominio del lector.
+
+    La clave JSON vacía sí vale: una lista puede vivir bajo la clave
+    «» de verdad y elegirla es una elección real que el lector
+    honra. Hoja, archivo del ZIP y tabla vacíos no nombran nada que
+    exista. El archivo del ZIP además es una ruta de dentro del ZIP:
+    absoluta, con «..» o con barras invertidas no puede salir de
+    ninguna elección real (la interfaz ofrece las rutas de dentro,
+    con «/») y no se lee fuera del ZIP por ella.
+    """
+    nombre = _NOMBRE_ELECCION[clave]
+    if not isinstance(valor, str):
+        raise EleccionInvalidaError(
+            f"{nombre} no vale: consta como "
+            f"«{_mostrar_eleccion(valor)}» y debe ser el nombre tal "
+            "cual, en texto.")
+    tope = _MAX_HOJA if clave == "hoja_excel" else _MAX_TEXTO_ELECCION
+    if len(valor) > tope:
+        raise EleccionInvalidaError(
+            f"{nombre} no vale: el nombre guardado es demasiado "
+            f"largo (más de {tope} caracteres) para ser una elección "
+            "real.")
+    if not _texto_eleccion_sano(valor):
+        raise EleccionInvalidaError(
+            f"{nombre} «{_mostrar_eleccion(valor)}» no vale: lleva "
+            "caracteres que ningún nombre real lleva.")
+    if clave != "clave_json" and not valor:
+        raise EleccionInvalidaError(
+            f"{nombre} no vale: consta vacía y no nombra nada.")
+    if clave == "archivo_zip" and (
+        valor.startswith(("/", "\\"))
+        or re.match(r"[A-Za-z]:", valor)
+        or ".." in re.split(r"[/\\]", valor)
+        or "\\" in valor
+    ):
+        raise EleccionInvalidaError(
+            f"{nombre} «{_mostrar_eleccion(valor)}» no vale: debe "
+            "ser la ruta de un archivo de dentro del ZIP, sin salir "
+            "de él.")
+    return valor
+
+
+def _validar_columnas_ancho_fijo(valor: Any) -> list:
+    """Valida la definición de ancho fijo entera, como el lector.
+
+    Lista de 1 a 1000 columnas (``MAX_COLUMNAS``) con nombre único
+    no vacío y posiciones enteras 1 ≤ desde ≤ hasta ≤ 100000, sin
+    solapes. El orden de la definición es el orden de salida y
+    puede no ser el de las posiciones: eso es una elección real y
+    se honra tal cual; el solape se comprueba ordenando por
+    posición, igual que al leer.
+    """
+    if not isinstance(valor, list) or not valor:
+        raise EleccionInvalidaError(
+            "la definición de columnas de ancho fijo no vale: debe "
+            "ser una lista de columnas con nombre, desde y hasta, "
+            "con al menos una columna.")
+    if len(valor) > MAX_COLUMNAS:
+        raise EleccionInvalidaError(
+            "la definición de columnas de ancho fijo no vale: trae "
+            f"{len(valor)} columnas y el máximo es {MAX_COLUMNAS}.")
+    definicion = []
+    nombres_vistos: set[str] = set()
+    for posicion, columna in enumerate(valor, start=1):
+        if not isinstance(columna, dict):
+            raise EleccionInvalidaError(
+                f"la columna {posicion} de ancho fijo no vale: debe "
+                "llevar nombre, desde y hasta.")
+        nombre_columna = columna.get("nombre")
+        desde, hasta = columna.get("desde"), columna.get("hasta")
+        if (
+            not isinstance(nombre_columna, str)
+            or not nombre_columna.strip()
+            or len(nombre_columna) > _MAX_NOMBRE_COLUMNA_ANCHO
+            or not _texto_eleccion_sano(nombre_columna)
+        ):
+            raise EleccionInvalidaError(
+                f"la columna {posicion} de ancho fijo no vale: "
+                "necesita un nombre de verdad.")
+        if nombre_columna in nombres_vistos:
+            raise EleccionInvalidaError(
+                "la definición de columnas de ancho fijo no vale: "
+                f"hay dos columnas llamadas «{nombre_columna}» y "
+                "cada una necesita su nombre.")
+        if (
+            isinstance(desde, bool) or isinstance(hasta, bool)
+            or not isinstance(desde, int)
+            or not isinstance(hasta, int)
+            or desde < 1 or hasta < desde
+            or hasta > _MAX_POSICION_ANCHO
+        ):
+            raise EleccionInvalidaError(
+                "la definición de columnas de ancho fijo no vale: "
+                f"las posiciones de «{nombre_columna}» no valen, "
+                "«desde» y «hasta» deben ser números enteros con "
+                f"1 ≤ desde ≤ hasta ≤ {_MAX_POSICION_ANCHO}.")
+        nombres_vistos.add(nombre_columna)
+        definicion.append(
+            {"nombre": nombre_columna, "desde": desde, "hasta": hasta})
+    ordenadas = sorted(definicion, key=lambda c: c["desde"])
+    for anterior, siguiente in zip(ordenadas, ordenadas[1:], strict=False):
+        if siguiente["desde"] <= anterior["hasta"]:
+            raise EleccionInvalidaError(
+                "la definición de columnas de ancho fijo no vale: "
+                f"las columnas «{anterior['nombre']}» y "
+                f"«{siguiente['nombre']}» se solapan "
+                f"({anterior['desde']}–{anterior['hasta']} y "
+                f"{siguiente['desde']}–{siguiente['hasta']}).")
+    return definicion
+
+
+def validar_opciones_lectura(opciones: Any) -> dict:
+    """Elecciones de lectura válidas, o error llano de la que no vale.
+
+    Dominio único de todas las opciones, el mismo que el lector
+    honra al leer: separador entre los candidatos que el lector
+    acepta (tal cual o su nombre llano), ancho fijo con rangos
+    válidos sin solape ni duplicados ni pasar el tope, y hoja,
+    lista, archivo del ZIP y tabla como texto sano con límites.
+
+    Una clave conocida presente con un valor que no vale NO se
+    descarta en silencio: descartarla dejaría a la pasada adivinar
+    otra cosa (otro separador, otra hoja) o importar algo distinto
+    de lo elegido sin decirlo. En su lugar sale
+    ``EleccionInvalidaError`` con qué elección no vale y por qué,
+    para que la pasada avise sin reintentar y la carga manual lo
+    rechace en el acto, igual de llano. Solo se descartan las
+    claves desconocidas (no son ninguna elección y no pueden
+    mandar) y las conocidas a ``None`` (sin elección, como siempre
+    las ha tratado el lector).
+
+    Args:
+        opciones: dict de elecciones tal cual llegó, ``None`` o
+            cualquier cosa si el detalle venía corrupto.
+
+    Returns:
+        Dict nuevo solo con las elecciones conocidas y válidas;
+        vacío si no había ninguna.
+
+    Raises:
+        EleccionInvalidaError: si una elección presente no vale.
+    """
+    if opciones is None:
+        return {}
+    if not isinstance(opciones, dict):
+        raise EleccionInvalidaError(
+            "las opciones de lectura guardadas no valen: no tienen "
+            "la forma de una elección (hoja, separador, lista, "
+            "archivo, tabla o columnas de ancho fijo).")
+    limpias: dict = {}
+    for clave in OPCIONES_LECTURA_TEXTO:
+        if clave not in opciones or opciones[clave] is None:
+            continue
+        valor = opciones[clave]
+        if clave == "separador_csv":
+            if not isinstance(valor, str) or valor not in (
+                *_NOMBRE_SEPARADOR, *_NOMBRE_SEPARADOR.values()
+            ):
+                raise EleccionInvalidaError(
+                    "el separador elegido no vale: consta como "
+                    f"«{_mostrar_eleccion(valor)}» y debe ser coma, "
+                    "punto y coma, tabulador o barra vertical.")
+            limpias[clave] = valor
+        else:
+            limpias[clave] = _validar_texto_eleccion(clave, valor)
+    if "columnas_ancho_fijo" in opciones \
+            and opciones["columnas_ancho_fijo"] is not None:
+        limpias["columnas_ancho_fijo"] = _validar_columnas_ancho_fijo(
+            opciones["columnas_ancho_fijo"])
+    return limpias
+
+
 def _error_lectura(nombre: str, motivo: str) -> ValueError:
     """Construye el error llano de fuente para un archivo ilegible.
 
@@ -154,6 +429,20 @@ def _error_lectura(nombre: str, motivo: str) -> ValueError:
         ValueError listo para mostrar a la persona usuaria.
     """
     return ValueError(f"No se ha podido leer el archivo «{nombre}»: {motivo}")
+
+
+def _error_eleccion_ausente(
+    nombre: str, motivo: str
+) -> EleccionGuardadaAusenteError:
+    """Como ``_error_lectura``, pero lo elegido ya no está (D4).
+
+    Mismo texto llano de siempre para la carga con persona delante;
+    el tipo distinto deja a la pasada desatendida distinguirlo de un
+    archivo corrupto o a medio guardar: no reintenta ni importa otra
+    hoja, tabla, lista o archivo en su lugar.
+    """
+    return EleccionGuardadaAusenteError(
+        f"No se ha podido leer el archivo «{nombre}»: {motivo}")
 
 
 def _decodificar_texto(nombre: str, contenido: bytes, que: str = "texto") -> str:
@@ -238,16 +527,17 @@ def _decodificar_texto_heredado(
 
 
 def _texto_guardable(valor: object) -> bool:
-    """True si ningún texto del valor lleva surrogates sueltos sin guardar."""
-    if isinstance(valor, str):
-        try:
-            valor.encode("utf-8")
-        except UnicodeEncodeError:
-            return False
-    elif isinstance(valor, list):
-        return all(_texto_guardable(v) for v in valor)
-    elif isinstance(valor, dict):
-        return all(_texto_guardable(clave) and _texto_guardable(v) for clave, v in valor.items())
+    """True si todo el texto del valor es sano y se puede guardar.
+
+    Sin surrogates sueltos (no caben en UTF-8), sin carácter nulo
+    (la base de datos lo rechaza), sin demás controles (C1
+    incluido) ni Cf de suplantación visual: el mismo texto sano
+    que se exige a lo importado y a la API.
+    """
+    try:
+        validar_texto_sano_profundo(valor)
+    except TextoNoSanoError:
+        return False
     return True
 
 
@@ -1254,16 +1544,6 @@ def _conteo_separadores(linea: str) -> dict[str, int]:
     return conteo
 
 
-# Nombre llano de cada separador candidato, para pedir elección sin
-# enseñar un tabulador invisible como opción.
-_NOMBRE_SEPARADOR = {
-    ",": "coma (,)",
-    ";": "punto y coma (;)",
-    "\t": "tabulador",
-    "|": "barra vertical (|)",
-}
-
-
 def _candidatos_separador(texto: str) -> list[str]:
     """Separadores que empatan a mejor candidato, en orden de siempre.
 
@@ -1349,10 +1629,10 @@ def _separador_elegido(nombre: str, opciones: dict | None) -> str | None:
     for separador, nombre_llano in _NOMBRE_SEPARADOR.items():
         if elegido in (separador, nombre_llano):
             return separador
-    raise _error_lectura(
-        nombre,
-        "el separador elegido no vale: debe ser coma, punto y coma, "
-        "tabulador o barra vertical. No se ha cargado nada.",
+    raise EleccionInvalidaError(
+        f"No se ha podido leer el archivo «{nombre}»: el separador "
+        "elegido no vale: debe ser coma, punto y coma, tabulador o "
+        "barra vertical. No se ha cargado nada."
     )
 
 
@@ -1629,7 +1909,7 @@ def _lista_de_objetos_elegida(
         if elegida is not None:
             coincidencias = [clave for clave, texto in candidatas if texto == elegida]
             if not coincidencias:
-                raise _error_lectura(
+                raise _error_eleccion_ausente(
                     nombre,
                     f"no trae una lista de filas llamada «{elegida}»"
                     + (
@@ -1640,7 +1920,7 @@ def _lista_de_objetos_elegida(
                     + " No se ha cargado nada.",
                 )
             if len(coincidencias) > 1:
-                raise _error_lectura(
+                raise _error_eleccion_ausente(
                     nombre,
                     f"trae dos listas de filas que se llaman igual como "
                     f"texto («{elegida}») y no se sabe cuál cargar. "
@@ -1742,6 +2022,12 @@ def cargar_json_sin_duplicadas(texto: str) -> Any:
     último valor y el otro se perdía sin aviso. Las constantes
     ``NaN``/``Infinity`` tampoco son JSON y se rechazan igual, y un
     decimal fuera de rango (``1e400``) también: llegaría infinito.
+    Y todo su texto, claves incluidas, debe ser sano: un surrogate
+    suelto escapado (``"Datos\ud800"``), un nulo o un control no se
+    pueden guardar y antes caían al persistir con el error crudo
+    del códec; aquí se rechaza entero, antes de tocar nada y sin
+    sanear en silencio ningún nombre ni elección (un par surrogate
+    válido ya llega combinado en su carácter y pasa).
 
     Args:
         texto: JSON tal cual llegó.
@@ -1752,18 +2038,21 @@ def cargar_json_sin_duplicadas(texto: str) -> Any:
     Raises:
         ClaveJsonDuplicadaError: con la clave repetida en ``.clave``,
             para que quien llama lo diga en llano sin crear nada.
+        TextoNoSanoError: con la ruta del campo cuyo texto no se
+            puede guardar, para el aviso en llano de quien llama.
         ValueError: si no es JSON válido.
     """
 
     def _constante_no_valida(constante: str) -> None:
         raise ValueError(constante)
 
-    return json.loads(
+    datos = json.loads(
         texto,
         parse_constant=_constante_no_valida,
         parse_float=lambda literal: _float_json(literal, rechazar=True),
         object_pairs_hook=_objeto_json_sin_duplicadas,
     )
+    return validar_texto_sano_profundo(datos)
 
 
 def _error_clave_duplicada(nombre: str, clave: str, que: str) -> ValueError:
@@ -1867,12 +2156,22 @@ def _leer_jsonl(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], l
                 f"la línea {numero} no es un objeto JSON válido. "
                 "Revisa esa línea y vuelve a subirlo. No se ha cargado nada.",
             ) from None
-        if not isinstance(fila, dict) or not _texto_guardable(fila):
+        if not isinstance(fila, dict):
             raise _error_lectura(
                 nombre,
                 f"la línea {numero} no es un objeto JSON válido. "
                 "Revisa esa línea y vuelve a subirlo. No se ha cargado nada.",
             )
+        try:
+            validar_texto_sano_profundo(fila)
+        except TextoNoSanoError as fallo:
+            raise _error_lectura(
+                nombre,
+                f"la línea {numero} trae en «{fallo.ruta}» un texto con "
+                "caracteres que no se pueden guardar (un carácter "
+                "suelto o de control). Revisa esa línea y vuelve a "
+                "subirlo. No se ha cargado nada.",
+            ) from None
         crudas.append(fila)
         if len(crudas) > MAX_FILAS:
             raise _error_lectura(
@@ -1897,7 +2196,7 @@ def _hoja_elegida(nombre: str, hojas: list[str], opciones: dict | None) -> tuple
     elegida = (opciones or {}).get("hoja_excel")
     if elegida is not None:
         if elegida not in hojas:
-            raise _error_lectura(
+            raise _error_eleccion_ausente(
                 nombre,
                 f"el libro no trae una hoja llamada «{elegida}»; las que "
                 f"trae son: {', '.join('«' + h + '»' for h in hojas)}. "
@@ -4693,7 +4992,7 @@ def _leer_zip(
                 None,
             )
             if elegida is None:
-                raise _error_lectura(
+                raise _error_eleccion_ausente(
                     nombre,
                     f"el ZIP no trae un archivo de datos llamado "
                     f"«{elegida_ruta}». No se ha cargado nada.",
@@ -4772,7 +5071,7 @@ def _leer_sqlite(
             raise _error_lectura(nombre, "la base de datos SQLite no trae ninguna tabla.")
         elegida = (opciones or {}).get("tabla_sqlite")
         if elegida is not None and elegida not in tablas:
-            raise _error_lectura(
+            raise _error_eleccion_ausente(
                 nombre,
                 f"la base de datos no trae una tabla llamada «{elegida}»; "
                 f"las que trae son: {', '.join('«' + t + '»' for t in tablas)}. "
@@ -6647,6 +6946,18 @@ def _leer_archivo_con_avisos_sin_red(
             "las opciones de lectura no tienen la forma esperada. "
             "Vuelve a intentarlo. No se ha cargado nada.",
         )
+    # Todas las elecciones presentes se validan contra el dominio
+    # del lector antes de leer, también las que no tocan a este
+    # formato: una opción inválida en carga manual es error llano
+    # en el acto, y en la pasada una elección guardada que no vale
+    # no se descarta en silencio para adivinar otra cosa.
+    try:
+        opciones = validar_opciones_lectura(opciones) or None
+    except EleccionInvalidaError as error:
+        raise EleccionInvalidaError(
+            f"No se ha podido leer el archivo «{nombre}»: {error} "
+            "Elige de nuevo y vuelve a subirlo. No se ha cargado nada."
+        ) from None
     extension = Path(nombre).suffix.lower()
     if extension == ".csv":
         columnas, filas, avisos = _leer_delimitado(nombre, contenido, opciones=opciones)
@@ -6893,6 +7204,16 @@ def _escape_texto_xml(texto: str) -> str:
     )
 
 
+_DESPOJO_TEXTO_SEGURO = (
+    " \t\r\n\v\f\u00a0\ufeff"
+    + "".join(chr(c) for c in range(0x20))
+    + "".join(chr(c) for c in range(0x7F, 0xA0))
+    + "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+)
+_INICIOS_FORMULA_O_DESPOJO = frozenset(
+    _DESPOJO_TEXTO_SEGURO + "=+-@|%")
+
+
 def _texto_seguro_hoja(texto: str) -> str:
     """Neutraliza un texto que Excel/LibreOffice ejecutarían como fórmula.
 
@@ -6907,12 +7228,13 @@ def _texto_seguro_hoja(texto: str) -> str:
     Returns:
         El texto tal cual, o con apóstrofo inicial si parecía fórmula.
     """
-    despojado = texto.lstrip(
-        " \t\r\n\v\f\u00a0\ufeff"
-        + "".join(chr(c) for c in range(0x20))
-        + "".join(chr(c) for c in range(0x7F, 0xA0))
-        + "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
-    )
+    # Corrección 2 F8 G1: la cadena de despojo es constante (no
+    # se reconstruye por celda) y un texto cuyo primer carácter
+    # no es de fórmula ni despojable sale tal cual sin regex:
+    # el despojado empezaría por ese mismo carácter.
+    if texto and texto[0] not in _INICIOS_FORMULA_O_DESPOJO:
+        return texto
+    despojado = texto.lstrip(_DESPOJO_TEXTO_SEGURO)
     # Un número negativo legítimo («-123,45») no es una fórmula: sale
     # sin apóstrofo, que era el artefacto visto en los entornos. El
     # texto que sí puede ejecutarse («-2+3», «=HYPERLINK…») se sigue
@@ -7408,7 +7730,13 @@ def escribir_xlsx(
                 numero_tipado = _numero_tipado(valor, tipos.get(columna, ""))
                 if numero_tipado is not None:
                     valor = numero_tipado
-                fecha_excel = _fecha_excel(valor, tipos.get(columna, ""))
+                # Corrección 2 F8 G1: _fecha_excel solo puede
+                # dar fecha en columnas fecha/hora; en el resto
+                # devolvía None tras intentarlo por celda.
+                fecha_excel = (
+                    _fecha_excel(valor, tipos.get(columna, ""))
+                    if tipos.get(columna)
+                    in ("fecha", "fecha_hora", "hora") else None)
                 if fecha_excel is not None:
                     celda = WriteOnlyCell(hoja_grande, value=fecha_excel[0])
                     celda.number_format = fecha_excel[1]
@@ -7868,26 +8196,56 @@ def escribir_yaml(tabla: "Tabla") -> bytes:
     ).encode("utf-8")
 
 
-def escribir_html(tabla: "Tabla") -> bytes:
+def escribir_html(
+        tabla: "Tabla", titulo: str | None = None,
+        procedencia: tuple[str, ...] | list[str] = ()) -> bytes:
     """Escribe una tabla como página HTML con una tabla, todo escapado.
 
     Los valores salen como texto fiel (booleanos «sí»/«no», None vacío)
     y cualquier ``<``, ``&`` o comilla del dato se escapa: el archivo se
     puede compartir y abrir en el navegador sin ejecutar nada del dato.
+
+    Corrección G2.2 0.11.244: con ``titulo`` y ``procedencia`` el
+    archivo dice dentro qué salida es, cuándo se dejó y de qué
+    fuentes viene (HTML congelado de la carpeta destino, según F5:
+    foto fija autónoma, sin JavaScript ni red). Sin ellos sale como
+    siempre la tabla genérica «Datos» de la descarga de una salida.
+    Título y procedencia se escapan igual que los datos y sin
+    caracteres de control.
     """
     _exigir_sin_controles(tabla, "HTML", "html")
     columnas = _nombres_tabla(tabla)
     tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
+
+    def _texto(valor: object) -> str:
+        limpio = "".join(
+            caracter for caracter in str(valor or "")
+            if caracter in "\n\t" or ord(caracter) >= 0x20
+            and ord(caracter) != 0x7F)
+        return html_modulo.escape(limpio.strip(), quote=True)
+
+    titulo_limpio = _texto(titulo) if titulo else ""
+    lineas = [_texto(linea) for linea in procedencia if str(linea).strip()]
     partes = [
         "<!DOCTYPE html>",
         '<html lang="es">',
         "<head>",
         '<meta charset="utf-8">',
-        "<title>Datos</title>",
-        "<style>table{border-collapse:collapse;font-family:sans-serif}"
+        f"<title>{titulo_limpio or 'Datos'}</title>",
+        "<style>body{font-family:sans-serif;color:#1c2b33}"
+        "table{border-collapse:collapse}"
         "th,td{border:1px solid #999;padding:4px 8px;text-align:left;white-space:pre-wrap}</style>",
         "</head>",
         "<body>",
+    ]
+    if titulo_limpio:
+        partes.append(f"<h1>{titulo_limpio}</h1>")
+    if lineas:
+        partes.append(
+            '<section aria-label="Procedencia"><h2>Procedencia</h2><ul>'
+            + "".join(f"<li>{linea}</li>" for linea in lineas)
+            + "</ul></section>")
+    partes.extend([
         "<table>",
         "<thead><tr>"
         + "".join(
@@ -7896,7 +8254,7 @@ def escribir_html(tabla: "Tabla") -> bytes:
         )
         + "</tr></thead>",
         "<tbody>",
-    ]
+    ])
     for fila in tabla.filas:
         partes.append(
             "<tr>"

@@ -341,8 +341,9 @@ def _caja_pieza(fuente: _Fuente, foto: dict, pieza: dict,
                 caja.linea(
                     "La imagen de este gráfico no se ha podido "
                     "incrustar (no era una imagen válida o la pieza "
-                    "agrupa una columna personal oculta); van sus "
-                    "cifras exactas en la leyenda.",
+                    "agrupa una columna personal oculta o en pantalla "
+                    "enseña el reparto completo sin el cruce "
+                    "puesto); van sus cifras exactas en la leyenda.",
                     ancho, 23, color=SUAVE)
             else:
                 caja.linea(

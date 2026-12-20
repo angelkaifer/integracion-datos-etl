@@ -21,6 +21,7 @@ import math
 import re
 import unicodedata
 from collections import Counter
+from copy import deepcopy
 from functools import lru_cache
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -28,6 +29,11 @@ from zoneinfo import ZoneInfo
 
 from .dashboard_contrato import formatear_valor_indicador, producir_alerta, producir_indicador
 from .dashboard_geo import emparejar_geo
+from .dashboard_limites import (
+    FILAS_PROMETIDAS,
+    PUNTOS_MUESTRA_GRAFICO,
+    indices_muestra_repartida,
+)
 from .tipos import convertir, encaja, es_vacio
 
 ROLES_COLUMNA = (
@@ -378,6 +384,45 @@ def _guardar_cache(perfil: dict, cache: dict) -> None:
     _CACHE_PERFIL[id(perfil)] = (perfil, cache)
     while len(_CACHE_PERFIL) > 2:
         _CACHE_PERFIL.pop(next(iter(_CACHE_PERFIL)))
+
+
+def cache_de_perfil(perfil: dict) -> dict:
+    """Caché de parseo del perfil (valores/fechas/números), para que
+    el servicio la conserve junto al perfil cacheado por huella."""
+    return _cache_de(perfil)
+
+
+def reutilizar_perfil(perfil: dict, salida: dict,
+                      cache: dict | None = None) -> dict:
+    """Copia del perfil cacheado con lo volátil de hoy refrescado.
+
+    F8 G1 corrección (caché honesta por huella): la forma de las
+    columnas solo depende de las filas guardadas, pero el nombre
+    visible, el estado/frescura, las fuentes alimentadoras y la
+    retención pueden cambiar sin que cambie la huella; se refrescan
+    desde la salida de esta petición para no congelar el reloj. La
+    copia evita mutar el perfil que otra petición está pintando, y
+    la caché de parseo se re-registra para la copia.
+    """
+    nuevo = deepcopy(perfil)
+    nuevo["salida_id"] = salida.get("id")
+    nuevo["nombre"] = salida.get("nombre") or "Salida"
+    total = int(salida.get("num_filas") or len(salida.get("filas") or []))
+    nuevo["num_filas"] = total
+    nuevo["filas_entrada"] = int(salida.get("filas_entrada") or total)
+    nuevo["descartadas"] = int(salida.get("descartadas") or 0)
+    nuevo["filas_guardadas"] = len(salida.get("filas") or [])
+    nuevo["completo"] = bool(salida.get("completo", True))
+    nuevo["muestra_limite"] = bool(salida.get("_muestra_cargada"))
+    nuevo["estado_datos"] = salida.get("estado_datos") or {}
+    nuevo["fuentes_alimentadoras"] = [
+        {clave: valor for clave, valor in f.items() if clave != "id"}
+        for f in salida.get("fuentes_alimentadoras") or []
+        if isinstance(f, dict)
+    ]
+    nuevo["retencion_cargas"] = int(salida.get("retencion_cargas") or 0)
+    _guardar_cache(nuevo, cache if cache is not None else _cache_de(perfil))
+    return nuevo
 
 
 def _es_nombre_id(norm: str) -> bool:
@@ -1386,6 +1431,11 @@ def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
         "descartadas": int(salida.get("descartadas") or 0),
         "filas_guardadas": len(filas),
         "completo": bool(salida.get("completo", True)),
+        # Muestra cargada por límite G3 (salida entera guardada,
+        # solo viaja la muestra): panel completo con cifras de
+        # muestra declaradas, no el armazón reducido de la muestra
+        # guardada del almacén.
+        "muestra_limite": bool(salida.get("_muestra_cargada")),
         "estado_datos": salida.get("estado_datos") or {},
         "fuentes_alimentadoras": [
             {clave: valor for clave, valor in f.items() if clave != "id"}
@@ -1944,7 +1994,15 @@ def _procedencia(
     ejecutado = estado.get("ejecutado_en")
     ahora = ahora or datetime.now(UTC)
     resumen = _resumen_llegada(perfil, salida, ahora=ahora)
-    if resumen["solo_recarga_identica"]:
+    if resumen["tarde"]:
+        # Corrección 6 F8 G4 p.6: con fuente tarde la procedencia
+        # no dice «al día» (la etiqueta de estado no sabe de
+        # cadencia); misma verdad que cabecera, chip y aviso en
+        # la pieza, con la última hora buena por fuente abajo.
+        frescura = ("ejecutado, pero con fuente tarde según su "
+                    "cadencia declarada: las cifras son de la "
+                    "última llegada")
+    elif resumen["solo_recarga_identica"]:
         # Solo recarga idéntica: la etiqueta de vigencia dice
         # cambios por la huella de la carga, pero las cifras son
         # las de esos mismos datos y no se promete cambio.
@@ -2097,6 +2155,20 @@ def _pasa_filtros(fila: dict, filtros_extra: list[dict] | None, perfil: dict) ->
         if not columna:
             continue
         valor = fila.get(columna)
+        if filtro.get("periodo_desde"):
+            # Periodo exacto del aviso (F6 G4): fechas reales de la
+            # fila en [desde, hasta), sea cual sea su formato.
+            tipo = next(
+                (c["tipo"] for c in perfil["columnas"]
+                 if c["nombre"] == columna), "fecha")
+            momento = _fecha(valor, tipo)
+            if momento is None:
+                return False
+            dia = momento.date().isoformat()
+            if dia < filtro["periodo_desde"] or \
+                    dia >= filtro["periodo_hasta"]:
+                return False
+            continue
         valores = filtro.get("valores")
         if valores is not None:
             textos = {str(v) for v in valores}
@@ -2160,6 +2232,11 @@ def interaccion_de_definicion(definicion: dict) -> dict[str, Any]:
                     "columna": receta.get("columna"),
                     "valores": list(seleccion),
                     "origen": "categoria",
+                    # «El resto» reaplicado desde un aviso (G4):
+                    # excluir las nombradas, como el cruce Otros.
+                    **({"excluir": True}
+                       if (filtro.get("datos") or {}).get("excluir")
+                       else {}),
                 }
             )
         elif rol == "filtro_rango" and isinstance(seleccion, dict):
@@ -2189,17 +2266,50 @@ def interaccion_de_definicion(definicion: dict) -> dict[str, Any]:
         )
     else:
         cruce = None
+    periodo_exacto = (
+        estado.get("periodo_exacto") if isinstance(estado, dict) else None)
+    if isinstance(periodo_exacto, dict) and periodo_exacto.get(
+            "columna") and periodo_exacto.get("desde") \
+            and periodo_exacto.get("hasta"):
+        filtros_extra.append({
+            "columna": periodo_exacto["columna"],
+            "periodo_desde": periodo_exacto["desde"],
+            "periodo_hasta": periodo_exacto["hasta"],
+            "origen": "periodo_exacto",
+        })
+    else:
+        periodo_exacto = None
     comparacion = estado.get("comparacion") if isinstance(estado, dict) else None
     if not isinstance(comparacion, dict) or comparacion.get("modo") not in (
         "objetivo",
         "categoria",
     ):
         comparacion = None
+    aviso_recorte = (
+        estado.get("aviso_recorte") if isinstance(estado, dict) else None)
+    salida_limite = (
+        estado.get("salida_limite") if isinstance(estado, dict) else None)
+    if salida_limite not in ("agregar", "muestra", "seguir"):
+        salida_limite = None
+    salida_limite_origen = (
+        estado.get("salida_limite_origen")
+        if isinstance(estado, dict) else None)
+    if salida_limite_origen not in ("limite", "espera"):
+        salida_limite_origen = None
     return {
+        "salida_limite": salida_limite,
+        "salida_limite_origen": salida_limite_origen,
         "seleccion_periodo": seleccion_periodo,
         "filtros_extra": filtros_extra,
         "cruce": cruce,
         "comparacion": comparacion,
+        "periodo_exacto": periodo_exacto,
+        # Solo la referencia: el recorte personal lo resuelve el
+        # servidor contra la regla guardada (F6 G4 P17), el valor
+        # personal no vive en la definición.
+        "aviso_recorte_episodio_id": (
+            aviso_recorte.get("episodio_id")
+            if isinstance(aviso_recorte, dict) else None),
     }
 
 
@@ -2398,10 +2508,36 @@ def detalle_registros(
     if buscado:
         aguja = _texto_busqueda(buscado)
         nombres = [c["nombre"] for c in perfil["columnas"]]
+        # F8 G1 corrección: el texto comparable se memoiza por valor
+        # distinto dentro de la llamada (provincia/cliente/fecha se
+        # repiten miles de veces); normalizar por celda y fila era
+        # parte del cuello del detalle con 100.000 filas. Misma
+        # coincidencia, mismo total: solo no se repite el cálculo.
+        memo_texto: dict[tuple[str, Any], str] = {}
+
+        def texto_celda(valor: Any) -> str:
+            if isinstance(valor, str | int | float | bool) or valor is None:
+                clave_memo = (type(valor).__name__, valor)
+                texto = memo_texto.get(clave_memo)
+                if texto is None:
+                    texto = _texto_busqueda(valor)
+                    memo_texto[clave_memo] = texto
+                return texto
+            return _texto_busqueda(valor)
+
+        valores_cache = _cache_de(perfil).get("valores", {})
+        columnas_busqueda = [
+            (nombre, valores_cache.get(nombre)) for nombre in nombres
+        ]
         indices = [
             i
             for i in indices
-            if any(aguja in _texto_busqueda(todas[i].get(nombre)) for nombre in nombres)
+            if any(
+                aguja in texto_celda(
+                    valores[i] if valores is not None
+                    else todas[i].get(nombre))
+                for nombre, valores in columnas_busqueda
+            )
         ]
         filas = [todas[i] for i in indices]
     orden = None
@@ -2411,19 +2547,43 @@ def detalle_registros(
             raise ValueError(f"No hay una columna «{orden_columna}» que ordenar.")
         descendente = orden_direccion == "desc"
         # Huecos siempre al final: se ordena primero por «hay valor»
-        # y el sentido solo manda dentro de los valores.
-        con_valor = [
-            i
-            for i in indices
-            if _clave_orden_detalle(todas[i].get(orden_columna), columna_orden["tipo"])[0] == 0
-        ]
-        sin_valor = [i for i in indices if i not in set(con_valor)]
-        con_valor.sort(
-            key=lambda i: _clave_orden_detalle(todas[i].get(orden_columna), columna_orden["tipo"])[
-                1
-            ],
-            reverse=descendente,
-        )
+        # y el sentido solo manda dentro de los valores. F8 G1
+        # corrección: la clave se calcula una sola vez por fila
+        # (desde la caché parseada del perfil cuando existe) y el
+        # conjunto de con-valor se crea una vez: recrearlo por fila
+        # era cuadrático y el detalle tardaba ~12 s con 100.000.
+        cache_orden = _cache_de(perfil)
+        tipo_orden = columna_orden["tipo"]
+        if tipo_orden in ("entero", "numero", "porcentaje", "duracion",
+                          "horas_decimales", "minutos"):
+            parseados = cache_orden.get("numeros", {}).get(orden_columna)
+        elif tipo_orden in ("fecha", "fecha_hora", "hora"):
+            parseados = cache_orden.get("fechas", {}).get(orden_columna)
+        elif tipo_orden == "si_no":
+            parseados = cache_orden.get("booleanos", {}).get(orden_columna)
+        else:
+            parseados = None
+        claves: dict[int, Any] = {}
+        con_valor = []
+        for i in indices:
+            if parseados is not None:
+                valor_parseado = parseados[i]
+                if valor_parseado is None:
+                    continue
+                claves[i] = (
+                    (1 if valor_parseado else 0)
+                    if tipo_orden == "si_no" else valor_parseado
+                )
+            else:
+                hay, clave = _clave_orden_detalle(
+                    todas[i].get(orden_columna), tipo_orden)
+                if hay:
+                    continue
+                claves[i] = clave
+            con_valor.append(i)
+        conjunto_con_valor = set(con_valor)
+        sin_valor = [i for i in indices if i not in conjunto_con_valor]
+        con_valor.sort(key=claves.__getitem__, reverse=descendente)
         indices = con_valor + sin_valor
         filas = [todas[i] for i in indices]
         orden = {
@@ -2439,11 +2599,19 @@ def detalle_registros(
     receta = (pieza.get("opciones") or {}).get("arranque") or {}
     medida = receta.get("medida") or perfil.get("medida_principal") or perfil.get("medida_media")
     tipo_medida = next((c["tipo"] for c in perfil["columnas"] if c["nombre"] == medida), "numero")
-    numeros = (
-        [n for n in (_numero(f.get(medida), tipo_medida) for f in filas) if n is not None]
-        if medida
-        else []
+    numeros_cache = (
+        _cache_de(perfil).get("numeros", {}).get(medida) if medida else None
     )
+    if numeros_cache is not None:
+        numeros = [numeros_cache[i] for i in indices
+                   if numeros_cache[i] is not None]
+    else:
+        numeros = (
+            [n for n in (_numero(f.get(medida), tipo_medida) for f in filas)
+             if n is not None]
+            if medida
+            else []
+        )
     columnas = [{"nombre": c["nombre"], "tipo": c["tipo"]} for c in perfil["columnas"]]
     registros = []
     for fila in filas[:limite]:
@@ -2659,7 +2827,46 @@ def _titulo_pregunta_reparto(columna: str, cardinalidad: int = 0,
     return f"¿Cómo se reparte por {_nombre_llano(columna)}?"
 
 
+def _titulo_en_muestra(titulo: str) -> str:
+    """Título veraz con muestra guardada (G3 p.6): ninguna cifra de
+    la muestra se titula como total; el título guardado no se toca,
+    solo el visible de esta mirada."""
+    if " en total?" in titulo:
+        return titulo.replace(" en total?", " en la muestra?")
+    if titulo == "¿Cuántas filas?":
+        return "¿Cuántas filas en la muestra?"
+    if titulo.startswith("¿Parte del todo por "):
+        return titulo.replace("¿Parte del todo por ",
+                              "¿Parte de la muestra por ", 1)
+    if titulo == "¿Qué filas lo forman?":
+        return "¿Qué filas de la muestra lo forman?"
+    if titulo.endswith("?"):
+        return titulo[:-1] + " en la muestra?"
+    return titulo + " (en la muestra)"
+
+
+def _declaracion_muestra_corta(perfil: dict) -> str | None:
+    """Declaración visible de la muestra D4 (G3 p.6): tamaño de la
+    muestra y filas reales, para que ninguna cifra de la muestra se
+    lea como total dentro de su pieza."""
+    if perfil.get("limite_modo") != "muestra":
+        return None
+    reales = int(perfil.get("limite_total_real")
+                 or perfil.get("num_filas") or 0)
+    return (
+        f"Cifras de la muestra declarada de "
+        f"{_miles(int(perfil.get('filas_guardadas') or 0))} filas "
+        f"de {_miles(reales)} reales: no es el total.")
+
+
 def titulo_automatico_pieza(pieza: dict, perfil: dict) -> str | None:
+    titulo = _titulo_automatico_base(pieza, perfil)
+    if titulo and perfil.get("limite_modo") == "muestra":
+        return _titulo_en_muestra(titulo)
+    return titulo
+
+
+def _titulo_automatico_base(pieza: dict, perfil: dict) -> str | None:
     """Título que dice lo que la pieza calcula hoy (grupo 5, T2).
 
     Solo para piezas de la salida: una manual o del banco lleva el
@@ -3338,13 +3545,23 @@ def _calcular_pieza_arranque(
         valor: float | None
         anterior: float | None
         if rol == "indicador_registros":
-            # Con muestra guardada el conteo exacto es el de la
-            # salida, no el de las filas guardadas.
-            valor = (
-                float(perfil["num_filas"]) if muestra and not filtros_extra else float(len(filas))
-            )
+            # Con muestra guardada del almacén el conteo exacto es
+            # el de la salida; pero en muestra de límite (G3 p.6)
+            # ninguna cifra de la muestra es el total: cuenta las
+            # filas de la muestra que se miran.
+            if perfil.get("limite_modo") == "muestra":
+                valor = float(len(filas))
+            else:
+                valor = (
+                    float(perfil["num_filas"])
+                    if muestra and not filtros_extra
+                    else float(len(filas))
+                )
             anterior = float(len(anteriores)) if anteriores and not muestra else None
-            etiqueta, fmt, dec = f"filas de «{perfil['nombre']}»", "numero", 0
+            etiqueta, fmt, dec = (
+                f"filas de la muestra de «{perfil['nombre']}»"
+                if perfil.get("limite_modo") == "muestra"
+                else f"filas de «{perfil['nombre']}»"), "numero", 0
             if muestra:
                 sin_comparacion = (
                     "solo se guarda una muestra de las filas: sin comparación contra la muestra"
@@ -3464,6 +3681,21 @@ def _calcular_pieza_arranque(
             valor = distintos_de(indices, filas) if filas else None
             anterior = distintos_de(indices_ant, anteriores) if anteriores else None
             etiqueta, fmt, dec = f"valores distintos de {_nombre_llano(columna)}", "numero", 0
+            if perfil.get("limite_modo") == "agregar":
+                # G3 p.5: al agregar, la columna que no forma grupo
+                # (cliente) va vacía en cada grupo y contar sus
+                # valores daba 0, contra lo declarado («cuentan
+                # grupos»). Cuenta los grupos del recorte mirado;
+                # si la columna sí forma grupo (provincia), sus
+                # valores distintos reales se conservan.
+                if filas and all(es_vacio(f.get(columna)) for f in filas):
+                    valor = float(len(filas))
+                    etiqueta = (
+                        "grupos tras agregar, no valores distintos de "
+                        f"{_nombre_llano(columna)}")
+                if anteriores and all(
+                        es_vacio(f.get(columna)) for f in anteriores):
+                    anterior = float(len(anteriores))
             if not filas:
                 sin_datos = "sin filas en el periodo: no es un cero"
         elif rol == "indicador_anio":
@@ -3917,6 +4149,76 @@ def _calcular_pieza_arranque(
         series = [c for c, _ in sorted(totales_serie.items(), key=lambda kv: -kv[1])[:12]]
         recorte = len(totales_x) > len(xs) or len(totales_serie) > len(series)
         nombre_y = _nombre_agregado(medida, agregacion)
+        # Corrección 6 F8 G4 p.6: el gráfico enseña 20×12, pero el
+        # resumen (mayor/menor y empates) y la tabla exacta miran
+        # TODAS las combinaciones reales. Antes concluían sobre lo
+        # enseñado: con 20 combinaciones provincia×municipio se
+        # enseñaban 12 y el «menor» escondía la provincia entera
+        # que quedaba fuera. La tabla completa se acota a 5.000
+        # filas con corte declarado y cómo ver el resto.
+        orden_x = {c: i for i, (c, _t) in enumerate(
+            sorted(totales_x.items(), key=lambda kv: -kv[1]))}
+        orden_serie = {c: i for i, (c, _t) in enumerate(
+            sorted(totales_serie.items(), key=lambda kv: -kv[1]))}
+        todas_celdas = sorted(
+            ((c1, c2, valor_celda((c1, c2))) for (c1, c2) in celdas),
+            key=lambda celda: (orden_x[celda[0]], orden_serie[celda[1]]))
+        con_valor = [celda for celda in todas_celdas
+                     if celda[2] is not None]
+        total_combinaciones = len(todas_celdas)
+        ensenadas = sum(1 for c1 in xs for c2 in series
+                        if (c1, c2) in celdas)
+        corte_tabla = total_combinaciones > 5000
+        filas_tabla = todas_celdas[:5000]
+
+        def _extremo_combinaciones(es_mayor: bool) -> dict | None:
+            if not con_valor:
+                return None
+            valor = (max if es_mayor else min)(
+                celda[2] for celda in con_valor)
+            return {"valor": valor,
+                    "nombres": [[c1, c2] for c1, c2, v in con_valor
+                                if v == valor]}
+
+        combinaciones = {
+            "total": total_combinaciones,
+            "ensenadas": ensenadas,
+            "mayor": _extremo_combinaciones(True),
+            "menor": _extremo_combinaciones(False),
+            "tabla_filas": len(filas_tabla),
+            "tabla_corte": corte_tabla,
+        }
+
+        def _nota_combinaciones() -> str:
+            if not recorte and not corte_tabla:
+                return ""
+            # Corrección 7 F8 G4 p.6: el parentético dice las
+            # cuentas reales de esta configuración (provincia
+            # tiene 4 categorías: «las 20 categorías» era falso).
+            nota = (
+                f" Se enseñan {_miles(ensenadas)} de "
+                f"{_miles(total_combinaciones)} combinaciones de "
+                f"{_nombre_llano(columna)} × "
+                f"{_nombre_llano(columna2)} en el gráfico (las "
+                f"{_miles(len(xs))} categorías de "
+                f"«{_nombre_llano(columna)}» y {_miles(len(series))} "
+                f"series de «{_nombre_llano(columna2)}» que más "
+                f"pesan, de {_miles(len(totales_x))} y "
+                f"{_miles(len(totales_serie))} en total); el mayor y "
+                "el menor del resumen miran las "
+                f"{_miles(total_combinaciones)} combinaciones "
+                "reales, y ")
+            if corte_tabla:
+                nota += (
+                    "la tabla exacta enseña las primeras 5.000 de "
+                    f"{_miles(total_combinaciones)}; el resto se ve "
+                    "exportando los datos del detalle filtrado "
+                    "desde «Exportar».")
+            else:
+                nota += (
+                    "la tabla exacta trae las "
+                    f"{_miles(total_combinaciones)}.")
+            return nota
         if rol == "mapa_calor":
             puntos_calor = []
             for c1 in xs:
@@ -3937,19 +4239,14 @@ def _calcular_pieza_arranque(
                 str(columna2),
                 puntos_calor,
                 [
-                    {str(columna): pt["x"], str(columna2): pt["y"], nombre_y: pt["extras"]["valor"]}
-                    for pt in puntos_calor
+                    {str(columna): c1, str(columna2): c2, nombre_y: valor}
+                    for c1, c2, valor in filas_tabla
                 ],
             )
             datos_calor["resumen"] = (
                 f"{nombre_y} por {_nombre_llano(columna)} y "
                 f"{_nombre_llano(columna2)}: el color es la cifra."
-                + (
-                    " Solo las 20 categorías y 12 series que más pesan; "
-                    "el resto queda fuera y se declara."
-                    if recorte
-                    else ""
-                )
+                + _nota_combinaciones()
             )
             datos_calor["tabla_exacta"]["columnas"] = [
                 {"nombre": str(columna), "tipo": "texto"},
@@ -3957,6 +4254,7 @@ def _calcular_pieza_arranque(
                 {"nombre": nombre_y, "tipo": "numero"},
             ]
             datos_calor.setdefault("extras", {})["formato_y"] = formato
+            datos_calor["extras"]["combinaciones"] = combinaciones
             nota_alcance = _nota_alcance_comparacion(comparacion)
             if nota_alcance:
                 datos_calor["resumen"] += f" {nota_alcance}"
@@ -3981,26 +4279,26 @@ def _calcular_pieza_arranque(
             nombre_y,
             puntos_apiladas,
             [
-                {str(columna): pt["x"], "serie": pt["serie"], nombre_y: pt["y"]}
-                for pt in puntos_apiladas
+                {str(columna): c1, str(columna2): c2,
+                 nombre_y: valor}
+                for c1, c2, valor in filas_tabla
             ],
         )
         datos_apiladas["resumen"] = (
             f"Composición de {_nombre_llano(columna)} por "
             f"{_nombre_llano(columna2)}."
-            + (
-                " Solo las 20 categorías y 12 series que más pesan; "
-                "el resto queda fuera y se declara."
-                if recorte
-                else ""
-            )
+            + _nota_combinaciones()
         )
+        # Corrección 8 F8 G4 p.6: la segunda columna se titula
+        # con su columna real (municipio), no «Serie», igual que
+        # calor y que el resumen/HTML (provincia · municipio).
         datos_apiladas["tabla_exacta"]["columnas"] = [
             {"nombre": str(columna), "tipo": "texto"},
-            {"nombre": "serie", "tipo": "texto"},
+            {"nombre": str(columna2), "tipo": "texto"},
             {"nombre": nombre_y, "tipo": "numero"},
         ]
         datos_apiladas.setdefault("extras", {})["formato_y"] = formato
+        datos_apiladas["extras"]["combinaciones"] = combinaciones
         nota_alcance = _nota_alcance_comparacion(comparacion)
         if nota_alcance:
             datos_apiladas["resumen"] += f" {nota_alcance}"
@@ -4357,6 +4655,12 @@ def _calcular_pieza_arranque(
         # empujaba la última fila de territorios fuera (F2-6).
         if rol != "geo":
             partes_cortas.append(periodo_corto)
+        # Corrección 3 G3 p.6: la cifra del mapa sobre la muestra se
+        # declara dentro de la pieza, con tamaño y reales; el título
+        # «en la muestra» solo no bastaba al leer «Andalucía 5.426 €».
+        declaracion_muestra = _declaracion_muestra_corta(perfil)
+        if rol == "geo" and declaracion_muestra:
+            partes_cortas.append(declaracion_muestra)
         nota_alcance = _nota_alcance_comparacion(comparacion)
         if nota_alcance:
             # Punto 11 G4 F3: el reparto sigue en el total del
@@ -4376,9 +4680,9 @@ def _calcular_pieza_arranque(
         nums_lat = cache.get("numeros", {}).get(col_lat)
         tipo_lon = next((p["tipo"] for p in perfil["columnas"] if p["nombre"] == col_lon), "numero")
         tipo_lat = next((p["tipo"] for p in perfil["columnas"] if p["nombre"] == col_lat), "numero")
-        if len(indices) > 1000:
-            paso_mp = len(indices) / 1000
-            indices_mp = [indices[int(i * paso_mp)] for i in range(1000)]
+        if len(indices) > PUNTOS_MUESTRA_GRAFICO:
+            indices_mp = [indices[i] for i in indices_muestra_repartida(
+                len(indices), PUNTOS_MUESTRA_GRAFICO)]
         else:
             indices_mp = indices
         puntos_mp = []
@@ -4404,7 +4708,7 @@ def _calcular_pieza_arranque(
                 "Cada punto es una fila en su sitio, por su latitud y "
                 "longitud; las coordenadas exactas están en la tabla."
                 + (f" Muestra repartida de {len(puntos_mp)} de {_plural(len(indices), 'fila', 'filas')}."
-                   if len(indices) > 1000 else "")
+                   if len(indices) > PUNTOS_MUESTRA_GRAFICO else "")
             )
         else:
             datos_mp["resumen"] = "Sin puntos con latitud y longitud válidas en el periodo que miras."
@@ -4420,13 +4724,15 @@ def _calcular_pieza_arranque(
         # Muestra representativa repartida por todo el universo,
         # no las primeras filas (F2-9): hasta 1.000 puntos; con
         # 241 filas entran todas y no hay muestra que declarar.
-        if len(indices) > 1000:
-            paso = len(indices) / 1000
-            indices_muestra = [indices[int(i * paso)] for i in range(1000)]
-        else:
-            indices_muestra = indices
-        puntos = []
-        for posicion, indice in enumerate(indices_muestra):
+        # Corrección 7 F8 G4 p.5/6/18: lo que se dice de la
+        # dispersión (nombre de opción, resumen, tabla,
+        # procedencia y HTML) mira las filas reales del recorte,
+        # no la muestra enseñada: antes la opción decía 681 €
+        # sumando la muestra cuando cruzar daba 1.400 € y las
+        # medias de app y HTML salían distintas entre sí y de la
+        # real. extras.dispersion lleva esa verdad una sola vez.
+        pares_reales: list[tuple[float, float]] = []
+        for posicion, indice in enumerate(indices):
             x = (
                 numeros_otra[indice]
                 if numeros_otra is not None
@@ -4438,7 +4744,29 @@ def _calcular_pieza_arranque(
                 else _numero(filas[posicion].get(medida), tipo_medida)
             )
             if x is not None and y is not None:
-                puntos.append({"x": x, "y": y, "serie": None, "extras": {}})
+                pares_reales.append((float(x), float(y)))
+        if len(indices) > PUNTOS_MUESTRA_GRAFICO:
+            posiciones_muestra = indices_muestra_repartida(
+                len(indices), PUNTOS_MUESTRA_GRAFICO)
+            puntos = []
+            for posicion in posiciones_muestra:
+                indice = indices[posicion]
+                x = (
+                    numeros_otra[indice]
+                    if numeros_otra is not None
+                    else _numero(filas[posicion].get(otra), tipo_otra)
+                )
+                y = (
+                    numeros_medida[indice]
+                    if numeros_medida is not None
+                    else _numero(filas[posicion].get(medida), tipo_medida)
+                )
+                if x is not None and y is not None:
+                    puntos.append({"x": x, "y": y, "serie": None,
+                                   "extras": {}})
+        else:
+            puntos = [{"x": x, "y": y, "serie": None, "extras": {}}
+                      for x, y in pares_reales]
         datos_dispersion = _datos_grafico(
             "dispersion",
             str(otra),
@@ -4448,12 +4776,62 @@ def _calcular_pieza_arranque(
             tipo_x="numero",
         )
         datos_dispersion.setdefault("extras", {})["formato_y"] = formato
+        if pares_reales:
+            # Orden por x estable (como la app): ordenar tuplas
+            # (x, y) en el HTML cambiaba las mitades y las medias.
+            ordenados = sorted(pares_reales, key=lambda par: par[0])
+            mitad = len(ordenados) // 2
+            media_baja = media_alta = None
+            relacion = None
+            if mitad and len(ordenados) >= 4:
+                baja = ordenados[:mitad]
+                alta = ordenados[mitad:]
+                media_baja = sum(par[1] for par in baja) / len(baja)
+                media_alta = sum(par[1] for par in alta) / len(alta)
+                rango_y = (max(par[1] for par in pares_reales)
+                           - min(par[1] for par in pares_reales))
+                if (max(par[0] for par in pares_reales)
+                        > min(par[0] for par in pares_reales)
+                        and rango_y
+                        and abs(media_alta - media_baja) > 0.1 * rango_y):
+                    relacion = ("mayor" if media_alta > media_baja
+                                else "menor")
+            # Suma real por cada x enseñado: es la cifra que da
+            # cruzar por ese valor, no la de la muestra.
+            x_ensenados = {float(p["x"]) for p in puntos}
+            por_x: dict[float, list] = {}
+            for x, y in pares_reales:
+                if x not in x_ensenados:
+                    continue
+                acumulado = por_x.setdefault(x, [0.0, 0])
+                acumulado[0] += y
+                acumulado[1] += 1
+            datos_dispersion["extras"]["dispersion"] = {
+                "filas": len(pares_reales),
+                "ensenados": len(puntos),
+                "muestra": len(puntos) < len(pares_reales),
+                "x_min": min(par[0] for par in pares_reales),
+                "x_max": max(par[0] for par in pares_reales),
+                "y_min": min(par[1] for par in pares_reales),
+                "y_max": max(par[1] for par in pares_reales),
+                "media_baja": media_baja,
+                "media_alta": media_alta,
+                "relacion": relacion,
+                "por_x": [
+                    {"x": x, "suma": suma, "filas": cuantas}
+                    for x, (suma, cuantas) in sorted(por_x.items())],
+            }
+        hay_muestra = len(puntos) < len(pares_reales)
         datos_dispersion["resumen"] = (
             f"{_plural(len(puntos), 'punto', 'puntos')}, uno por fila con "
             "las dos cifras"
             + (
-                f" (muestra repartida de {len(puntos)} de {_plural(len(indices), 'fila', 'filas')})"
-                if len(indices) > 1000
+                f" (muestra repartida de {_miles(len(puntos))} de "
+                f"{_plural(len(pares_reales), 'fila', 'filas')} con las "
+                "dos cifras; rangos, medias y sumas por valor miran "
+                f"las {_plural(len(pares_reales), 'fila', 'filas')} "
+                "enteras del recorte, no la muestra)"
+                if hay_muestra
                 else ""
             )
             + ". "
@@ -4575,7 +4953,21 @@ def _calcular_pieza_arranque(
             if perfil.get("completo", True) and total_periodo < num_salida
             else 0
         )
-        if es_muestra:
+        if es_muestra and perfil.get("limite_modo") == "muestra":
+            # Corrección 3 G3 p.6/p.14: la página que viaja (100) no
+            # es el tamaño de la muestra declarada (1.000); las tres
+            # cifras se dicen separadas y ninguna se confunde.
+            filas_muestra = int(perfil.get("filas_guardadas") or 0)
+            reales = int(perfil.get("limite_total_real") or num_salida)
+            resumen = (
+                f"Se enseñan {_miles(mostradas)} filas de la muestra "
+                f"declarada de {_miles(filas_muestra)} de "
+                f"{_miles(reales)} reales: no es el total.")
+            if len(indices) != filas_muestra:
+                resumen += (
+                    f" Con el recorte puesto quedan "
+                    f"{_miles(len(indices))} de la muestra.")
+        elif es_muestra:
             resumen = f"Muestra de {_miles(mostradas)} de {_miles(total_periodo)} filas" + (
                 " de la salida (solo se guarda una muestra): no es el total."
                 if not perfil.get("completo", True)
@@ -4649,6 +5041,17 @@ def _calcular_pieza_arranque(
                     "completo": bool(perfil.get("completo", True)),
                 },
                 "orden_defecto": orden_defecto,
+                # Página ≠ muestra ≠ reales (corrección 3 G3 p.6): el
+                # lienzo declara con estos números, no con las filas
+                # que caben en la página que viaja.
+                **({"muestra_limite": {
+                    "filas_muestra": int(
+                        perfil.get("filas_guardadas") or 0),
+                    "filas_reales": int(
+                        perfil.get("limite_total_real") or num_salida),
+                    "filas_pagina": mostradas,
+                    "filas_muestra_miradas": len(indices),
+                }} if perfil.get("limite_modo") == "muestra" else {}),
                 "columnas_vacias": columnas_vacias,
                 "columnas_semantica": _columnas_semantica_detalle(
                     perfil, columnas_vacias),
@@ -4689,9 +5092,27 @@ def _calcular_pieza_arranque(
                 partes.append(f"«{_nombre_llano(perfil['medida_principal'])}» completa")
             if perfil.get("dimension_explica"):
                 partes.append(f"«{_nombre_llano(perfil['dimension_explica'])}» completa")
-            detalle = (
-                " y ".join(partes) + "; salida al día." if partes else "La salida está al día."
-            )
+            # Corrección 6 F8 G4 p.6: el verde no dice «al día»
+            # con fuente tarde; declara la tarde y la última
+            # hora buena, como cabecera y procedencia. El nivel
+            # no cambia por esto solo (el aviso de tarde ya vive
+            # en chip y piezas).
+            tardes = [f for f in _resumen_llegada(perfil, salida)["fuentes"]
+                      if f.get("tarde")]
+            if tardes:
+                texto_tarde = "; ".join(
+                    f"«{f.get('nombre') or 'Fuente'}» llega tarde: "
+                    f"última hora buena el "
+                    f"{_momento_madrid(f.get('llegada_en'))}"
+                    for f in tardes)
+                detalle = (
+                    " y ".join(partes) + f"; {texto_tarde}."
+                    if partes else f"{texto_tarde.capitalize()}.")
+            else:
+                detalle = (
+                    " y ".join(partes) + "; salida al día."
+                    if partes else "La salida está al día."
+                )
             nivel, mensaje = "verde", "Sin alertas en estos datos"
         if sin_comparacion and "ya no existe" in sin_comparacion:
             # La alerta no calla el caducado: sin esto el verde
@@ -4772,6 +5193,21 @@ def calcular_pieza_arranque(
     extras["procedencia"] = _procedencia_receta(
         pieza, salida, perfil, seleccion_periodo, filtros_extra,
         comparacion)
+    dispersion = extras.get("dispersion")
+    if dispersion and dispersion.get("muestra"):
+        # Corrección 7 F8 G4 p.6: la procedencia no dice «un
+        # punto por fila» a secas enseñando una muestra: declara
+        # cuántos puntos se enseñan de cuántas filas y que las
+        # cifras miran el recorte entero.
+        extras["procedencia"] = extras["procedencia"].replace(
+            "un punto por fila: ",
+            "un punto por fila de la muestra repartida: ", 1)
+        extras["procedencia"] += (
+            f" Se enseñan {_miles(dispersion['ensenados'])} puntos "
+            "de muestra repartida de las "
+            f"{_plural(dispersion['filas'], 'fila', 'filas')} con "
+            "las dos cifras; rangos, medias y sumas por valor "
+            "miran esas filas enteras del recorte, no la muestra.")
     receta = (pieza.get("opciones") or {}).get("arranque") or {}
     automatico = titulo_automatico_pieza(pieza, perfil)
     if automatico:
@@ -4780,7 +5216,454 @@ def calcular_pieza_arranque(
         extras.pop("titulo_visible", None)
     elif automatico and not extras.get("titulo_visible"):
         extras["titulo_visible"] = automatico
+    elif (perfil.get("limite_modo") == "muestra"
+            and extras.get("titulo_visible")):
+        # El título visible que trae la pieza (top N) tampoco se
+        # titula como total sobre la muestra (G3 p.6).
+        extras["titulo_visible"] = _titulo_en_muestra(
+            str(extras["titulo_visible"]))
     return datos
+
+
+
+def nombre_llano_columna(nombre: str) -> str:
+    """Nombre de columna en lenguaje de negocio (público para avisos F6)."""
+    return _nombre_llano(nombre)
+
+
+def agregacion_efectiva_receta(perfil: dict, medida: str | None,
+                               receta: dict) -> str:
+    """Agregación que de verdad calcula el panel para esta receta."""
+    return _agregacion_efectiva(perfil, medida, receta)
+
+
+def formato_efectivo_receta(perfil: dict, medida: str | None,
+                            receta: dict, agregacion: str) -> str:
+    """Formato con el que el panel enseña esta cifra."""
+    return _formato_efectivo(perfil, medida, receta, agregacion)
+
+
+def _valor_receta_en_indices(
+    salida: dict, perfil: dict, receta: dict, indices: list[int]
+) -> float | None:
+    """La cifra de la receta sobre esas filas, como el indicador.
+
+    Misma cuenta que ``_calcular_pieza_arranque`` para indicadores
+    (suma/media/conteo/mayor/menor, booleana en %, distintos, filas):
+    la regla de aviso F6 no recalcula por otro camino o habría dos
+    verdades de cifra.
+    """
+    filas = salida.get("filas") or []
+    cache = _cache_de(perfil)
+    rol = receta.get("rol")
+    if rol == "indicador_registros":
+        return float(len(indices))
+    if rol == "indicador_booleana":
+        columna = receta.get("columna")
+        cache_b = cache.get("booleanos", {}).get(columna)
+        if cache_b is not None:
+            booleanos = [cache_b[i] for i in indices if cache_b[i] is not None]
+        else:
+            booleanos = [
+                b for b in (_booleano(filas[i].get(columna)) for i in indices)
+                if b is not None]
+        return 100 * sum(booleanos) / len(booleanos) if booleanos else None
+    if rol == "indicador_distintos":
+        columna = receta.get("columna")
+        valores_col = cache.get("valores", {}).get(columna)
+        if valores_col is not None:
+            valores = [valores_col[i] for i in indices]
+        else:
+            valores = [filas[i].get(columna) for i in indices]
+        return float(len({
+            v if isinstance(v, str | int | float | bool) else repr(v)
+            for v in valores if not es_vacio(v)}))
+    medida = receta.get("medida") or perfil.get("medida_principal") \
+        or perfil.get("medida_media")
+    if not medida:
+        return float(len(indices))
+    agregacion = _agregacion_efectiva(perfil, medida, receta)
+    escala = float(_perfil_columna(perfil, medida).get("escala_porcentaje") or 1)
+    tipo_medida = _perfil_columna(perfil, medida).get("tipo") or "numero"
+    numeros_cache = cache.get("numeros", {}).get(medida)
+    if numeros_cache is not None:
+        numeros = [numeros_cache[i] for i in indices
+                   if numeros_cache[i] is not None]
+    else:
+        numeros = [
+            n for n in (_numero(filas[i].get(medida), tipo_medida)
+                        for i in indices) if n is not None]
+    return _valor_agregado(
+        sum(numeros), bool(numeros), len(numeros),
+        max(numeros) if numeros else None,
+        min(numeros) if numeros else None,
+        agregacion, escala)
+
+
+def _cubetas_ventana(
+    salida: dict, perfil: dict, filtros: list[dict] | None,
+    granularidad: str, ahora: datetime,
+    extender_hasta_ultima_cerrada: bool = False,
+) -> tuple[list[dict[str, Any]], list[list[int]], bool]:
+    """Cubetas de ventana con sus índices de fila que pasan el recorte.
+
+    Huecos entre la primera y la última ventana con datos se
+    rellenan como ventana sin filas: una racha de persistencia o de
+    ausencia no salta por encima de un hueco fingiendo seguidos.
+    Cerrada = su fin ya pasó en Europe/Madrid según el reloj dado.
+    Con ``extender_hasta_ultima_cerrada`` (ausencia F6) la serie
+    sigue con ventanas cerradas vacías hasta la última cerrada
+    según el reloj: que nadie más tenga actividad tras la última
+    de una entidad no esconde su ausencia (matriz G1-22). La serie
+    de cifra no se extiende: su previa con datos viejos dice la
+    cuenta de la última ventana con cifra, declarando la vejez.
+    """
+    filas = salida.get("filas") or []
+    temporal = perfil.get("temporal")
+    indices_recorte = [
+        i for i in range(len(filas))
+        if _pasa_filtros(filas[i], filtros, perfil)]
+    if granularidad == "total" or not temporal:
+        return ([{"clave": "total", "etiqueta": "cifra total",
+                  "cerrada": True, "num_filas": len(indices_recorte)}],
+                [indices_recorte], False)
+    cache = _cache_de(perfil)
+    tipo = _perfil_columna(perfil, temporal).get("tipo") or "fecha"
+    fechas = cache.get("fechas", {}).get(temporal)
+    por_clave: dict[str, dict[str, Any]] = {}
+    for i in indices_recorte:
+        momento = fechas[i] if fechas is not None else _fecha(
+            filas[i].get(temporal), tipo)
+        if momento is None:
+            continue
+        clave, etiqueta, inicio = _clave_periodo(momento, granularidad)
+        cubeta = por_clave.setdefault(clave, {
+            "clave": clave, "etiqueta": etiqueta, "inicio": inicio,
+            "indices": []})
+        cubeta["indices"].append(i)
+    if not por_clave:
+        return [], [], False
+    claves = sorted(por_clave)
+    inicio = por_clave[claves[0]]["inicio"]
+    ultimo_inicio = por_clave[claves[-1]]["inicio"]
+    ahora_madrid = ahora.astimezone(ZoneInfo("Europe/Madrid")).replace(tzinfo=None)
+    if extender_hasta_ultima_cerrada:
+        _clave_actual, _etiqueta_actual, inicio_actual = _clave_periodo(
+            ahora_madrid, granularidad)
+        ultima_cerrada = _periodo_anterior(inicio_actual, granularidad)
+        if ultimo_inicio < ultima_cerrada:
+            ultimo_inicio = ultima_cerrada
+    ventanas: list[dict[str, Any]] = []
+    indices_por_ventana: list[list[int]] = []
+    acotada = False
+    # Serie acotada y declarada (D10): como mucho las últimas 1200
+    # ventanas; propuesta y persistencia miran lo reciente. Se
+    # empieza en la ventana reciente que toca, no en la primera:
+    # recorrer desde el principio truncaba lo reciente en series
+    # de más de 5000 ventanas.
+    cursor = inicio
+    limite_reciente = ultimo_inicio
+    for _ in range(1199):
+        try:
+            limite_reciente = _periodo_anterior(
+                limite_reciente, granularidad)
+        except (ValueError, OverflowError):
+            break
+    if cursor < limite_reciente:
+        cursor = limite_reciente
+        acotada = True
+    inicios: list[datetime] = []
+    while cursor <= ultimo_inicio:
+        inicios.append(cursor)
+        cursor = _siguiente_periodo(cursor, granularidad)
+    for inicio_cubeta in inicios:
+        clave, etiqueta, _ = _clave_periodo(inicio_cubeta, granularidad)
+        cubeta = por_clave.get(clave)
+        indices = cubeta["indices"] if cubeta else []
+        fin = _siguiente_periodo(inicio_cubeta, granularidad)
+        ventanas.append({
+            "clave": clave, "etiqueta": etiqueta,
+            "cerrada": fin <= ahora_madrid,
+            "num_filas": len(indices),
+        })
+        indices_por_ventana.append(indices)
+    return ventanas, indices_por_ventana, acotada
+
+
+def serie_cifra_receta(
+    salida: dict, perfil: dict, receta: dict,
+    filtros: list[dict] | None, granularidad: str, ahora: datetime,
+) -> dict[str, Any]:
+    """Serie de la cifra vigilada por ventana, con el productor del panel.
+
+    Para la regla de aviso F6 (propuesta, vista previa y, en G2,
+    evaluación): misma receta, mismo recorte fijo y misma cuenta que
+    el indicador. Sin temporal o sin filas no se inventa serie: se
+    declara el motivo.
+    """
+    ventanas, indices_por_ventana, acotada = _cubetas_ventana(
+        salida, perfil, filtros, granularidad, ahora)
+    medida = receta.get("medida") or perfil.get("medida_principal") \
+        or perfil.get("medida_media")
+    agregacion = _agregacion_efectiva(perfil, medida, receta)
+    serie = []
+    for ventana, indices in zip(ventanas, indices_por_ventana, strict=True):
+        serie.append({
+            **ventana,
+            "valor": _valor_receta_en_indices(salida, perfil, receta, indices)
+            if indices else None,
+        })
+    filas = salida.get("filas") or []
+    indices_total = [
+        i for i in range(len(filas)) if _pasa_filtros(filas[i], filtros, perfil)]
+    motivo = None
+    if granularidad != "total" and not perfil.get("temporal"):
+        motivo = _texto_temporal_rota(perfil) or (
+            "sin columna temporal: no hay ventanas que mirar")
+    elif not serie:
+        motivo = "sin filas con ese recorte en ninguna ventana"
+    return {
+        "ventanas": serie,
+        "cifra_total": _valor_receta_en_indices(
+            salida, perfil, receta, indices_total) if indices_total else None,
+        "agregacion": agregacion,
+        "formato": _formato_efectivo(perfil, medida, receta, agregacion),
+        "medida": medida,
+        "temporal": perfil.get("temporal"),
+        "acotada": acotada,
+        "motivo_sin_serie": motivo,
+    }
+
+
+def serie_entidades_receta(
+    salida: dict, perfil: dict, receta: dict,
+    filtros: list[dict] | None, granularidad: str, ahora: datetime,
+    columna_entidad: str,
+) -> dict[str, Any]:
+    """Serie por entidad y ventana cerrada, para ausencia F6.
+
+    Solo ventanas cerradas: la en curso no completa una ausencia.
+    Valores alineados con ``etiquetas``; ``None`` = sin actividad.
+    Entidades acotadas y declarado si se acota (D10): como mucho
+    2000 entidades, las de más actividad reciente primero al acotar
+    nunca se hace en silencio.
+    """
+    ventanas, indices_por_ventana, acotada = _cubetas_ventana(
+        salida, perfil, filtros, granularidad, ahora,
+        extender_hasta_ultima_cerrada=True)
+    filas = salida.get("filas") or []
+    cerradas = [(v, idx) for v, idx in zip(ventanas, indices_por_ventana, strict=True)
+                if v["cerrada"]]
+    # Actividad en la ventana en curso (o futura) dentro del
+    # recorte: sigue activa hoy y no cuenta como ausente (G1-22).
+    activas_en_curso = sorted({
+        str(filas[i].get(columna_entidad))
+        for ventana, indices in zip(
+            ventanas, indices_por_ventana, strict=True)
+        if not ventana["cerrada"]
+        for i in indices
+        if not es_vacio(filas[i].get(columna_entidad))})
+    por_entidad: dict[str, dict[int, list[int]]] = {}
+    for posicion, (_ventana, indices) in enumerate(cerradas):
+        for i in indices:
+            valor = filas[i].get(columna_entidad)
+            if es_vacio(valor):
+                continue
+            por_entidad.setdefault(str(valor), {}).setdefault(
+                posicion, []).append(i)
+    acotada_entidades = False
+    if len(por_entidad) > 2000:
+        acotada_entidades = True
+        por_entidad = dict(sorted(
+            por_entidad.items(),
+            key=lambda par: max(par[1]) if par[1] else -1,
+            reverse=True)[:2000])
+    serie: dict[str, list[float | None]] = {}
+    for entidad, por_posicion in por_entidad.items():
+        serie[entidad] = [
+            _valor_receta_en_indices(salida, perfil, receta, por_posicion[pos])
+            if pos in por_posicion else None
+            for pos in range(len(cerradas))]
+    return {
+        "etiquetas": [v["etiqueta"] for v, _idx in cerradas],
+        "claves": [v["clave"] for v, _idx in cerradas],
+        "serie": serie,
+        "activas_en_curso": activas_en_curso,
+        "acotada": acotada or acotada_entidades,
+        "motivo_sin_serie": (
+            None if cerradas else
+            "aún no hay ninguna ventana cerrada que mirar"),
+    }
+
+
+
+def pares_variacion_receta(
+    salida: dict, perfil: dict, receta: dict,
+    filtros: list[dict] | None, granularidad: str, ahora: datetime,
+) -> dict[str, Any]:
+    """Pares actual/anterior de la cifra vigilada (F6 G2, matriz G2-8).
+
+    Misma receta, mismo recorte fijo y misma cuenta que el
+    indicador. Si la última ventana va en curso, el anterior se
+    recorta al tramo equivalente transcurrido en los datos (1-15
+    contra 1-15) y se declara la cobertura, como la caída fuerte
+    F2: comparar medio mes contra el mes entero no es una caída.
+    Si el anterior está recortado por el inicio de los datos no hay
+    tramo equivalente fiable y se declara, sin inventarlo.
+    """
+    ventanas, indices_por_ventana, acotada = _cubetas_ventana(
+        salida, perfil, filtros, granularidad, ahora)
+    filas = salida.get("filas") or []
+    temporal = perfil.get("temporal")
+    tipo = (_perfil_columna(perfil, temporal).get("tipo") or "fecha") \
+        if temporal else "fecha"
+    cache = _cache_de(perfil)
+    fechas = cache.get("fechas", {}).get(temporal) if temporal else None
+
+    def momento(indice: int) -> datetime | None:
+        if fechas is not None:
+            return fechas[indice]
+        return _fecha(filas[indice].get(temporal), tipo) if temporal else None
+
+    valores = [
+        _valor_receta_en_indices(salida, perfil, receta, indices)
+        if indices else None
+        for indices in indices_por_ventana
+    ]
+    momentos_recorte = [
+        momento(i) for indices in indices_por_ventana for i in indices]
+    momentos_recorte = [m for m in momentos_recorte if m is not None]
+    desde_datos = min(momentos_recorte) if momentos_recorte else None
+    pares: list[dict[str, Any]] = []
+    for posicion in range(1, len(ventanas)):
+        actual = ventanas[posicion]
+        anterior = ventanas[posicion - 1]
+        par: dict[str, Any] = {
+            "clave": actual["clave"], "etiqueta": actual["etiqueta"],
+            "cerrada": bool(actual["cerrada"]),
+            "valor": valores[posicion],
+            "clave_anterior": anterior["clave"],
+            "etiqueta_anterior": anterior["etiqueta"],
+            "valor_anterior": valores[posicion - 1],
+            "cobertura": 1.0, "equivalente": False, "motivo": "",
+        }
+        if valores[posicion] is None or valores[posicion - 1] is None:
+            sin = actual if valores[posicion] is None else anterior
+            par["motivo"] = (
+                f"{sin['etiqueta']} no tiene cifra con ese recorte; "
+                "no hay variación que calcular y no se salta el hueco "
+                "comparando con un periodo más viejo")
+            pares.append(par)
+            continue
+        if actual["cerrada"] or posicion != len(ventanas) - 1:
+            pares.append(par)
+            continue
+        # Última ventana en curso: tramo equivalente del anterior.
+        _clave, _etiqueta, inicio = _clave_periodo(
+            _fecha_desde_clave(actual["clave"], granularidad), granularidad)
+        inicio_anterior = _periodo_anterior(inicio, granularidad)
+        hasta = max(
+            (momento(i) for i in indices_por_ventana[posicion]
+             if momento(i) is not None), default=None)
+        if hasta is None:
+            par["motivo"] = (
+                f"{actual['etiqueta']} aún no tiene filas con fecha "
+                "en el recorte: sin tramo equivalente que comparar")
+            par["valor_anterior"] = None
+            pares.append(par)
+            continue
+        total_dias = max(
+            1, (_siguiente_periodo(inicio, granularidad) - inicio).days)
+        if granularidad == "dia" and tipo == "fecha_hora":
+            par["cobertura"] = min(
+                1.0, (hasta - inicio).total_seconds() / 86400)
+        else:
+            par["cobertura"] = min(
+                1.0, ((hasta.date() - inicio.date()).days + 1) / total_dias)
+        if desde_datos is not None and desde_datos > inicio_anterior \
+                and posicion - 1 == 0:
+            par["valor_anterior"] = None
+            par["motivo"] = (
+                f"el periodo anterior ({anterior['etiqueta']}) está "
+                "recortado por el inicio de los datos: sin comparación "
+                "equivalente fiable")
+            pares.append(par)
+            continue
+        if hasta.time() != datetime.min.time():
+            corte = inicio_anterior + (hasta - inicio)
+            equivalentes = [
+                i for i in indices_por_ventana[posicion - 1]
+                if momento(i) is not None and momento(i) <= corte]
+        else:
+            dias = (hasta.date() - inicio.date()).days + 1
+            corte = inicio_anterior + timedelta(days=dias)
+            equivalentes = [
+                i for i in indices_por_ventana[posicion - 1]
+                if momento(i) is not None and momento(i) < corte]
+        par["equivalente"] = True
+        par["valor_anterior"] = (
+            _valor_receta_en_indices(salida, perfil, receta, equivalentes)
+            if equivalentes else None)
+        if par["valor_anterior"] is None:
+            par["motivo"] = (
+                f"el tramo equivalente de {anterior['etiqueta']} no "
+                "tiene cifra con ese recorte: sin comparación fiable")
+        pares.append(par)
+    return {"pares": pares, "acotada": acotada,
+            "ventanas": ventanas}
+
+
+def _fecha_desde_clave(clave: str, granularidad: str) -> datetime:
+    """Inicio de ventana desde su clave ordenable de cubeta."""
+    if granularidad == "mes":
+        ano, mes = clave.split("-")[:2]
+        return datetime(int(ano), int(mes), 1)
+    if granularidad == "ano":
+        return datetime(int(clave), 1, 1)
+    ano, mes, dia = clave.split("-")[:3]
+    return datetime(int(ano), int(mes), int(dia))
+
+
+
+def contexto_salud_receta(
+    salida: dict, perfil: dict, receta: dict,
+    filtros: list[dict] | None,
+) -> str | None:
+    """Extremos/imposibles de la cifra vigilada dentro del recorte.
+
+    Para el episodio F6 G2 (matriz G2-17): si la cifra incluye
+    valores que la salud F2 ya señala, el episodio lo declara en su
+    detalle en vez de gritar solo el umbral. La alerta generada
+    sigue en su pieza; esto no la duplica como episodio.
+    """
+    columna_nombre = receta.get("medida") or receta.get("columna")
+    if not columna_nombre:
+        return None
+    columna = _perfil_columna(perfil, columna_nombre)
+    extremos = columna.get("extremos") or {}
+    buscados = set(extremos.get("valores") or extremos.get("ejemplos") or [])
+    if not buscados:
+        return None
+    filas = salida.get("filas") or []
+    cache = _cache_de(perfil)
+    numeros = cache.get("numeros", {}).get(columna_nombre)
+    presentes = []
+    for indice, fila in enumerate(filas):
+        if not _pasa_filtros(fila, filtros, perfil):
+            continue
+        valor = numeros[indice] if numeros is not None else _numero(
+            fila.get(columna_nombre), columna.get("tipo") or "numero")
+        if valor is not None and valor in buscados:
+            presentes.append(valor)
+    if not presentes:
+        return None
+    texto = _texto_extremos_en(columna, presentes)
+    if not texto:
+        return None
+    return (
+        "Ojo con la salud de esta cifra: " + texto
+        + " La alerta de salud de la pieza lo sigue diciendo en su "
+        "sitio; este aviso no la sustituye.")
 
 
 def _frescura_llana(perfil: dict, ahora: datetime | None = None) -> str:
@@ -5125,21 +6008,30 @@ def _avisos_salud(
                 i for i in indices_mirados
                 if _pasa_filtros(todas_miradas[i], filtros_extra, perfil)]
 
+    memo_mirados: dict[str, list[float] | None] = {}
+
     def valores_mirados(columna: dict) -> list[float] | None:
         if indices_mirados is None:
             return None
+        # F8 G1 corrección: una sola pasada por columna y llamada
+        # (negativos y extremos miraban la misma columna dos veces).
+        if columna["nombre"] in memo_mirados:
+            return memo_mirados[columna["nombre"]]
         cache_num = _cache_de(perfil).get("numeros", {}).get(columna["nombre"])
         if cache_num is not None:
-            return [
+            valores = [
                 cache_num[i] for i in indices_mirados
                 if cache_num[i] is not None]
-        todas_miradas = salida.get("filas") or []
-        return [
-            n for n in (
-                _numero(todas_miradas[i].get(columna["nombre"]),
-                        columna["tipo"])
-                for i in indices_mirados)
-            if n is not None]
+        else:
+            todas_miradas = salida.get("filas") or []
+            valores = [
+                n for n in (
+                    _numero(todas_miradas[i].get(columna["nombre"]),
+                            columna["tipo"])
+                    for i in indices_mirados)
+                if n is not None]
+        memo_mirados[columna["nombre"]] = valores
+        return valores
 
     estado = (perfil.get("estado_datos") or {}).get("codigo")
     # Corrección QA 0.11.133 p8: si lo único posterior a la
@@ -5175,17 +6067,56 @@ def _avisos_salud(
                 "no puede ser de hoy todavía.",
             )
         )
-    if not perfil.get("completo", True):
+    if perfil.get("limite_modo") == "agregar":
+        # Corrección 3 G3 p.14: con agregar elegido la cabecera y la
+        # pieza alertas dicen agregado, no muestra declarada.
         avisos.append(
             (
                 2,
                 "ambar",
-                "Volumen grande: solo se guarda una muestra",
-                f"La salida tiene {_miles(perfil['num_filas'])} filas y guardadas "
-                f"{_miles(perfil['filas_guardadas'])}: los agregados del arranque no "
-                "se presentan como totales.",
+                "Volumen grande: agregado antes de pintar",
+                f"La salida tiene {_miles(perfil['num_filas'])} "
+                f"filas y se mira agregada en "
+                f"{_miles(perfil['filas_guardadas'])} grupos por mes "
+                "y categoría: las sumas conservan el total exacto; "
+                "el conteo cuenta grupos.",
             )
         )
+    elif not perfil.get("completo", True):
+        if perfil.get("muestra_limite") \
+                or perfil.get("limite_modo") == "muestra":
+            # Muestra de espera dentro del límite (G2 p.9): no es
+            # volumen grande; se dice espera y dónde deshacerla.
+            dentro = int(perfil.get("limite_total_real")
+                         or perfil["num_filas"]) <= FILAS_PROMETIDAS
+            avisos.append(
+                (
+                    2,
+                    "ambar",
+                    ("Muestra declarada por la espera" if dentro
+                     else "Volumen grande: muestra declarada"),
+                    f"La salida tiene {_miles(perfil['num_filas'])} "
+                    f"filas y se miran {_miles(perfil['filas_guardadas'])} "
+                    "de muestra repartida: ninguna cifra de la "
+                    "muestra es el total; "
+                    + ("vuelve a las cifras enteras desde el aviso "
+                       "del panel cuando quieras."
+                       if dentro else
+                       "agregar antes de pintar da el total "
+                       "conservado."),
+                )
+            )
+        else:
+            avisos.append(
+                (
+                    2,
+                    "ambar",
+                    "Volumen grande: solo se guarda una muestra",
+                    f"La salida tiene {_miles(perfil['num_filas'])} filas y guardadas "
+                    f"{_miles(perfil['filas_guardadas'])}: los agregados del arranque no "
+                    "se presentan como totales.",
+                )
+            )
     descartadas = int(perfil.get("descartadas") or 0)
     if descartadas:
         entrada = int(perfil.get("filas_entrada") or perfil["num_filas"] + descartadas)
@@ -5401,7 +6332,16 @@ def _avisos_salud(
             avisos.append((0 if manda else 1, "rojo", mensaje, detalle))
     for columna in perfil["columnas"]:
         # D9: solo si el extremo está en lo mirado; fuera del
-        # filtro no entra en ninguna cifra de la pantalla.
+        # filtro no entra en ninguna cifra de la pantalla. F8 G1
+        # corrección: sin extremos buscados no se reparsea la
+        # columna entera como número (fecha/provincia/cliente
+        # costaban 300.000 parseos por recálculo con 100.000
+        # filas); el aviso resultante es el mismo: ninguno.
+        extremos_col = columna.get("extremos") or {}
+        buscados_ext = extremos_col.get("valores") \
+            or extremos_col.get("ejemplos")
+        if indices_mirados is not None and not buscados_ext:
+            continue
         mirados_ext = valores_mirados(columna)
         texto_ext = (
             _texto_extremos_en(columna, mirados_ext)
@@ -5458,6 +6398,10 @@ def _periodo_contexto(perfil: dict) -> str:
 
 def _texto_contexto(salida: dict, perfil: dict) -> str:
     estado = (perfil.get("estado_datos") or {}).get("etiqueta") or "sin ejecutar"
+    if _resumen_llegada(perfil, salida)["tarde"]:
+        # Corrección 6 F8 G4 p.6: ni la pieza de contexto dice
+        # «al día» con fuente tarde.
+        estado = "fuente tarde según su cadencia declarada"
     return f"{perfil['nombre']} · {_periodo_contexto(perfil)} · {estado}"
 
 
@@ -5504,8 +6448,12 @@ def _contexto_reloj(
     }
 
 
-def componer_arranque(salida: dict) -> dict[str, Any]:
+def componer_arranque(salida: dict,
+                      perfil: dict | None = None) -> dict[str, Any]:
     """Primera pantalla compuesta desde una salida final, o el vacío.
+
+    Con ``perfil`` ya calculado para estas mismas filas (caché por
+    huella del servicio, F8 G1) no se reperfila la salida entera.
 
     Returns:
         Dict {hay_datos, motivo, perfil, contexto, definicion,
@@ -5514,7 +6462,8 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
         detalle y alertas) y las propuestas son piezas extra
         aceptables, quitables o cambiables.
     """
-    perfil = perfilar_salida(salida)
+    if perfil is None:
+        perfil = perfilar_salida(salida)
     filas = salida.get("filas") or []
     if not filas or not perfil["columnas"]:
         # Vacío ya ejecutado (D5 QA ciega 0.11.105): la salida
@@ -5562,9 +6511,11 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
             "definicion": None,
             "propuestas": [],
         }
-    if not perfil["completo"]:
-        # Muestra guardada: conteo exacto y aviso, nunca agregados
-        # de la muestra como si fueran el total.
+    if not perfil["completo"] and not perfil.get("muestra_limite"):
+        # Muestra guardada del almacén: conteo exacto y aviso,
+        # nunca agregados de la muestra como si fueran el total.
+        # La muestra de límite G3 sí compone el panel entero: sus
+        # cifras se declaran de muestra y agregar da el total.
         piezas = [
             _pieza(
                 "arranque-registros",
@@ -6578,7 +7529,7 @@ def _resultado(
         salida, perfil,
         ({"nivel": avisos[0][0], "mensaje": avisos[0][1]}
          if avisos else {"nivel": "verde", "mensaje": "Sin alertas"}),
-        "armazón compuesto al abrir")
+        "panel compuesto al abrir el Dashboard")
     return {
         "hay_datos": True,
         "motivo": None,

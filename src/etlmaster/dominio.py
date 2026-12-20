@@ -47,6 +47,8 @@ __all__ = [
     "Fuente",
     "Informe",
     "Programacion",
+    "DestinoCarpeta",
+    "FORMATOS_DESTINO_CARPETA",
     "EjecucionProgramada",
     "CableBanco",
     "ComponenteBanco",
@@ -192,6 +194,13 @@ ESTADOS_EJECUCION_PROGRAMADA = (
     "omitida",
 )
 ORIGENES_EJECUCION_PROGRAMADA = ("programada", "ahora")
+# G2.2 (D1 +carpeta): tras la pasada buena, el resultado de una
+# salida se deja en una carpeta declarada como archivo fechado que
+# nunca pisa el anterior. Formatos de F5: datos CSV/Excel o HTML
+# congelado; personales ocultos por defecto como en F5 e incluirlos
+# solo por decisión expresa declarada en la programación. Nunca
+# correo (D10).
+FORMATOS_DESTINO_CARPETA = ("csv", "xlsx", "html")
 # Banco de construcción de resultados (0.10.42): grafo propio, distinto
 # del grafo ETL. Las piezas producen tabla, cifra, gráfico o texto por
 # puertos tipados; el catálogo completo vive como datos en banco.py.
@@ -1837,6 +1846,57 @@ class ComponenteBanco:
 
 
 @dataclass(frozen=True)
+class DestinoCarpeta:
+    """Dónde dejar el resultado tras la pasada buena (G2.2, D1).
+
+    Args:
+        carpeta: ruta completa de la carpeta destino, tal cual la
+            declaró la persona (en servidor, carpeta del servidor
+            contenida en la de su cuenta; la aplicación lo comprueba
+            al declarar y otra vez al entregar).
+        salida_id: salida del proyecto cuyo resultado se deja.
+        formato: csv, xlsx (Excel) o html congelado, como en F5.
+        incluir_personales: decisión expresa declarada de incluir
+            los datos personales; por defecto van ocultos como en
+            F5, porque el archivo puede acabar en una carpeta
+            compartida sin que nadie lo mire antes.
+    """
+
+    carpeta: str
+    salida_id: str
+    formato: str = "csv"
+    incluir_personales: bool = False
+
+    def __post_init__(self) -> None:
+        """Valida el destino con mensajes en llano.
+
+        Raises:
+            TypeError: si algún valor no es del tipo esperado.
+            ValueError: si falta la carpeta o la salida, la ruta no
+                tiene forma de ruta o el formato no es de F5.
+        """
+        carpeta = validar_texto(
+            self.carpeta, "carpeta destino", maximo=1000)
+        if "\x00" in carpeta or "\n" in carpeta or "\r" in carpeta:
+            raise ValueError(
+                "Esa carpeta no tiene forma de ruta. Escribe la ruta "
+                "completa de la carpeta destino.")
+        object.__setattr__(self, "carpeta", carpeta.strip())
+        object.__setattr__(
+            self, "salida_id",
+            validar_texto(self.salida_id, "salida destino", maximo=200))
+        object.__setattr__(
+            self, "formato",
+            validar_en_opciones(
+                self.formato, "formato destino",
+                FORMATOS_DESTINO_CARPETA))
+        object.__setattr__(
+            self, "incluir_personales",
+            validar_booleano(
+                self.incluir_personales, "incluir personales"))
+
+
+@dataclass(frozen=True)
 class Programacion:
     """Una ejecución automática repetida de un proyecto (0.10.55).
 
@@ -1852,6 +1912,13 @@ class Programacion:
         proxima_en: próximo instante en que toca, en UTC; ``None``
             solo mientras está pausada.
         ultima_en: última vez que tocó o se probó, en UTC.
+        destino: carpeta donde dejar el resultado tras la pasada
+            buena (G2.2); ``None`` si no se declaró, como antes.
+        destino_version: qué declaración de destino manda (corrección
+            G2.2 0.11.244): sube al declarar, quitar o cambiar la
+            carpeta o la salida, para que el aviso de una entrega
+            fallida quede atado a la declaración que falló y no
+            resucite al redeclarar un destino nuevo.
     """
 
     id: str
@@ -1862,6 +1929,8 @@ class Programacion:
     activa: bool = True
     proxima_en: datetime | None = None
     ultima_en: datetime | None = None
+    destino: DestinoCarpeta | None = None
+    destino_version: int = 0
 
     def __post_init__(self) -> None:
         """Valida la programación.
@@ -1885,6 +1954,15 @@ class Programacion:
             valor = getattr(self, campo)
             if valor is not None:
                 object.__setattr__(self, campo, validar_fecha_hora(valor, campo))
+        if self.destino is not None and not isinstance(
+                self.destino, DestinoCarpeta):
+            raise TypeError(
+                "«destino» debe ser un DestinoCarpeta o nada; se ha "
+                f"recibido {type(self.destino).__name__}.")
+        object.__setattr__(
+            self, "destino_version",
+            validar_entero(self.destino_version, "destino_version",
+                           minimo=0))
 
 
 @dataclass(frozen=True)
@@ -1904,6 +1982,15 @@ class EjecucionProgramada:
         terminada_en: cuándo terminó; ``None`` en curso u omitida.
         resumen: resultado en llano, como el de la ejecución manual.
         error: motivo en llano si falló o se omitió; vacío si fue bien.
+        destino_archivo: ruta completa del archivo fechado dejado en
+            la carpeta destino tras la pasada buena (G2.2); ``None``
+            si no había destino, no se entregó o no tocaba entregar.
+        destino_error: motivo en llano si la pasada de datos fue
+            buena pero el archivo no se pudo dejar en la carpeta;
+            las cifras nuevas quedan, la entrega no se finge.
+        destino_version: declaración de destino con la que se
+            intentó la entrega (corrección G2.2 0.11.244); ``None``
+            en el historial anterior, que se lee como hasta ahora.
     """
 
     id: str
@@ -1916,6 +2003,9 @@ class EjecucionProgramada:
     terminada_en: datetime | None = None
     resumen: str = ""
     error: str = ""
+    destino_archivo: str | None = None
+    destino_error: str | None = None
+    destino_version: int | None = None
 
     def __post_init__(self) -> None:
         """Valida la ejecución programada.
@@ -1949,3 +2039,14 @@ class EjecucionProgramada:
             self, "resumen", validar_texto(self.resumen, "resumen", permitir_vacio=True)
         )
         object.__setattr__(self, "error", validar_texto(self.error, "error", permitir_vacio=True))
+        for campo in ("destino_archivo", "destino_error"):
+            valor = getattr(self, campo)
+            if valor is not None:
+                object.__setattr__(
+                    self, campo,
+                    validar_texto(valor, campo, maximo=2000))
+        if self.destino_version is not None:
+            object.__setattr__(
+                self, "destino_version",
+                validar_entero(self.destino_version, "destino_version",
+                               minimo=0))
