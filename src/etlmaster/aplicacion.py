@@ -36,10 +36,13 @@ los traduce a códigos HTTP (404 si el texto dice «no existe»).
 import base64
 import binascii
 import contextlib
+import errno
 import hashlib
 import json
 import math
+import os
 import re
+import stat
 import threading
 import time
 import unicodedata
@@ -54,7 +57,8 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from etlmaster import banco as banco_mod
-from etlmaster import bases_datos, fuentes_web
+from etlmaster import bases_datos, fuentes_web, notificaciones
+from etlmaster import copias as copias_mod
 from etlmaster.asistencia import correcciones_error, deducir_desde_ejemplos, sugerir_siguiente
 from etlmaster.banco_fase2 import codigo_r_fase2
 from etlmaster.catalogo_fase2 import (
@@ -70,24 +74,65 @@ from etlmaster.catalogo_fase2 import (
     plan_medicion_sesion_r,
 )
 from etlmaster.dashboard_arranque import (
+    agregacion_efectiva_receta,
+    cache_de_perfil,
     calcular_pieza_arranque,
     componer_arranque,
+    contexto_salud_receta,
     detalle_registros,
     etiqueta_periodo_llana,
     filtros_para_pieza,
+    formato_efectivo_receta,
     interaccion_de_definicion,
+    pares_variacion_receta,
     perfilar_salida,
     periodo_cerrado_para_foto,
     refrescar_filtro_periodo,
+    reutilizar_perfil,
+    serie_cifra_receta,
+    serie_entidades_receta,
+)
+from etlmaster.dashboard_avisos import (
+    MAX_HISTORICO_MOSTRADO,
+    MAX_REGLAS_ACTIVAS_PROYECTO,
+    MIN_VENTANAS_PROPUESTA,
+    RETENCION_HISTORICO_MESES,
+    SILENCIO_DEFECTO,
+    VALOR_PERSONAL_OCULTO,
+    VERSION_REGLA,
+    en_silencio,
+    entidades_ausentes,
+    evaluar_umbral_serie,
+    evaluar_variacion_serie,
+    filtros_efectivos_recorte,
+    formatear_cifra,
+    formato_cifra,
+    frase_regla,
+    nombre_cifra,
+    nucleo_regla,
+    propuesta_desde_serie,
+    propuesta_importancia_desde_serie,
+    texto_recorte,
+    texto_silencio,
+    validar_regla,
+    validar_silencio,
+    vista_previa_ausencia,
+    vista_previa_desde_serie,
 )
 from etlmaster.dashboard_exportacion import (
+    ESTADOS_MARCA_PERSONAL,
+    LIMITE_MARCAS_PERSONALES_PROYECTO,
+    ORIGENES_MARCA_PERSONAL,
     TEXTO_PERSONAL_OCULTO,
-    columnas_personales,
     foto_sin_enlaces_ni_rutas,
+    marcas_sin_columna,
+    normalizar_nombre_columna,
     ocultar_valores_personales,
+    resolver_personales,
     sin_enlaces_ni_rutas,
     tapar_valores_personales_en_texto,
 )
+from etlmaster.dashboard_exportacion import marca_personal_valida as _marca_personal_valida
 from etlmaster.dashboard_exportacion_datos import (
     LIMITE_FILAS_DATOS,
     escribir_csv_panel,
@@ -96,6 +141,19 @@ from etlmaster.dashboard_exportacion_datos import (
 from etlmaster.dashboard_exportacion_html import escribir_html_panel
 from etlmaster.dashboard_exportacion_pdf import escribir_pdf_panel
 from etlmaster.dashboard_exportacion_png import escribir_png_panel
+from etlmaster.dashboard_limites import (
+    FILAS_MUESTRA_PANEL,
+    FILAS_PROMETIDAS,
+    FILAS_SEGUIR_SEGURO,
+    PUNTOS_MUESTRA_GRAFICO,
+    aplicar_salida_limite,
+    claves_y_medidas_agregar,
+    declaracion_limites,
+    indices_muestra_repartida,
+    modo_efectivo_limite,
+    supera_limite_filas,
+    texto_aviso_limite,
+)
 from etlmaster.dashboard_paneles import (
     MAX_PANELES_PROYECTO,
     MAX_VERSIONES_PANEL,
@@ -114,6 +172,7 @@ from etlmaster.dominio import (
     ComponenteBanco,
     Conexion,
     CopiaInforme,
+    DestinoCarpeta,
     Ejecucion,
     EjecucionProgramada,
     Fuente,
@@ -150,6 +209,9 @@ from etlmaster.flujo import (
 )
 from etlmaster.formatos import (
     ClaveJsonDuplicadaError,
+    EleccionGuardadaAusenteError,
+    EleccionInvalidaError,
+    EleccionNecesariaError,
     cargar_json_sin_duplicadas,
     escribir_avro,
     escribir_csv,
@@ -167,12 +229,21 @@ from etlmaster.formatos import (
     escribir_xml,
     escribir_yaml,
     leer_archivo_con_avisos,
+    validar_opciones_lectura,
 )
 from etlmaster.informes import (
     MEDIDAS_INFORME,
     MEDIDAS_NUMERICAS,
     NOMBRES_MEDIDA,
     calcular_informe,
+)
+from etlmaster.llaves import (
+    ARCHIVO_LLAVES_SERVIDOR,
+    ErrorLlave,
+    ErrorPurgaLlaves,
+    LlaveroSistema,
+    LlavesCifradasServidor,
+    referencia_fuente,
 )
 from etlmaster.nodos import FilaError, accion_por_id, existe_accion
 from etlmaster.panel_datos import (
@@ -196,15 +267,38 @@ from etlmaster.programacion import (
     texto_instante,
     zona_sistema,
 )
+from etlmaster.registro import (
+    ACTOR_CUENTA,
+    ACTOR_ESTE_EQUIPO_OBJ,
+    ACTOR_PROGRAMACION_OBJ,
+    LIMITE_LECTURA_REGISTRO,
+    MAX_LIMITE_LECTURA_REGISTRO,
+    RESULTADOS_HECHO_REGISTRO,
+    TEXTO_PROGRAMACION_REGISTRO,
+    TIPOS_HECHO_REGISTRO,
+    ActorRegistro,
+    actor_de_campos,
+    actor_registro_actual,
+    con_actor_registro,
+    corte_retencion_registro,
+    declaracion_retencion_registro,
+    limpiar_detalle_registro,
+    limpiar_texto_pasada_registro,
+    limpiar_texto_registro,
+    payload_hecho_registro,
+)
 from etlmaster.tipos import (
     Columna,
     ValorQueNoEncajaError,
     aviso_tipos,
     convertir,
     detectar_tipos,
+    encaja,
+    es_vacio,
     formatear_duracion,
     nombre_visible_tipo,
 )
+from etlmaster.validaciones import TextoNoSanoError
 
 _MIMES = {
     "csv": "text/csv; charset=utf-8",
@@ -354,6 +448,32 @@ def _nombre_descarga(nombre: str, formato: str) -> str:
     if limpio.lower().endswith(f".{formato}"):
         return limpio
     return f"{limpio}.{formato}"
+
+
+def _nombre_archivo_destino(
+        nombre_visible: str, sello: str, formato: str) -> str:
+    """Nombre fechado de la carpeta destino, seguro si es largo.
+
+    Corrección G2.2 0.11.244 (P2): una salida con nombre muy largo
+    hacía un nombre de archivo de más de 255 bytes y la entrega
+    fallaba siempre culpando a la carpeta, que estaba bien. El
+    nombre visible se recorta por bytes UTF-8 sin partir ningún
+    carácter, conservando enteros el sello de fecha y hora y la
+    extensión, y dejando sitio al sufijo « (2)» de no pisar: el
+    total queda muy por debajo del tope de nombre de archivo.
+    """
+    base = _nombre_descarga(f"{nombre_visible} {sello}", formato)
+    if len(base.encode("utf-8")) <= 200:
+        return base
+    cola = f" {sello}.{formato}"
+    presupuesto = 200 - len(cola.encode("utf-8"))
+    limpio = re.sub(
+        r'[\\/:*?"<>|]+', "-", nombre_visible).strip(" .-")
+    recortado = limpio.encode("utf-8")[:presupuesto].decode(
+        "utf-8", errors="ignore").strip(" .-")
+    if not any(caracter.isalnum() for caracter in recortado):
+        recortado = "resultado"
+    return f"{recortado}{cola}"
 
 
 def _nombre_ascii_seguro(nombre: str) -> str:
@@ -2602,6 +2722,21 @@ def _sumar_meses(fecha: datetime, meses: int) -> datetime:
     return fecha.replace(year=ano, month=mes, day=min(fecha.day, ultimo_dia))
 
 
+def _limite_retencion_foto(ahora: datetime) -> datetime:
+    """Instante antes del cual una foto pasa de 13 meses (G3 p.11).
+
+    La retención se mide por fecha de negocio (Europe/Madrid), no
+    por la hora: la foto se conserva todo el día en que cumple
+    exactamente 13 meses de calendario y se retira desde el día
+    siguiente (más de 13 meses). Restar meses al instante con hora
+    purgaba a media mañana la foto tomada a las 00:00 de ese día.
+    """
+    hoy_madrid = ahora.astimezone(ZoneInfo("Europe/Madrid")).replace(
+        hour=0, minute=0, second=0, microsecond=0)
+    return _sumar_meses(
+        hoy_madrid, -RETENCION_MESES_FOTO_PANEL).astimezone(UTC)
+
+
 def _jsonable_foto(valor: Any) -> Any:
     """Valor listo para guardar en la foto: JSON sin tipos exóticos."""
     if isinstance(valor, dict):
@@ -2653,6 +2788,76 @@ def _numero_llano_foto(valor: float, decimales: int = 0) -> str:
     return texto.replace(",", "X").replace(".", ",").replace("X", ".")
 
 
+# Arranques de las líneas que el registro de avisos deja en la
+# actividad del proyecto (G6-6): la purga de retención (G6-8) solo
+# retira líneas con estos arranques; la actividad ajena a los
+# avisos no se toca por vieja que sea. «Resumen » cubre el resumen
+# compuesto y el visto, con sus títulos («Resumen de ayer…»,
+# «Resumen del 15/03/2028…», «Resumen acumulado hasta ayer…»).
+_ARRANQUES_ACTIVIDAD_AVISO = (
+    "Aviso creado:", "Aviso ajustado:", "Aviso pausado:",
+    "Aviso reactivado:", "Aviso borrado:", "Aviso abierto:",
+    "Aviso resuelto:", "Aviso visto:", "Aviso pospuesto hasta el ",
+    "Borrado de aviso deshecho:", "Visto o posponer deshecho:",
+    "Silencio de avisos guardado:", "Resumen ",
+)
+
+
+class _ErrorRegistroAviso(ValueError):
+    """Guardar el registro de un aviso falló (G6-13).
+
+    Sube en llano y no se traga como «no evaluable» en la pasada
+    de evaluación: la acción no se presenta como hecha en
+    silencio y al reintentar el estado queda coherente.
+    """
+
+
+# G1.3: reintento acotado y tope de duración de la pasada,
+# declarados en «6 · Programar» y configurables/testeables sin
+# esperas reales (espera y reloj monotónico inyectables).
+ESPERA_REINTENTO_PASADA_SEGUNDOS = 30.0
+DURACION_MAXIMA_PASADA_SEGUNDOS = 3600.0
+
+
+class _FalloTraidaReintentable(ValueError):
+    """Fallo transitorio al traer: conexión o archivo bloqueado.
+
+    Solo este tipo (y el fallo de conexión en llano de los
+    lectores) se reintenta una vez en la pasada; nunca se
+    reintenta una escritura ni una ejecución ya empezada.
+    """
+
+
+class _PasadaOmitidaPersona(Exception):
+    """La persona mandó durante la traída: pasada omitida."""
+
+
+class _PasadaNoImportada(Exception):
+    """Alguna fuente necesaria no llegó: pasada completa o nada (D4).
+
+    Lleva las líneas llanas por fuente no importada para el
+    historial y el aviso en el proyecto; ninguna carga de la
+    pasada se ha registrado cuando esto sube.
+    """
+
+    def __init__(
+        self, fallos: list[str], reintentos: list[str] | None = None
+    ) -> None:
+        super().__init__("; ".join(fallos))
+        self.fallos = fallos
+        self.reintentos = reintentos or []
+
+
+class _PasadaCuentaDesactivada(Exception):
+    """La cuenta se desactivó esperando turno en el servidor (G3.1).
+
+    No es un fallo de la pasada ni una omitida por horario: la
+    revisión no avanza la próxima vez ni inventa historial, y al
+    reactivar la cuenta la revisión siguiente decide con la verdad
+    de ese momento (ejecutar si toca o declarar la omitida).
+    """
+
+
 class Servicio:
     """Servicio de aplicación con repositorio y reloj inyectados."""
 
@@ -2666,6 +2871,17 @@ class Servicio:
         zona_programar: Any = None,
         datos_dir: str | Path | None = None,
         modo_servidor: bool = False,
+        programador_externo: bool = False,
+        notificador: Callable[[str, str], dict] | None = None,
+        espera_reintento_pasada_segundos: float = (
+            ESPERA_REINTENTO_PASADA_SEGUNDOS),
+        duracion_maxima_pasada_segundos: float = (
+            DURACION_MAXIMA_PASADA_SEGUNDOS),
+        dormir_pasada: Callable[[float], None] | None = None,
+        reloj_monotonico: Callable[[], float] | None = None,
+        llavero: Any = None,
+        llave_maestra: str | None = None,
+        cuenta_id: str | None = None,
     ) -> None:
         """Guarda las dependencias inyectadas.
 
@@ -2697,6 +2913,33 @@ class Servicio:
                 instalación automática de R y de Parquet queda
                 desactivada (solo quien administra el servidor puede
                 instalarlos fuera de la aplicación).
+            programador_externo: True en local cuando el programador
+                de pasadas ya corre en otro proceso sobre esta misma
+                base (segundo plano, G3.2): este servicio no arranca
+                otro ni cierra como interrumpido lo que ese proceso
+                vivo tenga en curso. El CLI lo pone según el cerrojo
+                de instancia única y lo quita si toma el relevo.
+            notificador: aviso del sistema inyectable para la
+                pasada programada que no se ejecuta (G1.1); por
+                defecto, la notificación del sistema operativo en
+                local y declarada no disponible en servidor. Nunca
+                correo (D10).
+            espera_reintento_pasada_segundos: espera declarada antes
+                del único reintento al traer (G1.3).
+            duracion_maxima_pasada_segundos: tope declarado de la
+                pasada; al alcanzarlo se detiene entre pasos.
+            dormir_pasada: cómo esperar el reintento; inyectable
+                para tests sin esperas reales.
+            reloj_monotonico: reloj del tope; inyectable en tests.
+            llavero: backend de llaves guardadas inyectable (G4.1);
+                en local, por defecto el llavero del sistema
+                operativo. En servidor manda el cifrado por cuenta
+                y este parámetro no se usa.
+            llave_maestra: maestra del servidor para cifrar llaves
+                por cuenta; si no se pasa, la de
+                ``ETLMASTER_LLAVE_MAESTRA``. Solo servidor.
+            cuenta_id: cuenta dueña en modo servidor, para derivar
+                su clave de llaves; la deja el gestor. Solo servidor.
 
         Raises:
             ValueError: si la retención es negativa.
@@ -2706,6 +2949,38 @@ class Servicio:
         self._zona_programar_inyectada = zona_programar
         self.datos_dir = Path(datos_dir).expanduser() if datos_dir else None
         self.modo_servidor = modo_servidor
+        self.programador_externo = programador_externo
+        self._notificador = notificador
+        # NaN/infinito no son una espera ni un tope: NaN pasaba
+        # las comparaciones y rompía al listar programaciones.
+        if isinstance(espera_reintento_pasada_segundos, bool) or \
+                not isinstance(
+                    espera_reintento_pasada_segundos, (int, float)) or \
+                not math.isfinite(espera_reintento_pasada_segundos) or \
+                espera_reintento_pasada_segundos < 0:
+            raise ValueError(
+                "La espera del reintento de la pasada tiene que ser "
+                "un número finito no negativo.")
+        if isinstance(duracion_maxima_pasada_segundos, bool) or \
+                not isinstance(
+                    duracion_maxima_pasada_segundos, (int, float)) or \
+                not math.isfinite(duracion_maxima_pasada_segundos) or \
+                duracion_maxima_pasada_segundos <= 0:
+            raise ValueError(
+                "El tope de duración de la pasada tiene que ser un "
+                "número finito mayor que cero.")
+        self.espera_reintento_pasada_segundos = float(
+            espera_reintento_pasada_segundos)
+        self.duracion_maxima_pasada_segundos = float(
+            duracion_maxima_pasada_segundos)
+        self._dormir_pasada = dormir_pasada or time.sleep
+        self._reloj_monotonico = reloj_monotonico or time.monotonic
+        # G4.1 llaves guardadas: backend inyectable en local; en
+        # servidor se construye por cuenta al primer uso.
+        self._llavero_inyectado = llavero
+        self._llave_maestra_inyectada = llave_maestra
+        self.cuenta_id = cuenta_id
+        self._backend_llaves_cache: Any = None
         self.comprobar_cuota_carga = None
         # En modo servidor, el gestor deja aquí cómo revalidar en la
         # base de cuentas que la cuenta sigue activa. El programador
@@ -2713,6 +2988,25 @@ class Servicio:
         # otro proceso (la CLI) no puede parar este hilo, así que sin
         # revalidar seguiría ejecutando sus programaciones.
         self.comprobar_cuenta_activa = None
+        # G3.1 servidor: cuota con mensaje según el momento (pasada
+        # o archivo destino) y turno compartido entre cuentas. Los
+        # deja el gestor; en local quedan a None y nada cambia. El
+        # máximo declarado se enseña en «6 · Programar» tal cual.
+        self.comprobar_cuota_pasada = None
+        self.turno_pasada_servidor = None
+        self.max_pasadas_simultaneas_servidor = 2
+        # Una pasada a la vez por cuenta en servidor: dos proyectos
+        # de la misma cuenta a la misma hora esperan turno en vez
+        # de picar a la vez sobre la misma base y la misma cuota.
+        self._cerrojo_pasada_cuenta = threading.Lock()
+        # F7 G2: cuenta dueña de este servicio en modo servidor
+        # (la deja el gestor); firma los hechos sin petición en
+        # curso, como los del programador. En local no hay cuenta:
+        # firma «este equipo» y nunca se inventa un nombre.
+        self.cuenta_duena: ActorRegistro | None = None
+        # Fallo de registro declarado sin perder lo ya hecho
+        # (G2-14): se enseña al listar el registro.
+        self._fallo_registro_declaracion: str | None = None
         if motor_r is None:
             from etlmaster.config import obtener_config
             from etlmaster.r_externo import MotorRscript
@@ -2751,15 +3045,63 @@ class Servicio:
         # calienta al detallar la fuente, que es lo que la interfaz carga
         # antes de que se pidan los datos. Acotada por filas preparadas.
         self._cache_panel: dict[tuple, DatosPanel] = {}
+        # F8 G1 corrección (caché honesta por huella, D10): filas y
+        # perfil de una salida final se reutilizan entre peticiones
+        # del Dashboard solo si la huella del resultado guardado es
+        # la misma; huella distinta recarga y reperfila, ninguna
+        # cifra vieja sobrevive (matriz p.12). Acotada para no
+        # agravar la memoria (p.13): como mucho 4 salidas y 250.000
+        # filas cacheadas en total; por encima se comporta como
+        # antes. Solo memoria de este servicio (en modo servidor,
+        # de esta cuenta: no cruza cuentas ni se guarda en disco).
+        self._cache_salidas_dashboard: dict[tuple[str, str, str], dict] = {}
+        self._cerrojo_cache_dashboard = threading.Lock()
+        # F8 G3 corrección 4 (D-1 re-QA 0.11.208): el agregado de
+        # una salida que supera el tope seguro se calcula en UNA
+        # pasada en flujo por resultado guardado y lo comparten las
+        # piezas y las recargas; antes cada pieza recorría el
+        # millón entero y agregar no aterrizaba. Clave por id de
+        # resultado (ejecución nueva = resultado nuevo, ninguna
+        # cifra vieja) y firma de claves/medidas; acotada a 4.
+        self._cache_agregado_limite: dict[tuple, tuple] = {}
+        self._cerrojo_agregado_limite = threading.Lock()
+        # F8 G3 corrección 5 (p.9): el cálculo de una pieza
+        # idéntica se comparte entre peticiones/tandas con clave
+        # por id de resultado guardado (ejecución nueva =
+        # resultado nuevo, ninguna cifra vieja, G1 p.12). Sin
+        # resultado guardado no se comparte entre peticiones.
+        # Acotada: al llenarse se vacía, sin crecer sin límite.
+        self._cache_piezas_dashboard: dict[tuple, dict] = {}
+        self._piezas_en_calculo: dict[tuple, threading.Event] = {}
         self._cerrojo = threading.RLock()
         # Ejecución en curso por proyecto: progreso y señal de detención.
         # La operación de ejecutar no depende de la interfaz (costura de
         # la programación automática futura); esto solo la observa.
         self._ejecuciones_en_curso: dict[str, dict] = {}
+        # G3.2 relevo: ejecuciones y veces programadas concretas
+        # (por su id, nunca por proyecto) que está ejecutando este
+        # mismo proceso ahora: manual, «Actualizar ahora», pasada
+        # programada y prueba de programación. Al tomar el relevo
+        # solo se excluyen esos ids vivos; cualquier otra fila
+        # «ejecutando» o «en_curso» es ajena o huérfana y se cierra
+        # aunque sea del mismo proyecto que una propia en curso,
+        # porque si no el historial mentiría «ejecutando» esa
+        # sesión. Cada id se da de alta al arrancar su ejecución y
+        # de baja al terminar, también con excepción.
+        self._ejecuciones_propias_en_curso: set[str] = set()
+        self._veces_en_curso_propias: set[str] = set()
+        self._cerrojo_propias = threading.Lock()
         # Último fallo en llano de una ejecución en segundo plano (p. ej.
         # disco lleno al guardar): sin esto el hilo moría y la interfaz
         # enseñaba el resumen anterior como si nada (0.9.8).
         self._errores_ejecucion: dict[str, str] = {}
+        # F6 G3: deshacer el borrado de un aviso desde el editor.
+        # La regla borrada queda solo en memoria de esta sesión del
+        # servicio (nunca viaja al cliente: puede llevar un recorte
+        # personal, D9) hasta que se deshace o se borra otro aviso
+        # del mismo proyecto; deshacer recrea la vigilancia y la
+        # reevalúa, no resucita los episodios ya borrados.
+        self._avisos_borrados_deshacer: dict[str, dict] = {}
         self._cerrojo_ejecucion = threading.Lock()
         # F4 G4 (D2 A): «Actualizar ahora» en curso por proyecto y
         # último resumen terminado, para que el sondeo del Dashboard
@@ -2769,17 +3111,20 @@ class Servicio:
         # las mutaciones de fuentes la respetan sin tocar Programar.
         self._actualizaciones_en_curso: dict[str, dict] = {}
         self._ultima_actualizacion: dict[str, dict] = {}
-        # Si la aplicación se cerró ejecutando, no finge seguir: las
-        # ejecuciones «ejecutando» quedan detenidas y etiquetadas.
-        if hasattr(self.repo, "cerrar_ejecuciones_interrumpidas"):
-            self.repo.cerrar_ejecuciones_interrumpidas(self._ahora())
-        # Igual con la programación automática (0.10.55): una vez que
-        # quedó «en curso» al cerrar se cierra en llano, sin fingir.
-        if hasattr(self.repo, "cerrar_ejecuciones_programadas_interrumpidas"):
-            self.repo.cerrar_ejecuciones_programadas_interrumpidas(self._ahora())
+        # F6 G2: evaluación de avisos serializada por proyecto; dos
+        # pasadas solapadas (abrir el Dashboard mientras termina
+        # «Actualizar ahora») no duplican episodios (matriz G2-19).
+        self._cerrojos_avisos: dict[str, threading.RLock] = {}
+        self._cerrojo_cerrojos_avisos = threading.Lock()
+        # G3.2: con el programador en otro proceso (segundo plano)
+        # no se cierra nada como interrumpido: lo que conste «en
+        # curso» lo está ejecutando ese proceso vivo.
+        if not programador_externo:
+            self.cerrar_interrumpidas()
         # Programador: hilo que revisa si toca alguna programación.
-        # Solo corre con la aplicación en marcha (lo arranca el CLI);
-        # no hay servicio en segundo plano fuera de este proceso.
+        # Corre en un solo proceso por base (G3.2): en esta aplicación
+        # abierta o en el proceso en segundo plano sin ventana, quien
+        # tenga el cerrojo de instancia única; lo arranca el CLI.
         self.suspendido = False
         self._programador_revisando = False
         # Señala que no hay revisión en marcha: desactivar espera a
@@ -2791,6 +3136,99 @@ class Servicio:
         self._hilo_programador: threading.Thread | None = None
         self._detener_programador = threading.Event()
         self._cerrojo_programador = threading.Lock()
+
+    def cerrar_interrumpidas(self) -> None:
+        """Cierra en llano lo que quedó a medias al pararse ETLMaster.
+
+        Lo llama el arranque cuando este proceso es el dueño del
+        programador (G3.2): si el programador vive en otro proceso
+        (segundo plano), lo «en curso» es suyo y está vivo, y
+        marcarlo interrumpido sería mentir. También lo llama la
+        aplicación al tomar el relevo si ese proceso murió: ahí solo
+        se excluyen las ejecuciones y veces concretas (por su id)
+        que este mismo proceso está ejecutando ahora —manual,
+        «Actualizar ahora», pasada o prueba—, que están vivas y
+        marcarlas detenidas sería mentir en el historial. Todo lo
+        demás «ejecutando» o «en_curso» es ajeno o huérfano y se
+        cierra, también si es del mismo proyecto que una propia en
+        curso: la exclusión nunca es por proyecto.
+        """
+        with self._cerrojo_propias:
+            ejecuciones_propias = tuple(
+                self._ejecuciones_propias_en_curso)
+            veces_propias = tuple(self._veces_en_curso_propias)
+        # Si la aplicación se cerró ejecutando, no finge seguir: las
+        # ejecuciones «ejecutando» quedan detenidas y etiquetadas.
+        if hasattr(self.repo, "cerrar_ejecuciones_interrumpidas"):
+            self.repo.cerrar_ejecuciones_interrumpidas(
+                self._ahora(), excluir_ids=ejecuciones_propias)
+        # Igual con la programación automática (0.10.55): una vez que
+        # quedó «en curso» al cerrar se cierra en llano, sin fingir.
+        # G1.2: esa vez también deja su línea de registro firmada
+        # por la programación, como cualquier pasada.
+        if hasattr(self.repo, "cerrar_ejecuciones_programadas_interrumpidas"):
+            interrumpidas = []
+            with contextlib.suppress(Exception):
+                for proyecto in self.repo.listar_proyectos():
+                    for programacion in self.repo.listar_programaciones(
+                            proyecto.id):
+                        for vez in self.repo.listar_ejecuciones_programadas(
+                                programacion.id, limite=500):
+                            if vez.estado == "en_curso" and \
+                                    vez.id not in veces_propias:
+                                interrumpidas.append((programacion, vez))
+            self.repo.cerrar_ejecuciones_programadas_interrumpidas(
+                self._ahora(), excluir_ids=veces_propias)
+            for programacion, vez in interrumpidas:
+                self._registrar_pasada_en_registro(
+                    programacion,
+                    replace(vez, estado="con_error",
+                            terminada_en=self._ahora()),
+                    "Pasada programada interrumpida: "
+                    + ("el servidor se paró mientras estaba en "
+                       "marcha"
+                       if self.modo_servidor else
+                       "ETLMaster se paró mientras estaba en "
+                       "marcha")
+                    + " y no se sabe si llegó a terminar.")
+
+    def _alta_ejecucion_propia(self, registro: dict) -> None:
+        """Da de alta el id de una ejecución propia que arranca.
+
+        Lo llama ``_registro_en_curso``, el único sitio donde nace
+        el registro vivo de una ejecución (manual, «Actualizar
+        ahora», pasada programada o prueba): así el alta por id es
+        completa en todos los caminos. La baja va en el ``finally``
+        de cada camino que retira ese registro.
+        """
+        with self._cerrojo_propias:
+            self._ejecuciones_propias_en_curso.add(
+                registro["ejecucion_id"])
+
+    def _baja_ejecucion_propia(self, registro: dict | None) -> None:
+        """Da de baja el id de una ejecución propia que terminó.
+
+        Idempotente: varios caminos pueden retirar el mismo
+        registro (p. ej. la pasada y ``ejecutar_transformacion``)
+        y solo la primera baja cuenta; las demás no hacen nada.
+        """
+        if not registro:
+            return
+        ejecucion_id = registro.get("ejecucion_id")
+        if ejecucion_id:
+            with self._cerrojo_propias:
+                self._ejecuciones_propias_en_curso.discard(ejecucion_id)
+
+    def _alta_vez_propia(self, vez_id: str) -> None:
+        """Da de alta el id de una vez programada propia en curso."""
+        with self._cerrojo_propias:
+            self._veces_en_curso_propias.add(vez_id)
+
+    def _baja_vez_propia(self, vez_id: str | None) -> None:
+        """Da de baja el id de una vez propia que terminó (idempotente)."""
+        if vez_id:
+            with self._cerrojo_propias:
+                self._veces_en_curso_propias.discard(vez_id)
 
     def _purgar_cargas_antiguas(self, fuente_id: str) -> None:
         """Purga las cargas que excedan la retención configurada.
@@ -3068,7 +3506,14 @@ class Servicio:
             "id": fuente.id,
             "nombre": fuente.nombre,
             "origen": fuente.origen,
-            "detalle": fuente.detalle,
+            # Sin secretos aunque un detalle antiguo o importado
+            # trajera una credencial: nunca sale por la API (G4-4/5).
+            "detalle": _sin_secretos(dict(fuente.detalle or {})),
+            # G1.1: ruta vigilada declarada de una fuente archivo,
+            # para que Llegada/Programar la enseñen tal cual; en
+            # servidor es una ruta del servidor, no de tu disco.
+            "ruta_vigilada": self._ruta_vigilada(fuente),
+            "ruta_vigilada_texto": self._texto_ruta_vigilada(fuente),
             "tipo_archivo": fuente.tipo_archivo,
             "huella_sha256": fuente.huella_sha256,
             "columnas": _columnas_a_dicts(fuente.columnas),
@@ -3504,18 +3949,786 @@ class Servicio:
             "ultima_ejecucion": self._ultima_ejecucion_dict(proyecto_id),
         }
 
+    # -- Registro con «quién» (F7 G2, canónica B8, D6 A) -------------
+    # Quién entró, cuándo, qué exportó y qué avisos vio, firmado
+    # por la cuenta de la sesión en servidor y por «este equipo»
+    # en local, sin valores personales, sin secretos y sin IP.
+    # La actividad del proyecto se sigue enseñando una sola vez en
+    # su historial, ahora firmada; el registro estructurado la
+    # completa con los hechos que importan, sin duplicar líneas
+    # en ninguna vista. Retención 12 meses con poda declarada;
+    # la del histórico de avisos F6 (13 meses) no se toca.
+
+    def _actor_registro(self) -> ActorRegistro:
+        """Actor de los hechos de ahora: sesión, dueña o este equipo."""
+        actor = actor_registro_actual()
+        if actor is not None:
+            return actor
+        if self.cuenta_duena is not None:
+            return self.cuenta_duena
+        if self.modo_servidor:
+            return ActorRegistro(tipo=ACTOR_CUENTA)
+        return ACTOR_ESTE_EQUIPO_OBJ
+
+    def _registrar_actividad(
+        self, proyecto_id: str, texto: str, fecha: datetime,
+    ) -> None:
+        """Línea de actividad firmada por el actor de ahora (G2-11)."""
+        self.repo.registrar_actividad(
+            proyecto_id, texto, fecha, actor=self._actor_registro())
+
     def _actividad_segura(self, proyecto_id: str, texto: str, fecha: datetime) -> None:
         """Registra actividad sin tumbar lo ya hecho si el disco se llenó.
 
         La actividad es un registro, no el dato: si guardar la línea
         falla por espacio, la descarga o ejecución ya completada vale
-        igual y no se finge que falló.
+        igual y no se finge que falló. El fallo se declara al
+        listar el registro (G2-14), no se traga en silencio.
         """
         try:
-            self.repo.registrar_actividad(proyecto_id, texto, fecha)
+            self._registrar_actividad(proyecto_id, texto, fecha)
         except Exception as error:
             if not es_error_espacio(error):
                 raise
+            self._fallo_registro_declaracion = (
+                "Una línea de actividad no se pudo guardar por "
+                "falta de espacio en disco; lo ya hecho no se ha "
+                "deshecho. Libera espacio para que el registro "
+                "vuelva a guardar.")
+
+    def registrar_hecho_registro(
+        self, tipo: str, texto: str, *,
+        proyecto_id: str | None = None,
+        panel_id: str | None = None,
+        resultado: str = "hecho",
+        detalle: dict | None = None,
+        fecha: datetime | None = None,
+        objetivo_correo: str | None = None,
+    ) -> dict:
+        """Apunta un hecho en el registro con quién/cuándo/qué.
+
+        Tipo cerrado y texto llano limpio de enlaces y rutas; el
+        detalle solo admite claves sin valores ni credenciales.
+        La poda de 12 meses (D6) corre también al registrar. Si
+        guardar falla, la excepción sube: quien llama decide si
+        el acto se deshace (marca, aviso) o se declara el fallo
+        sin perder lo hecho (copia, exportación: G2-14). G5 usará
+        este mismo camino para copia probada.
+        """
+        if tipo not in TIPOS_HECHO_REGISTRO:
+            raise ValueError(
+                "Ese tipo de hecho no es del registro: no se ha "
+                "apuntado nada.")
+        if resultado not in RESULTADOS_HECHO_REGISTRO:
+            raise ValueError(
+                "El resultado del hecho tiene que ser hecho o "
+                "fallo: no se ha apuntado nada.")
+        ahora = fecha or self._ahora()
+        if ahora.tzinfo is None:
+            ahora = ahora.replace(tzinfo=UTC)
+        hecho = self.repo.guardar_hecho_registro({
+            "fecha": ahora.astimezone(UTC),
+            "actor": self._actor_registro(),
+            "tipo": tipo,
+            "texto": (
+                limpiar_texto_pasada_registro(texto)
+                if tipo == "pasada_programada"
+                else limpiar_texto_registro(texto)),
+            "proyecto_id": proyecto_id,
+            "panel_id": panel_id,
+            "objetivo_correo": (
+                limpiar_texto_registro(objetivo_correo, 320)
+                if objetivo_correo else None),
+            "resultado": resultado,
+            "detalle": limpiar_detalle_registro(detalle),
+        })
+        with contextlib.suppress(Exception):
+            self.repo.purgar_registro(
+                corte_retencion_registro(self._ahora()))
+        return hecho
+
+    def _hecho_registro_seguro(self, *args: Any, **kwargs: Any) -> None:
+        """Hecho sin tumbar lo ya hecho; el fallo se declara (G2-14)."""
+        try:
+            self.registrar_hecho_registro(*args, **kwargs)
+        except Exception:
+            self._fallo_registro_declaracion = (
+                "Un hecho no se pudo guardar en el registro; lo "
+                "ya hecho (la exportación o la copia) no se ha "
+                "perdido por eso. Revisa el espacio en disco: el "
+                "registro volverá a guardar cuando pueda.")
+
+    def _hechos_aviso_adoptados(
+        self, proyecto_id: str, ya_en_registro: set,
+    ) -> list[dict]:
+        """Visto/pospuesto F6 anteriores a G2, adoptados sin duplicar.
+
+        El registro de avisos F6 ya guardaba qué aviso, cuándo y
+        quién provisional; G2 lo adopta tal cual en la lectura,
+        sin reescribir ni duplicar la historia (G2-4). Lo que ya
+        tiene hecho propio en el registro no se repite.
+        """
+        adoptados = []
+        for evento in self.repo.listar_registro_aviso_dashboard(
+                proyecto_id):
+            tipo = {
+                "episodio_visto": "aviso_visto",
+                "resumen_visto": "aviso_visto",
+                "episodio_pospuesto": "aviso_pospuesto",
+            }.get(evento.get("tipo"))
+            if tipo is None:
+                continue
+            clave = (
+                tipo, evento.get("episodio_id"),
+                (evento.get("detalle") or {}).get("resumen_id"),
+                evento["fecha"].isoformat()
+                if isinstance(evento.get("fecha"), datetime)
+                else None)
+            if clave in ya_en_registro:
+                continue
+            quien = evento.get("quien") or ""
+            adoptados.append({
+                "id": f"f6-{evento['id']}",
+                "fecha": evento["fecha"],
+                "actor_tipo": (
+                    "este_equipo" if quien == "en este equipo"
+                    else "cuenta"),
+                "actor_cuenta_id": None,
+                "actor_correo": None,
+                "actor_rol": None,
+                "quien_original": (
+                    "este equipo" if quien == "en este equipo"
+                    else quien),
+                "tipo": tipo,
+                "texto": evento["texto"],
+                "proyecto_id": proyecto_id,
+                "panel_id": None,
+                "objetivo_correo": None,
+                "resultado": "hecho",
+                "detalle": {
+                    "episodio_id": evento.get("episodio_id"),
+                    "regla_id": evento.get("regla_id"),
+                    "resumen_id": (
+                        evento.get("detalle") or {}).get(
+                            "resumen_id"),
+                    "adoptado_de_f6": True,
+                },
+                "_orden": (evento["fecha"], 0, evento["id"]),
+            })
+        return adoptados
+
+    def listar_registro(
+        self, proyecto_id: str | None = None,
+        limite: int = LIMITE_LECTURA_REGISTRO,
+        desplazamiento: int = 0,
+    ) -> dict:
+        """Registro legible: último primero, acotado y declarado.
+
+        Con proyecto, solo sus hechos (el de otro proyecto ajeno
+        no existe en esta base y el error no confirma nada); sin
+        proyecto, todo el registro de la cuenta o del equipo
+        local. Poda de 12 meses al mirar, declarada con su
+        cuenta; total y enseñados siempre dichos (G2-13/18).
+        """
+        if proyecto_id is not None:
+            self._proyecto_o_error(proyecto_id)
+        if (not isinstance(limite, int) or isinstance(limite, bool)
+                or not 1 <= limite <= 100_000):
+            raise ValueError(
+                "El registro se lee de "
+                f"1 a {MAX_LIMITE_LECTURA_REGISTRO} hechos por "
+                "página cada "
+                "vez: pide una cantidad en ese rango.")
+        if (not isinstance(desplazamiento, int)
+                or isinstance(desplazamiento, bool)
+                or desplazamiento < 0):
+            raise ValueError(
+                "El desplazamiento del registro no puede ser "
+                "negativo.")
+        purgados = 0
+        try:
+            purgados = self.repo.purgar_registro(
+                corte_retencion_registro(self._ahora()))
+        except Exception:
+            self._fallo_registro_declaracion = (
+                "La poda del registro no se pudo hacer al mirar; "
+                "el registro se enseña tal cual está. Revisa el "
+                "espacio en disco.")
+        hechos = self.repo.listar_registro(proyecto_id)
+        for hecho in hechos:
+            fecha = hecho.get("fecha")
+            hecho["_orden"] = (
+                fecha if isinstance(fecha, datetime)
+                else datetime.min.replace(tzinfo=UTC),
+                1, hecho.get("id") or 0)
+        ya = {
+            (hecho["tipo"],
+             (hecho.get("detalle") or {}).get("episodio_id"),
+             (hecho.get("detalle") or {}).get("resumen_id"),
+             hecho["fecha"].isoformat()
+             if isinstance(hecho.get("fecha"), datetime) else None)
+            for hecho in hechos
+            if hecho.get("tipo") in ("aviso_visto", "aviso_pospuesto")}
+        corte = corte_retencion_registro(self._ahora())
+        proyectos = (
+            [proyecto_id] if proyecto_id is not None else
+            [proyecto.id for proyecto in self.repo.listar_proyectos()])
+        for pid in proyectos:
+            for adoptado in self._hechos_aviso_adoptados(pid, ya):
+                # Adoptado más viejo de 12 meses: fuera del
+                # registro G2; el histórico F6 lo conserva con
+                # su retención de 13 meses, sin mezclarlas.
+                if adoptado["fecha"] >= corte:
+                    hechos.append(adoptado)
+        hechos.sort(key=lambda hecho: hecho["_orden"], reverse=True)
+        total = len(hechos)
+        pagina = hechos[desplazamiento:desplazamiento + limite]
+        desde = None
+        for hecho in reversed(hechos):
+            if isinstance(hecho.get("fecha"), datetime):
+                desde = hecho["fecha"]
+                break
+        return {
+            "hechos": [
+                payload_hecho_registro(hecho) for hecho in pagina],
+            "total": total,
+            "ensenados": len(pagina),
+            "limite": limite,
+            "desplazamiento": desplazamiento,
+            "hay_mas": desplazamiento + len(pagina) < total,
+            "desde": desde.isoformat() if desde else None,
+            "retencion_meses": 12,
+            "purgados": purgados,
+            "declaracion": declaracion_retencion_registro(
+                desde, purgados),
+            "fallo_registro": self._fallo_registro_declaracion,
+            "orden_declarado": (
+                "Lo último primero, con su orden real aunque dos "
+                "hechos caigan en el mismo minuto; la hora que "
+                "ves es la de España peninsular. Sin valores "
+                "personales, sin contraseñas y sin direcciones "
+                "de red."),
+        }
+
+    # -- Copias y restauración local (F7 G5, D7/D8/D10) -----------------
+    # Mismo formato y validaciones que la copia de cuenta, con
+    # actor «este equipo»: un solo constructor (copias.py) y una
+    # sola validación (servidor._abrir_copia_validada), sin dos
+    # caminos que diverjan. Sin Programar: la automática es
+    # perezosa al abrir, como la foto de cierre de F4.
+
+    def _ruta_base_local(self) -> Path:
+        """Archivo SQLite local o error llano si no hay copia fiel."""
+        motor = getattr(self.repo, "motor", None)
+        url = getattr(motor, "url", None)
+        ruta_base = getattr(url, "database", None)
+        if (url is None or not str(url).startswith("sqlite")
+                or not ruta_base or ruta_base == ":memory:"):
+            raise ValueError(
+                "La copia local necesita la base de datos en un "
+                "archivo de este equipo; así no se puede hacer "
+                "una copia fiel y no se ha hecho ninguna.")
+        return Path(ruta_base)
+
+    def _datos_dir_local(self) -> Path | None:
+        """Carpeta de datos declarada, sin inventar la del home en tests."""
+        if self.datos_dir is not None:
+            return self.datos_dir
+        from etlmaster.config import obtener_config
+
+        configurado = obtener_config().datos_dir
+        return Path(configurado).expanduser() if configurado else None
+
+    def _carpeta_copias_local(self) -> Path:
+        """Dónde viven automáticas y estado en local.
+
+        En la carpeta de datos de la app (``copias/``, excluida
+        de la propia copia); sin carpeta de datos declarada,
+        junto a la base, para que el destino limpio de QA y el
+        equipo de Carmen se comporten igual sin tocar el home.
+        """
+        datos = self._datos_dir_local()
+        base = datos if datos is not None else self._ruta_base_local().parent
+        return copias_mod.asegurar_carpeta_copias(base / "copias")
+
+    def _proteger_local(self) -> None:
+        """Permisos mínimos D10 en base y carpeta de datos (best-effort)."""
+        with contextlib.suppress(Exception):
+            copias_mod.proteger(self._ruta_base_local())
+        datos = self._datos_dir_local()
+        if datos is not None and datos.is_dir():
+            copias_mod.proteger(datos)
+
+    def copia_local(self) -> bytes:
+        """Copia descargable en local sin cuentas, firmada (G5-1/4).
+
+        Mismo ZIP que la de cuenta (manifiesto «este equipo» con
+        contenido y huellas, base por API de copia SQLite
+        consistente, datos sin token de Google, R, Parquet,
+        instaladores ni copias automáticas). Sin cifrar, con el
+        aviso llano en la tarjeta y en el manifiesto (D7).
+        """
+        if self.modo_servidor:
+            raise ValueError(
+                "En modo servidor la copia es la de tu cuenta, "
+                "desde «Tu cuenta y tu copia».")
+        try:
+            datos = self._copia_local_zip()
+        except Exception as error:
+            self._hecho_registro_seguro(
+                "copia_descargada",
+                "La copia de seguridad no se pudo hacer: "
+                + copias_mod.motivo_llano(error),
+                resultado="fallo",
+                detalle={"motivo": limpiar_texto_registro(
+                    str(error), 300)})
+            raise
+        self._hecho_registro_seguro(
+            "copia_descargada",
+            "Copia de seguridad hecha y descargada (este equipo).")
+        with contextlib.suppress(Exception):
+            copias_mod.guardar_estado(
+                self._carpeta_copias_local(),
+                {"ultima_manual": self._ahora().isoformat()})
+        return datos
+
+    def _copia_local_zip(self) -> bytes:
+        from etlmaster import __version__
+        from etlmaster.servidor import _excluido_de_copia
+
+        self._proteger_local()
+        manifiesto = {
+            "formato": "etlmaster-copia-cuenta",
+            "version_formato": 1,
+            "version_app": __version__,
+            "cuenta_id": None,
+            "correo": "este equipo",
+            "creada_en": self._ahora().astimezone(UTC).isoformat(),
+            "registro": {
+                "viaja": True,
+                "declaracion": (
+                    "El registro de tus proyectos viaja en esta "
+                    "copia y vuelve tal cual al restaurarla."),
+            },
+            "avisos": {
+                "viajan": True,
+                "declaracion": (
+                    "Los avisos de tus proyectos viajan en esta "
+                    "copia de este equipo."),
+            },
+        }
+        return copias_mod.construir_zip_copia(
+            self._ruta_base_local(), self._datos_dir_local(),
+            manifiesto, _excluido_de_copia)
+
+    def estado_copia_local(
+        self, *, automatica_si_toca: bool = True,
+    ) -> dict:
+        """Estado verdadero de la copia local para Ajustes (G5-5/6/10).
+
+        Al abrir la app la interfaz pide este estado sin bloquear
+        el trabajo; si la última automática supera 24 h se hace
+        en ese momento (D7 perezosa). Con la aplicación cerrada
+        no se promete nada y la tarjeta lo declara.
+        """
+        if self.modo_servidor:
+            raise ValueError(
+                "En modo servidor el estado de la copia es el "
+                "de tu cuenta.")
+        if automatica_si_toca:
+            self.copia_automatica_local_si_toca()
+        datos = self._datos_dir_local()
+        donde = (
+            "en la carpeta de copias de la carpeta de datos de "
+            "ETLMaster, en este equipo" if datos is not None else
+            "en la carpeta «copias» junto a tus datos, en este equipo")
+        return copias_mod.payload_estado(
+            self._carpeta_copias_local(), donde=donde)
+
+    def copia_automatica_local_si_toca(self) -> dict:
+        """Automática perezosa local D7, firmada «este equipo»."""
+        if self.modo_servidor:
+            raise ValueError(
+                "En modo servidor la copia automática es la de "
+                "tu cuenta.")
+        carpeta = self._carpeta_copias_local()
+        ahora = self._ahora()
+        if not copias_mod.toca_automatica(
+                copias_mod.leer_estado(carpeta), ahora):
+            return {"hecha": False, "tocaba": False}
+        if self._ejecuciones_en_curso or self._actualizaciones_en_curso:
+            # Consistente igualmente por API SQLite, pero no se
+            # mezcla con trabajo en curso: se declara y la
+            # próxima apertura lo reintenta (G5-13).
+            return {"hecha": False, "tocaba": True,
+                    "fallo": "hay trabajo en curso; se hará al "
+                             "volver a abrir ETLMaster."}
+
+        def registrar(bien: bool, motivo: str) -> None:
+            if bien:
+                self._hecho_registro_seguro(
+                    "copia_hecha",
+                    "Copia de seguridad automática hecha al abrir "
+                    "ETLMaster (la anterior tenía más de 24 horas).",
+                    detalle={"automatica": True})
+            else:
+                self._hecho_registro_seguro(
+                    "copia_hecha",
+                    "La copia automática no se pudo hacer: " + motivo,
+                    resultado="fallo",
+                    detalle={"automatica": True, "motivo": motivo})
+
+        return copias_mod.hacer_automatica_si_toca(
+            carpeta, self._copia_local_zip, ahora,
+            registrar=registrar)
+
+    def probar_restauracion_local(
+        self, contenido: bytes, *, max_bytes: int,
+    ) -> dict:
+        """Prueba una copia local sin tocar lo vivo (G5-9).
+
+        Misma validación que restaurar, temporal limpio borrado
+        siempre, cuentas declaradas contrastadas y fecha de la
+        prueba guardada para la tarjeta. Éxito o fallo firmados
+        «este equipo»; si está dañada, lo vivo queda intacto.
+        """
+        if self.modo_servidor:
+            raise ValueError(
+                "En modo servidor la prueba es la de la copia "
+                "de tu cuenta.")
+        from etlmaster.servidor import probar_copia_contenido
+
+        try:
+            resultado = probar_copia_contenido(
+                contenido, max_bytes=max_bytes,
+                correo_esperado=None)
+        except Exception as error:
+            self._hecho_registro_seguro(
+                "copia_probada",
+                "La prueba de restauración no ha pasado: "
+                + copias_mod.motivo_llano(error),
+                resultado="fallo",
+                detalle={"motivo": limpiar_texto_registro(
+                    str(error), 300)})
+            raise
+        self._hecho_registro_seguro(
+            "copia_probada",
+            "Restauración probada sin tocar lo vivo: la copia"
+            + (f" del {resultado['creada_en']}"
+               if resultado.get("creada_en") else "")
+            + f" se abre con {resultado['proyectos']} "
+            f"proyecto(s) y {resultado['paneles']} panel(es).")
+        with contextlib.suppress(Exception):
+            copias_mod.guardar_estado(
+                self._carpeta_copias_local(),
+                {"ultima_prueba": self._ahora().isoformat()})
+        return resultado
+
+    @_con_cerrojo
+    def restaurar_copia_local(
+        self, contenido: bytes, *, max_bytes: int,
+    ) -> dict:
+        """Restaura una copia local sobre lo vivo, validada entera antes.
+
+        Misma validación que en servidor (manifiesto, «este
+        equipo», rutas, tamaño, huellas y base abierta de verdad
+        en staging) sin tocar nada si algo falla. Al sustituir:
+        programador parado, base y datos apartados como red de
+        seguridad, lo que no viaja (token de Google, R, Parquet,
+        copias automáticas y estado) preservado, y si el servicio
+        no arranca sobre lo restaurado se vuelve a lo anterior
+        entero. La confirmación que enseña qué se sustituye la
+        pide la interfaz antes de llamar (G5-12).
+        """
+        if self.modo_servidor:
+            raise ValueError(
+                "En modo servidor se restaura la copia de tu "
+                "cuenta, desde «Tu cuenta y tu copia».")
+        if self._ejecuciones_en_curso or self._actualizaciones_en_curso:
+            raise ValueError(
+                "Se está ejecutando o actualizando algo: espera a "
+                "que termine para restaurar la copia. No se ha "
+                "tocado nada.")
+        try:
+            resultado = self._restaurar_copia_local_validada(
+                contenido, max_bytes=max_bytes)
+        except Exception as error:
+            self._hecho_registro_seguro(
+                "copia_restaurada",
+                "La restauración no se ha hecho: "
+                + copias_mod.motivo_llano(error),
+                resultado="fallo",
+                detalle={"motivo": limpiar_texto_registro(
+                    str(error), 300)})
+            raise
+        texto = (
+            "Copia de seguridad restaurada"
+            + (f" (copia del {resultado.get('creada_en')})"
+               if resultado.get("creada_en") else "")
+            + f": {resultado.get('proyectos', 0)} proyecto(s).")
+        self._hecho_registro_seguro("copia_restaurada", texto)
+        with contextlib.suppress(Exception):
+            copias_mod.guardar_estado(
+                self._carpeta_copias_local(),
+                {"ultima_restauracion": self._ahora().isoformat()})
+        resultado["reconectar"] = copias_mod.DECLARACION_RECONECTAR
+        resultado["mensaje"] = (
+            "Copia restaurada. " + copias_mod.DECLARACION_RECONECTAR)
+        return resultado
+
+    def _restaurar_copia_local_validada(
+        self, contenido: bytes, *, max_bytes: int,
+    ) -> dict:
+        import os
+        import shutil
+
+        from etlmaster.persistencia import crear_repositorio
+        from etlmaster.servidor import (
+            _PRESERVADOS_RESTAURAR,
+            GestorServidor,
+            _archivos_datos_admitidos,
+            _excluido_de_copia,
+        )
+
+        ruta_base = self._ruta_base_local()
+        datos_dir = self._datos_dir_local()
+        archivo, nombres, manifiesto, _recreada = (
+            GestorServidor._abrir_copia_validada(
+                contenido, max_bytes=max_bytes,
+                correo_esperado=None))
+        carpeta_estado = self._carpeta_copias_local()
+        staging = carpeta_estado / ".restaurando"
+        if staging.exists():
+            shutil.rmtree(staging)
+        try:
+            staging.mkdir(parents=True)
+        except OSError:
+            raise ValueError(
+                "No se puede restaurar ahora: la carpeta de copias "
+                "no se puede usar como carpeta; revisa que en su "
+                "sitio no haya otra cosa. No se ha tocado nada."
+            ) from None
+        copias_mod.proteger(staging)
+        programador_vivo = bool(
+            self._hilo_programador is not None
+            and self._hilo_programador.is_alive())
+        try:
+            (staging / "etlmaster.db").write_bytes(
+                archivo.read("etlmaster.db"))
+            GestorServidor._validar_base_copia(staging / "etlmaster.db")
+            # Contenido declarado (G5-11): restaurar valida igual
+            # que probar, entero y antes de tocar nada vivo.
+            motivo = copias_mod.verificar_contenido_declarado(
+                manifiesto, staging / "etlmaster.db",
+                _archivos_datos_admitidos(nombres))
+            if motivo:
+                raise ValueError(motivo)
+            datos_nuevos = staging / "datos"
+            datos_nuevos.mkdir()
+            if datos_dir is not None:
+                raiz_datos = datos_nuevos.resolve()
+                for nombre in nombres:
+                    if not nombre.startswith("datos/") or nombre.endswith("/"):
+                        continue
+                    relativa = Path(
+                        *nombre.removeprefix("datos/").split("/"))
+                    if _excluido_de_copia(relativa):
+                        continue
+                    destino = datos_nuevos / relativa
+                    if raiz_datos not in destino.resolve().parents:
+                        raise ValueError(
+                            "La copia contiene rutas no admitidas.")
+                    destino.parent.mkdir(parents=True, exist_ok=True)
+                    with destino.open("xb") as salida:
+                        salida.write(archivo.read(nombre))
+            # El registro no retrocede (como el central en
+            # servidor): los hechos posteriores a la copia que
+            # ya ocurrieron en lo vivo se conservan y se
+            # reinsertan tras restaurar, sin duplicar.
+            hechos_posteriores = []
+            creada_en = manifiesto.get("creada_en") or ""
+            with contextlib.suppress(Exception):
+                import sqlite3 as _sqlite3
+
+                conexion_viva = _sqlite3.connect(
+                    f"file:{ruta_base}?mode=ro", uri=True)
+                conexion_viva.row_factory = _sqlite3.Row
+                try:
+                    hechos_posteriores = [
+                        dict(fila) for fila in conexion_viva.execute(
+                            "SELECT fecha, actor_tipo, "
+                            "actor_cuenta_id, actor_correo, "
+                            "actor_rol, tipo, texto, proyecto_id, "
+                            "panel_id, resultado, detalle_json "
+                            "FROM registro WHERE fecha >= ? "
+                            "ORDER BY id", (creada_en,))]
+                finally:
+                    conexion_viva.close()
+            # Sustitución con red de seguridad, como en servidor.
+            anterior = staging / "base-anterior.db"
+            datos_anteriores = staging / "datos-anteriores"
+            preservados = staging / "preservados"
+            preservados.mkdir()
+            self.detener_programador()
+            self.suspendido = True
+            repo_anterior = self.repo
+            base_reemplazada = False
+            datos_apartados = False
+            datos_nuevos_puestos = False
+            try:
+                repo_anterior.cerrar()
+                if ruta_base.exists():
+                    shutil.copy2(ruta_base, anterior)
+                if (datos_dir is not None and datos_dir.exists()
+                        and not datos_dir.is_symlink()):
+                    for nombre_preservado in (
+                            "google_token.json", *_PRESERVADOS_RESTAURAR):
+                        if (nombre_preservado == "copias"
+                                and carpeta_estado.parent == datos_dir):
+                            # Se queda donde está: el staging de
+                            # esta restauración vive dentro.
+                            continue
+                        origen = datos_dir / nombre_preservado
+                        if origen.exists() or origen.is_symlink():
+                            shutil.move(
+                                str(origen),
+                                str(preservados / nombre_preservado))
+                    # La carpeta de copias puede vivir dentro de
+                    # datos: si staging está dentro, no se aparta
+                    # la carpeta entera (se llevaría el staging).
+                    if carpeta_estado.parent == datos_dir:
+                        for hijo in list(datos_dir.iterdir()):
+                            if hijo.name in ("copias",):
+                                continue
+                            destino_hijo = datos_anteriores / hijo.name
+                            datos_anteriores.mkdir(exist_ok=True)
+                            shutil.move(str(hijo), str(destino_hijo))
+                        datos_apartados = True
+                    else:
+                        shutil.move(str(datos_dir), str(datos_anteriores))
+                        datos_apartados = True
+                os.replace(staging / "etlmaster.db", ruta_base)
+                base_reemplazada = True
+                for sufijo in ("-wal", "-shm"):
+                    Path(f"{ruta_base}{sufijo}").unlink(missing_ok=True)
+                copias_mod.proteger(ruta_base)
+                if datos_dir is not None:
+                    if carpeta_estado.parent == datos_dir:
+                        for hijo in list(datos_nuevos.iterdir()):
+                            shutil.move(
+                                str(hijo), str(datos_dir / hijo.name))
+                    else:
+                        shutil.move(str(datos_nuevos), str(datos_dir))
+                    datos_nuevos_puestos = True
+                    for preservado in list(preservados.iterdir()):
+                        destino = datos_dir / preservado.name
+                        if destino.exists() or destino.is_symlink():
+                            if destino.is_dir() and not destino.is_symlink():
+                                shutil.rmtree(destino)
+                            else:
+                                destino.unlink()
+                        shutil.move(str(preservado), str(destino))
+                    if (datos_dir / "google_token.json").is_file():
+                        copias_mod.proteger(
+                            datos_dir / "google_token.json")
+                    copias_mod.proteger(datos_dir)
+                self.repo = crear_repositorio(f"sqlite:///{ruta_base}")
+                proyectos = len(self.repo.listar_proyectos())
+                if hechos_posteriores:
+                    existentes = {
+                        (h["fecha"].isoformat()
+                         if hasattr(h.get("fecha"), "isoformat")
+                         else h.get("fecha"),
+                         h.get("tipo"), h.get("texto"))
+                        for h in self.repo.listar_registro(
+                            limite=100000)}
+                    for hecho in hechos_posteriores:
+                        clave_hecho = (
+                            hecho.get("fecha"), hecho.get("tipo"),
+                            hecho.get("texto"))
+                        if clave_hecho in existentes:
+                            continue
+                        with contextlib.suppress(Exception):
+                            detalle_hecho = json.loads(
+                                hecho.pop("detalle_json", "{}")
+                                or "{}")
+                            hecho["detalle"] = (
+                                detalle_hecho if isinstance(
+                                    detalle_hecho, dict) else {})
+                            hecho["fecha"] = datetime.fromisoformat(
+                                hecho["fecha"])
+                            self.repo.guardar_hecho_registro(hecho)
+                self._cache_cargas.clear()
+                self._cache_panel.clear()
+                self._ultima_actualizacion.clear()
+            except Exception:
+                # Detalle técnico al registro del proceso, nunca
+                # a la pantalla: Carmen ve el llano de abajo.
+                import logging
+                import traceback
+
+                logging.getLogger(__name__).warning(
+                    "Restaurar copia local falló a mitad:\n%s",
+                    traceback.format_exc())
+                # Volver a lo anterior entero: base, datos y repo.
+                with contextlib.suppress(Exception):
+                    self.repo.cerrar()
+                try:
+                    if datos_dir is not None and datos_nuevos_puestos:
+                        if carpeta_estado.parent == datos_dir:
+                            for hijo in list(datos_dir.iterdir()):
+                                if hijo.name == "copias":
+                                    continue
+                                if hijo.is_dir() and not hijo.is_symlink():
+                                    shutil.rmtree(hijo)
+                                else:
+                                    hijo.unlink()
+                        elif datos_dir.exists():
+                            shutil.rmtree(datos_dir)
+                    if datos_dir is not None and datos_apartados \
+                            and datos_anteriores.exists():
+                        if carpeta_estado.parent == datos_dir:
+                            datos_dir.mkdir(parents=True, exist_ok=True)
+                            for hijo in list(datos_anteriores.iterdir()):
+                                shutil.move(
+                                    str(hijo), str(datos_dir / hijo.name))
+                        else:
+                            shutil.move(
+                                str(datos_anteriores), str(datos_dir))
+                    if datos_dir is not None and datos_dir.exists():
+                        for preservado in list(preservados.iterdir()):
+                            destino = datos_dir / preservado.name
+                            if destino.exists() or destino.is_symlink():
+                                if destino.is_dir() \
+                                        and not destino.is_symlink():
+                                    shutil.rmtree(destino)
+                                else:
+                                    destino.unlink()
+                            shutil.move(str(preservado), str(destino))
+                    if base_reemplazada and anterior.exists():
+                        shutil.copy2(anterior, ruta_base)
+                        for sufijo in ("-wal", "-shm"):
+                            Path(f"{ruta_base}{sufijo}").unlink(
+                                missing_ok=True)
+                except OSError:
+                    pass
+                self.repo = crear_repositorio(f"sqlite:///{ruta_base}")
+                raise ValueError(
+                    "No se ha podido restaurar la copia y se ha "
+                    "conservado lo que había. Inténtalo de nuevo."
+                ) from None
+            finally:
+                self.suspendido = False
+                if programador_vivo:
+                    self.iniciar_programador()
+            return {
+                "restaurada": True,
+                "proyectos": proyectos,
+                "creada_en": manifiesto.get("creada_en") or "",
+            }
+        finally:
+            if staging.exists():
+                shutil.rmtree(staging, ignore_errors=True)
 
     def _comprobar_no_ejecutando(self, proyecto_id: str) -> None:
         """Bloquea cambios ejecutables mientras se ejecuta.
@@ -3717,8 +4930,25 @@ class Servicio:
             "aviso_espacio": aviso_espacio,
         }
 
+    @staticmethod
+    def _resumen_registro_en_curso(alcance: dict) -> str:
+        """Resumen inicial en llano de una ejecución que arranca."""
+        return (
+            "Ejecutando la transformación…"
+            if alcance["tipo"] == "completa"
+            else f"Ejecutando {alcance['tipo']} «{alcance['nodo_nombre']}»…"
+        )
+
     def _registro_en_curso(self, alcance: dict) -> dict[str, Any]:
         """Registro vivo de progreso de una ejecución que arranca.
+
+        Único nacimiento del registro de una ejecución propia
+        (manual, «Actualizar ahora», pasada programada o prueba):
+        aquí se le asigna ya el id que tendrá su fila de ejecución
+        al guardarse y se da de alta como propia en curso (G3.2,
+        relevo por id). Quien retira el registro al terminar —en
+        su ``finally``, también con excepción— da ese id de baja
+        con ``_baja_ejecucion_propia``.
 
         Args:
             alcance: alcance ya validado o el de la completa.
@@ -3726,20 +4956,19 @@ class Servicio:
         Returns:
             Dict mutable que el hilo actualiza paso a paso.
         """
-        return {
+        registro = {
+            "ejecucion_id": _nuevo_id(),
             "iniciada_en": self._ahora().isoformat(),
             "paso_actual": 0,
             "pasos_total": 0,
             "paso_nombre": "",
-            "resumen": (
-                "Ejecutando la transformación…"
-                if alcance["tipo"] == "completa"
-                else f"Ejecutando {alcance['tipo']} «{alcance['nodo_nombre']}»…"
-            ),
+            "resumen": self._resumen_registro_en_curso(alcance),
             "registro": [],
             "alcance": alcance,
             "detener": threading.Event(),
         }
+        self._alta_ejecucion_propia(registro)
+        return registro
 
     def ejecutar_transformacion(
         self,
@@ -3813,30 +5042,82 @@ class Servicio:
                     self._ejecuciones_en_curso[proyecto_id] = registro_en_curso
                 else:
                     registro_en_curso["alcance"] = alcance
-                    registro_en_curso["resumen"] = self._registro_en_curso(alcance)["resumen"]
+                    registro_en_curso["resumen"] = (
+                        self._resumen_registro_en_curso(alcance))
             plan = self._plan_ejecucion(proyecto_id, hasta_nodo_id, desde_nodo_id)
             resultado = self._ejecutar_transformacion_interna(
                 proyecto_id, registro_en_curso, plan)
-            # F4 G5: tras ejecutar se comprueba la foto de cierre
-            # (perezosa, idempotente, fecha real declarada). Solo
-            # ejecución completa terminada y nunca desde Programar:
-            # su módulo y su comportamiento no se tocan en F4.
+            # F4 G5 + G1.2: tras ejecutar completo y bien se
+            # comprueba la foto de cierre (perezosa, idempotente,
+            # fecha real declarada, retención 13 meses), también
+            # en la pasada programada buena y en esa misma pasada:
+            # retirar la exclusión de Programar no duplica foto ni
+            # fecha atrás, porque la comprobación ya es idempotente
+            # por panel y periodo. Si la ejecución no termina bien
+            # no hay foto ni avisos con cifras viejas fingiendo
+            # cierre nuevo (G1.2 matriz 7).
             ejecucion = resultado.get("ejecucion") or {}
-            if not _desde_programacion \
-                    and alcance.get("tipo") == "completa" \
+            if alcance.get("tipo") == "completa" \
                     and ejecucion.get("estado") == "completada":
+                # Sin panel guardado no hay foto que comprobar
+                # (corrección QA G1.2 p3, 0.11.237): consta en el
+                # resultado para que el historial y la línea de
+                # registro digan eso, y no «periodo sigue abierto
+                # o ya estaba guardada» ni «foto comprobada».
+                try:
+                    resultado["fotos_cierre_sin_panel"] = not any(
+                        panel.get("guardado", True)
+                        and panel.get("id") != "por-defecto"
+                        for panel in (
+                            self._panel_dashboard_dict(panel)
+                            for panel in
+                            self.repo.listar_paneles_dashboard(
+                                proyecto_id)))
+                except Exception:
+                    resultado["fotos_cierre_sin_panel"] = False
                 try:
                     creadas = self.comprobar_fotos_cierre(proyecto_id)
                 except Exception:
                     creadas = []
+                    resultado["fotos_cierre_declaracion"] = (
+                        "No se ha podido comprobar la foto de cierre "
+                        "en esta pasada; se comprobará al entrar en "
+                        "el Dashboard, con su fecha real de toma.")
                 if creadas:
                     resultado["fotos_historicas_creadas"] = creadas
+                # F6 G2 (D3) + G1.2: tras ejecutar completo se
+                # comprueban los avisos con los datos ya guardados,
+                # en la misma pasada declarada, también la
+                # programada: episodios sin duplicar y fecha real
+                # de comprobación, sin fechar atrás.
+                try:
+                    resultado["avisos_evaluados"] = \
+                        self.evaluar_avisos_dashboard(
+                            proyecto_id,
+                            "tras la pasada programada"
+                            if _desde_programacion else
+                            "tras «Actualizar ahora»"
+                            if _desde_actualizacion else
+                            "tras ejecutar la transformación")
+                except Exception:
+                    resultado["avisos_evaluados"] = {
+                        "comprobaciones": [], "episodios_abiertos": [],
+                        "cambios": [], "fallo_interno": True,
+                        "declaracion": (
+                            "No se han podido comprobar los avisos en "
+                            "esta pasada; se comprobarán al entrar en "
+                            "el Dashboard, con su fecha real de "
+                            "comprobación.")}
             return resultado
         finally:
+            # Baja por id también con excepción (G3.2): la ejecución
+            # propia ya no está en curso y un relevo posterior no
+            # debe excluir su id ni dejar el proyecto bloqueado.
             if registro_en_curso is not None:
                 with self._cerrojo_ejecucion:
                     if self._ejecuciones_en_curso.get(proyecto_id) is registro_en_curso:
                         self._ejecuciones_en_curso.pop(proyecto_id, None)
+                self._baja_ejecucion_propia(registro_en_curso)
 
     def iniciar_ejecucion(
         self,
@@ -3905,7 +5186,20 @@ class Servicio:
                 )
 
         hilo = threading.Thread(target=trabajar, name=f"ejecucion-{proyecto_id}", daemon=True)
-        hilo.start()
+        try:
+            hilo.start()
+        except Exception:
+            # Sin hilo no hay ejecución propia en curso: se retira
+            # el registro y se da de baja su id (G3.2), para no
+            # dejar el proyecto bloqueado como «en curso».
+            with self._cerrojo_ejecucion:
+                if self._ejecuciones_en_curso.get(proyecto_id) is registro_en_curso:
+                    self._ejecuciones_en_curso.pop(proyecto_id, None)
+            self._baja_ejecucion_propia(registro_en_curso)
+            raise ValueError(
+                "No se ha podido arrancar la ejecución; el proyecto "
+                "no queda bloqueado. Inténtalo de nuevo."
+            ) from None
         return self.estado_ejecucion(proyecto_id)
 
     def detener_ejecucion(self, proyecto_id: str) -> dict:
@@ -3928,18 +5222,30 @@ class Servicio:
             en_curso["resumen"] = "Deteniendo tras el paso en curso…"
         return self.estado_ejecucion(proyecto_id)
 
-    # -- Programación automática (0.10.55) ------------------------------
+    # -- Programación automática (0.10.55; G1.1 en 0.11.226) ------------
     # Pestaña «6 · Programar», después de Informes. Una programación
-    # repite la ejecución completa del proyecto a su hora del
-    # sistema (0.10.62: la zona del equipo donde corre ETLMaster,
-    # detectada en el servidor y declarada en la pestaña),
-    # igual que pulsar «Ejecutar transformación»: recalcula las
-    # salidas guardadas y no envía nada fuera ni exporta a ningún
-    # sitio, así que respeta los permisos ya dados y no pide ninguno
-    # nuevo. Solo funciona con la aplicación en marcha: el hilo
-    # programador vive en este proceso y la pestaña lo declara. Lo
-    # que tocaba con la aplicación cerrada queda en el historial como
-    # omitido con su motivo, nunca se finge que se ejecutó.
+    # trae primero TODAS las fuentes necesarias del proyecto (las
+    # conectadas en el lienzo; si no hay flujo, todas: directas desde
+    # lo guardado y archivos desde su ruta vigilada declarada, el
+    # Excel renovado en la misma carpeta con el mismo nombre) y solo
+    # si todo llega registra las cargas y ejecuta el proyecto entero
+    # a su hora del sistema (0.10.62). Pasada completa o nada (D4):
+    # si cualquier fuente necesaria falla o no se puede traer sola
+    # (archivo sin ruta, foto, BD con contraseña, sin conexión,
+    # corrupto, eliminado, columnas incompatibles) no se registra
+    # ninguna carga nueva, no se ejecuta y no se pisan las últimas
+    # cifras; queda historial con_error en llano, aviso persistente
+    # en el proyecto y notificación del sistema best-effort, nunca
+    # correo (D10). G2.2: si la programación declara carpeta
+    # destino, tras la pasada buena deja ahí el resultado de una
+    # salida como archivo fechado que nunca pisa (CSV/Excel/HTML
+    # de F5, personales ocultos por defecto); sin destino no sale
+    # nada fuera. Solo funciona con la
+    # aplicación abierta, el programador en segundo plano local o el
+    # servidor en marcha (G3.1/G3.2): un solo programador por base y
+    # la pestaña lo declara. Lo que tocaba sin ninguno en marcha
+    # queda en el historial como omitido con su motivo, nunca se
+    # finge que se ejecutó.
 
     def _zona_programar(self):
         """Zona de Programar: la inyectada o la del sistema, al momento."""
@@ -3995,6 +5301,21 @@ class Servicio:
             ),
             "resumen": ejecucion.resumen,
             "error": ejecucion.error,
+            "destino_archivo": ejecucion.destino_archivo,
+            "destino_error": ejecucion.destino_error,
+            # G1.2: el historial se lee por pasos en llano (qué se
+            # trajo, qué no, qué falló, ejecución, foto y avisos);
+            # viajan como líneas del resumen/error ya guardado.
+            "pasos": [
+                linea for linea in (
+                    ejecucion.resumen or ejecucion.error or ""
+                ).split("\n") if linea.strip()
+            ],
+            "terminada_texto": (
+                texto_instante(
+                    ejecucion.terminada_en, zona or self._zona_programar())
+                if ejecucion.terminada_en else None
+            ),
         }
 
     def _programacion_dict(self, programacion: Programacion) -> dict:
@@ -4008,6 +5329,7 @@ class Servicio:
             "nombre": programacion.nombre,
             "frecuencia": horario.frecuencia,
             "hora": horario.hora_texto,
+            "horas": horario.horas_texto,
             "dia_semana": horario.dia_semana,
             "dia_mes": horario.dia_mes,
             "descripcion": horario.descripcion(zona),
@@ -4022,62 +5344,2302 @@ class Servicio:
             "ultima_texto": (
                 texto_instante(programacion.ultima_en, zona) if programacion.ultima_en else None
             ),
+            "destino": self._destino_dict(programacion),
+            "destino_texto": self._texto_destino(programacion),
             "historial": [self._ejecucion_programada_dict(e, zona) for e in historial],
         }
 
+    # -- G2.2: destino carpeta tras la pasada buena (D1 +carpeta) ------
+    # Declarado por programación: carpeta + salida + formato de F5
+    # (CSV, Excel o HTML congelado), personales ocultos por defecto
+    # como en F5 e incluirlos solo por decisión expresa declarada.
+    # Archivo fechado que nunca pisa el anterior, escritura atómica
+    # (temporal en la misma carpeta y enlace/renombrado al terminar)
+    # y dónde quedó en historial y registro. Si la pasada falla o se
+    # omite no se deja archivo nuevo ni se pisa el bueno; si la
+    # carpeta desaparece, no hay permiso o falta disco, las cifras
+    # buenas quedan pero la entrega no se finge: error en llano,
+    # aviso persistente y notificación, nunca correo (D10).
+
+    _FORMATOS_DESTINO_TEXTO = {
+        "csv": "CSV", "xlsx": "Excel", "html": "HTML congelado"}
+
+    def _texto_destino(self, programacion: Programacion) -> str:
+        """Destino declarado en llano, o que no hay destino."""
+        destino = programacion.destino
+        if destino is None:
+            return (
+                "Sin carpeta destino: el resultado queda solo dentro "
+                "de ETLMaster y no se deja ningún archivo fuera.")
+        salida = self.repo.obtener_salida(destino.salida_id)
+        nombre_salida = (
+            self._nombre_visible_salida(
+                programacion.proyecto_id, salida)
+            if salida is not None
+            and salida.proyecto_id == programacion.proyecto_id
+            else "una salida que ya no existe en este proyecto")
+        donde = (
+            "en el servidor (no es una carpeta del disco de tu equipo)"
+            if self.modo_servidor else "en este equipo")
+        personales = (
+            "con los datos personales incluidos, porque así lo "
+            "declaraste expresamente en esta programación: quien "
+            "abra la carpeta los verá"
+            if destino.incluir_personales else
+            "con los datos personales ocultos como en «Exportar» "
+            "del Dashboard")
+        return (
+            f"Tras cada pasada buena dejará el resultado de "
+            f"«{nombre_salida}» en {self._FORMATOS_DESTINO_TEXTO[destino.formato]} "
+            f"en la carpeta {donde}: {destino.carpeta}, como archivo "
+            f"fechado que nunca pisa el anterior, {personales}. Si "
+            "la pasada falla o se omite, no dejará ningún archivo "
+            "nuevo ni pisará el bueno.")
+
+    def _destino_dict(self, programacion: Programacion) -> dict | None:
+        """Destino listo para la interfaz, con su texto en llano."""
+        destino = programacion.destino
+        if destino is None:
+            return None
+        salida = self.repo.obtener_salida(destino.salida_id)
+        return {
+            "carpeta": destino.carpeta,
+            "salida_id": destino.salida_id,
+            "salida_nombre": (
+                self._nombre_visible_salida(
+                    programacion.proyecto_id, salida)
+                if salida is not None
+                and salida.proyecto_id == programacion.proyecto_id
+                else None),
+            "formato": destino.formato,
+            "formato_texto": self._FORMATOS_DESTINO_TEXTO[destino.formato],
+            "incluir_personales": destino.incluir_personales,
+            "texto": self._texto_destino(programacion),
+        }
+
+    # Carpetas/archivos internos de la cuenta en servidor que una
+    # ruta vigilada o una carpeta destino nunca pueden tocar aunque
+    # vivan dentro de datos/: el token de Google es una credencial
+    # (leerlo como fuente lo filtraría a las cifras) y R/Parquet/
+    # copias son maquinaria de la cuenta, no datos de Carmen.
+    _RESERVADOS_CUENTA_SERVIDOR = frozenset({
+        "google_token.json", "llaves_cifradas.json", "r",
+        "r-paquetes", "tmp-r", "parquet", "copias"})
+
+    def _dentro_cuenta_servidor(self, camino: Path) -> bool:
+        """Ruta contenida en datos/ de la cuenta y fuera de reservados.
+
+        Cerrado sin carpeta de cuenta. La comparación va sobre la
+        ruta resuelta: un enlace simbólico dentro de la cuenta que
+        apunta fuera (a otra cuenta o a cuentas.db) no entra, y
+        tampoco uno que apunta al token o a la maquinaria interna.
+        Un enlace duro no se ve al resolver (mismo archivo, otro
+        nombre inocente): si el archivo tiene más de un nombre,
+        todos sus nombres tienen que constar dentro de datos/ y
+        fuera de los reservados, contados por inode; si falta
+        alguno, hay un nombre fuera (el token, la base de la
+        cuenta, cuentas.db, otra cuenta o un archivo externo del
+        servidor) y no entra (G3.1 correcciones 0.11.246/247). Un
+        enlace duro entre datos de la propia cuenta sí entra:
+        todos sus nombres están dentro y se puede comprobar.
+        """
+        if self.datos_dir is None:
+            return False
+        try:
+            base = self.datos_dir.resolve()
+            resuelta = camino.resolve()
+            relativa = resuelta.relative_to(base)
+        except (OSError, RuntimeError, ValueError):
+            return False
+        partes = relativa.parts
+        if partes and partes[0].casefold() in \
+                self._RESERVADOS_CUENTA_SERVIDOR:
+            return False
+        # También el cerrojo y los temporales del almacén de
+        # llaves («llaves_cifradas.json.lock», «….tmp»).
+        if any(parte.casefold() == "google_token.json"
+               or parte.casefold().startswith("llaves_cifradas.json")
+               for parte in partes):
+            return False
+        return not self._enlace_duro_con_nombre_fuera(base, resuelta)
+
+    def _enlace_duro_con_nombre_fuera(
+            self, base: Path, resuelta: Path) -> bool:
+        """¿El archivo tiene algún nombre fuera de los datos?
+
+        Solo un archivo regular con más de un enlace puede
+        tenerlo; sin enlaces duros no se recorre nada. En vez de
+        enumerar lo prohibido (reservados de esta cuenta y de
+        las hermanas, la base de la cuenta, cuentas.db y
+        cualquier archivo externo, que no es enumerable), se
+        cuentan por inode los nombres del archivo dentro de
+        datos/ y fuera de los reservados: si son tantos como
+        enlaces tiene, todos sus nombres son datos de la cuenta
+        y entra; si falta alguno, ese nombre vive fuera —sea
+        cual sea— y no entra (G3.1 corrección 0.11.247, parcial
+        p4 de la QA de 0.11.246). Los enlaces simbólicos no
+        cuentan como nombre ni se siguen, y lo que no se puede
+        recorrer no cuenta: cerrado ante la duda. Si el camino
+        aún no existe no hay inode que comparar: quien llama ya
+        lo dice en llano.
+        """
+        try:
+            propio = resuelta.stat()
+        except FileNotFoundError:
+            return False
+        except OSError:
+            return True
+        if not stat.S_ISREG(propio.st_mode) \
+                or propio.st_nlink < 2 or not propio.st_ino:
+            return False
+        identidad = (propio.st_dev, propio.st_ino)
+        nombres_dentro = 0
+        for carpeta, subcarpetas, archivos in os.walk(base):
+            if Path(carpeta) == base:
+                # La maquinaria interna no es datos: un nombre
+                # dentro de copias/, r/ o parquet no cuenta, así
+                # que un enlace a un archivo suyo queda fuera.
+                subcarpetas[:] = [
+                    nombre for nombre in subcarpetas
+                    if nombre.casefold()
+                    not in self._RESERVADOS_CUENTA_SERVIDOR]
+            # Un enlace simbólico a una carpeta no se sigue: sus
+            # archivos no son nombres dentro de datos/.
+            subcarpetas[:] = [
+                nombre for nombre in subcarpetas
+                if not os.path.islink(os.path.join(carpeta, nombre))]
+            for archivo in archivos:
+                if archivo.casefold() == "google_token.json" or \
+                        archivo.casefold().startswith(
+                            "llaves_cifradas.json"):
+                    continue
+                with contextlib.suppress(OSError):
+                    estado = os.lstat(os.path.join(carpeta, archivo))
+                    if stat.S_ISREG(estado.st_mode) \
+                            and (estado.st_dev, estado.st_ino) \
+                            == identidad:
+                        nombres_dentro += 1
+                        if nombres_dentro >= propio.st_nlink:
+                            return False
+        return True
+
+    def _comprobar_carpeta_destino(
+            self, carpeta: str, *, al_entregar: bool = False) -> Path:
+        """Carpeta destino válida ahora, o error en llano.
+
+        Ruta completa siempre; en servidor, carpeta del servidor
+        contenida en la de la cuenta (sin carpeta de cuenta no se
+        acepta ninguna, cerrado como la ruta vigilada). Al declarar
+        tiene que existir y admitir escritura (se prueba con un
+        temporal que se retira); al entregar se vuelve a comprobar
+        todo, porque la carpeta pudo desaparecer o cambiar.
+        """
+        donde = "del servidor" if self.modo_servidor else "de este equipo"
+        limpia = str(carpeta or "").strip()
+        if len(limpia) > 1000 or "\x00" in limpia or "\n" in limpia \
+                or "\r" in limpia:
+            raise ValueError(
+                "Esa carpeta no tiene forma de ruta. Escribe la ruta "
+                f"completa de la carpeta destino {donde}.")
+        es_windows = bool(re.match(r"^[A-Za-z]:[\\/]", limpia)) \
+            or limpia.startswith("\\\\")
+        if not es_windows and not Path(limpia).is_absolute():
+            raise ValueError(
+                "La carpeta destino tiene que ser la ruta completa "
+                f"{donde}, desde la raíz o la unidad, no una ruta a "
+                "medias: la pasada programada no puede adivinar la "
+                "carpeta.")
+        camino = Path(limpia)
+        if self.modo_servidor:
+            if self.datos_dir is None:
+                raise ValueError(
+                    "En el servidor no consta la carpeta de datos de "
+                    "tu cuenta, así que no se puede declarar una "
+                    "carpeta destino con seguridad: no es una carpeta "
+                    "del disco de tu equipo. Pide a quien administra "
+                    "que revise tu cuenta.")
+            # G3.1: contenida y fuera de la maquinaria interna de
+            # la cuenta (token, R, copias), enlaces incluidos.
+            if not self._dentro_cuenta_servidor(camino):
+                raise ValueError(
+                    "En el servidor, la carpeta destino tiene que "
+                    "estar dentro de la carpeta de datos de tu cuenta "
+                    "en el servidor, fuera de sus carpetas internas: "
+                    "no es una carpeta del disco de tu equipo ni de "
+                    "otra cuenta. Pide a quien administra dónde dejar "
+                    "el resultado en el servidor.")
+        if not camino.exists():
+            raise ValueError(
+                f"La carpeta destino ya no existe {donde}: {limpia}. "
+                "Vuelve a crearla o declara otra carpeta en "
+                "«6 · Programar»."
+                if al_entregar else
+                f"No existe esa carpeta {donde}: {limpia}. Créala "
+                "antes o declara otra carpeta que ya exista.")
+        if not camino.is_dir():
+            raise ValueError(
+                f"Esa ruta {donde} no es una carpeta: {limpia}. "
+                "Declara la carpeta donde dejar el archivo fechado.")
+        if not al_entregar:
+            # Permiso de escritura comprobado al declarar, con un
+            # temporal que se retira en el acto: declarar una
+            # carpeta donde luego no se puede escribir sería
+            # prometer una entrega que fallará cada vez.
+            prueba = camino / f".etlmaster-prueba-{_nuevo_id()}.tmp"
+            try:
+                descriptor = os.open(
+                    prueba, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            except PermissionError:
+                raise ValueError(
+                    f"No hay permiso para escribir en esa carpeta "
+                    f"{donde}: {limpia}. Declara una carpeta donde "
+                    "ETLMaster pueda dejar el archivo.") from None
+            except OSError as fallo:
+                if es_error_espacio(fallo):
+                    raise ValueError(MENSAJE_SIN_ESPACIO) from None
+                raise ValueError(
+                    f"No se ha podido comprobar la carpeta destino "
+                    f"{donde}: {limpia}. Comprueba que existe y que "
+                    "se puede escribir en ella.") from None
+            try:
+                os.close(descriptor)
+            finally:
+                with contextlib.suppress(OSError):
+                    prueba.unlink()
+        return camino
+
+    def _destino_desde_datos(
+            self, proyecto_id: str, datos: dict,
+            actual: DestinoCarpeta | None = None,
+    ) -> DestinoCarpeta | None:
+        """Destino desde lo que manda la interfaz, validado en llano.
+
+        Sin clave ``destino`` vale el actual (un cliente anterior
+        que edita el horario no borra el destino sin decirlo);
+        ``destino`` nulo lo quita, declarado; un dict lo declara
+        entero y se valida antes de guardar nada: carpeta completa
+        existente y escribible (en servidor, del servidor y
+        contenida en la cuenta), salida del proyecto, formato de
+        F5 y personales solo con sí expreso.
+
+        Corrección G2.2 0.11.244 (P4): si el dict es el destino ya
+        declarado, tal cual, se conserva sin revalidarlo: editar
+        el nombre o el horario no queda bloqueado porque la
+        carpeta haya desaparecido o la salida se haya borrado (la
+        entrega seguirá fallando en llano hasta arreglarlo, sin
+        fingirse). Lo mismo si solo falta la salida porque el
+        select quedó vacío al borrarse y el resto es el declarado.
+        Cambiar cualquier parte sí se valida entero, como antes.
+        """
+        if "destino" not in datos:
+            return actual
+        if actual is not None and isinstance(datos.get("destino"), dict):
+            crudo_previo = datos["destino"]
+            formato_previo = str(
+                crudo_previo.get("formato") or "csv").strip().lower()
+            if formato_previo == "excel":
+                formato_previo = "xlsx"
+            salida_previa = str(
+                crudo_previo.get("salida_id") or "").strip()
+            if str(crudo_previo.get("carpeta") or "").strip() \
+                    == actual.carpeta \
+                    and formato_previo == actual.formato \
+                    and crudo_previo.get(
+                        "incluir_personales", False) \
+                    is actual.incluir_personales \
+                    and salida_previa in ("", actual.salida_id):
+                return actual
+        crudo = datos.get("destino")
+        if crudo is None:
+            return None
+        if not isinstance(crudo, dict):
+            raise ValueError(
+                "El destino en carpeta no ha llegado como se "
+                "esperaba: declara carpeta, salida y formato, o "
+                "quita el destino. No se ha guardado nada.")
+        carpeta = str(crudo.get("carpeta") or "").strip()
+        if not carpeta:
+            raise ValueError(
+                "Escribe la carpeta destino o quita el destino en "
+                "carpeta. No se ha guardado nada.")
+        formato = str(crudo.get("formato") or "csv").strip().lower()
+        if formato == "excel":
+            formato = "xlsx"
+        if formato not in self._FORMATOS_DESTINO_TEXTO:
+            raise ValueError(
+                "El formato del archivo destino tiene que ser CSV, "
+                "Excel o HTML congelado. No se ha guardado nada.")
+        salida_id = str(crudo.get("salida_id") or "").strip()
+        salida = self.repo.obtener_salida(salida_id) if salida_id else None
+        if salida is None or salida.proyecto_id != proyecto_id:
+            raise ValueError(
+                "Elige una salida de este proyecto para dejar en la "
+                "carpeta destino. No se ha guardado nada.")
+        incluir = crudo.get("incluir_personales", False)
+        if not isinstance(incluir, bool):
+            raise ValueError(
+                "Incluir los datos personales en el archivo destino "
+                "tiene que ser un sí o un no expreso. No se ha "
+                "guardado nada.")
+        self._comprobar_carpeta_destino(carpeta)
+        return DestinoCarpeta(
+            carpeta=carpeta, salida_id=salida_id, formato=formato,
+            incluir_personales=incluir)
+
+    @staticmethod
+    def _version_destino(
+            actual: DestinoCarpeta | None, version_actual: int,
+            nuevo: DestinoCarpeta | None) -> int:
+        """Versión de la declaración de destino tras editar (P3).
+
+        Sube al declarar, quitar o cambiar la carpeta o la salida:
+        el aviso de una entrega fallida es de aquella declaración
+        y redeclarar un destino no lo resucita. Editar nombre u
+        horario, o solo el formato o los personales con la misma
+        carpeta y salida, no lo limpia: la carpeta que falló
+        sigue siendo la declarada.
+        """
+        if (actual is None) != (nuevo is None):
+            return version_actual + 1
+        if actual is not None and nuevo is not None and (
+                actual.carpeta, actual.salida_id) != (
+                nuevo.carpeta, nuevo.salida_id):
+            return version_actual + 1
+        return version_actual
+
+    def _tabla_destino_sin_personales(
+            self, proyecto_id: str, tabla: Tabla,
+    ) -> tuple[Tabla, list[str]]:
+        """Tabla del archivo destino con personales ocultos (F5).
+
+        Misma red que exportar/compartir: columna personal (marca
+        confirmada si la hay, si no detección) fuera entera, sus
+        valores tapados también donde aparezcan en otras celdas y
+        teléfono/correo en texto libre tapados por forma; lo
+        declarado enseñable queda exento de la red libre.
+        """
+        nombres = [columna.nombre for columna in tabla.columnas]
+        decisiones = self._decisiones_personales(proyecto_id, nombres)
+        ocultadas = [
+            variante
+            for decision in decisiones if decision["personal"]
+            for variante in decision.get("variantes")
+            or [decision["columna"]]]
+        ensenadas = [
+            variante
+            for decision in decisiones
+            if not decision["personal"]
+            and decision.get("mando") == "marca"
+            for variante in decision.get("variantes")
+            or [decision["columna"]]]
+        filas = [dict(fila) for fila in tabla.filas]
+        valores = {
+            str(fila.get(columna)).strip()
+            for fila in filas for columna in ocultadas
+            if fila.get(columna) is not None
+            and str(fila.get(columna)).strip()} if ocultadas else set()
+        valores_ensenables = {
+            str(fila.get(columna)).strip()
+            for fila in filas for columna in ensenadas
+            if fila.get(columna) is not None
+            and str(fila.get(columna)).strip()} if ensenadas else set()
+        filas = ocultar_valores_personales(
+            filas, ocultadas, valores, red_libre=True,
+            valores_ensenables=valores_ensenables)
+        columnas = tuple(
+            columna for columna in tabla.columnas
+            if columna.nombre not in ocultadas)
+        return Tabla(columnas=columnas, filas=tuple(filas)), ocultadas
+
+    def _entregar_destino_carpeta(
+            self, programacion: Programacion, terminada_en: datetime,
+            plazo: float | None = None,
+    ) -> tuple[str | None, str | None, str]:
+        """Deja el archivo fechado tras la pasada buena (G2.2).
+
+        Solo se llama con la ejecución completada. Nunca pisa: el
+        nombre lleva fecha y hora y, si ya hubiera uno igual, un
+        sufijo; la escritura va a un temporal de la misma carpeta y
+        el archivo aparece entero al enlazarlo/renombrarlo, nunca
+        a medias como si fuera el bueno. Cualquier fallo (carpeta
+        desaparecida, sin permiso, disco lleno, salida que ya no
+        está) vuelve como error en llano sin fingir la entrega y
+        sin tocar las cifras buenas ya guardadas.
+
+        Returns:
+            (ruta del archivo o ``None``, error en llano o ``None``,
+            paso para el historial en llano).
+        """
+        destino = programacion.destino
+        assert destino is not None
+        formato_texto = self._FORMATOS_DESTINO_TEXTO[destino.formato]
+        try:
+            if plazo is not None \
+                    and self._reloj_monotonico() >= plazo:
+                raise ValueError(
+                    "la pasada alcanzó su tope de duración declarado "
+                    "(" + self._texto_segundos_pasada(
+                        self.duracion_maxima_pasada_segundos)
+                    + ") antes de dejar el archivo; no se entrega "
+                    "fuera de tope ni a medias")
+            carpeta = self._comprobar_carpeta_destino(
+                destino.carpeta, al_entregar=True)
+            salida = self.repo.obtener_salida(destino.salida_id)
+            if salida is None \
+                    or salida.proyecto_id != programacion.proyecto_id:
+                raise ValueError(
+                    "la salida declarada ya no existe en este "
+                    "proyecto; declara otra salida en «6 · Programar»")
+            guardado, _vigencia = self._guardado_y_vigencia(
+                programacion.proyecto_id, salida.nodo_id)
+            if guardado is None:
+                raise ValueError(
+                    "la salida declarada no tiene resultado guardado "
+                    "que dejar en la carpeta")
+            tabla_cruda = self._resultado_nodo_desde_guardado(guardado).tabla
+            tabla = tabla_cruda
+            nombre_visible = self._nombre_visible_salida(
+                programacion.proyecto_id, salida)
+            ocultadas: list[str] = []
+            tapar = lambda texto: texto  # noqa: E731
+            if not destino.incluir_personales:
+                tabla, ocultadas = self._tabla_destino_sin_personales(
+                    programacion.proyecto_id, tabla)
+                # El nombre del archivo tampoco desnuda personales,
+                # ni el título y la procedencia del HTML.
+                nombres = [
+                    columna.nombre for columna in tabla_cruda.columnas]
+                decisiones = self._decisiones_personales(
+                    programacion.proyecto_id, nombres)
+                todas_ocultas = [
+                    variante
+                    for decision in decisiones if decision["personal"]
+                    for variante in decision.get("variantes")
+                    or [decision["columna"]]]
+                valores = tuple(
+                    fila.get(columna)
+                    for fila in tabla_cruda.filas
+                    for columna in todas_ocultas)
+                tapar = lambda texto: (  # noqa: E731
+                    tapar_valores_personales_en_texto(
+                        texto, todas_ocultas, valores, red_libre=True))
+                nombre_visible = tapar(nombre_visible)
+            zona = self._zona_programar()
+            if destino.formato == "html":
+                # Corrección G2.2 0.11.244 (P1): el HTML congelado
+                # dice dentro qué salida es, cuándo se dejó y de
+                # qué fuentes viene, como la foto de F5; no es la
+                # tabla genérica «Datos» de una descarga. Sin
+                # rutas del equipo: las fuentes por su nombre.
+                proyecto = self.repo.obtener_proyecto(
+                    programacion.proyecto_id)
+                nodos, conexiones = self.repo.cargar_flujo(
+                    programacion.proyecto_id)
+                fuentes = {
+                    fuente.id: fuente
+                    for fuente in self.repo.listar_fuentes(
+                        programacion.proyecto_id)}
+                origenes = [
+                    tapar(origen) for origen in self._origenes_de_nodo(
+                        salida.nodo_id, nodos, conexiones, fuentes)]
+                procedencia = [
+                    f"Salida «{nombre_visible}»"
+                    + (f" del proyecto «{tapar(proyecto.nombre)}»"
+                       if proyecto is not None else "")
+                    + f", dejada tras la pasada programada buena "
+                    f"«{tapar(programacion.nombre)}» el "
+                    f"{texto_instante(terminada_en, zona)}.",
+                    ("Fuentes de esta salida: "
+                     + ", ".join(f"«{origen}»" for origen in origenes)
+                     + "." if origenes else
+                     "Fuentes de esta salida: no consta ninguna "
+                     "fuente conectada en el lienzo."),
+                    f"{len(tabla.filas)} "
+                    f"{_plural(len(tabla.filas), 'fila', 'filas')} "
+                    "del resultado final de la salida.",
+                    ("Datos personales incluidos, como declaraste "
+                     "expresamente en esta programación: quien abra "
+                     "este archivo los verá."
+                     if destino.incluir_personales else
+                     "Datos personales ocultos como en «Exportar» "
+                     "del Dashboard"
+                     + (f" (columnas ocultadas: "
+                        f"{', '.join(ocultadas)})" if ocultadas else "")
+                     + "."),
+                    "Archivo HTML congelado: foto fija de ese "
+                    "momento, sin JavaScript ni red; no se "
+                    "actualiza solo y las cifras nuevas de la "
+                    "próxima pasada irán en un archivo fechado "
+                    "nuevo, sin pisar este.",
+                ]
+                contenido = escribir_html(
+                    tabla, titulo=nombre_visible,
+                    procedencia=procedencia)
+            else:
+                contenido = _ESCRITORES[destino.formato](tabla)
+            # G3.1: el archivo destino también cuenta para la
+            # cuota de la cuenta en servidor; si no cabe, no se
+            # deja y la entrega fallida se declara como siempre,
+            # sin fingirla ni pisar el archivo bueno anterior.
+            if self.modo_servidor:
+                self._comprobar_cuota_pasada(len(contenido), "destino")
+            sello = terminada_en.astimezone(zona).strftime(
+                "%Y-%m-%d %H-%M-%S")
+            base = _nombre_archivo_destino(
+                nombre_visible, sello, destino.formato)
+            tallo, _, extension = base.rpartition(".")
+            temporal = carpeta / f".etlmaster-temporal-{_nuevo_id()}.tmp"
+            try:
+                descriptor = os.open(
+                    temporal, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                # Legible en la carpeta destino local (puede ser
+                # la compartida de la empresa): como una descarga
+                # normal. En servidor la carpeta es de la cuenta y
+                # el archivo queda solo para su dueña (0600): otra
+                # cuenta o usuario del servidor no lo lee por los
+                # permisos aunque comparta máquina.
+                if not self.modo_servidor:
+                    with contextlib.suppress(OSError, AttributeError):
+                        os.fchmod(descriptor, 0o644)
+                try:
+                    with os.fdopen(descriptor, "wb") as archivo:
+                        archivo.write(contenido)
+                        archivo.flush()
+                        os.fsync(archivo.fileno())
+                except BaseException:
+                    with contextlib.suppress(OSError):
+                        temporal.unlink()
+                    raise
+                # Aparece entero y nunca pisa: enlace duro atómico
+                # que falla si el nombre ya existe (sufijo y otra
+                # vez); donde el sistema de archivos no admite
+                # enlaces, renombrado tras comprobar que no existe.
+                numero = 1
+                while True:
+                    nombre = (
+                        base if numero == 1
+                        else f"{tallo} ({numero}).{extension}")
+                    final = carpeta / nombre
+                    try:
+                        os.link(temporal, final)
+                        break
+                    except FileExistsError:
+                        numero += 1
+                        continue
+                    except OSError as fallo_enlace:
+                        if fallo_enlace.errno not in (
+                                errno.EPERM, errno.EXDEV, errno.ENOTSUP,
+                                getattr(errno, "EOPNOTSUPP", -1)):
+                            raise
+                        if final.exists():
+                            numero += 1
+                            continue
+                        os.rename(temporal, final)
+                        temporal = final
+                        break
+                if temporal != final:
+                    with contextlib.suppress(OSError):
+                        temporal.unlink()
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    temporal.unlink()
+                raise
+        except PermissionError:
+            error = (
+                f"no hay permiso para escribir en la carpeta "
+                f"destino {destino.carpeta}; comprueba los permisos "
+                "o declara otra carpeta en «6 · Programar»")
+        except FileNotFoundError:
+            error = (
+                f"la carpeta destino ya no existe: "
+                f"{destino.carpeta}; vuelve a crearla o declara "
+                "otra carpeta en «6 · Programar»")
+        except OSError as fallo:
+            if fallo.errno == errno.ENAMETOOLONG:
+                error = (
+                    "el nombre del archivo es demasiado largo para "
+                    "dejarlo en la carpeta destino; acorta el "
+                    "nombre de la salida en «6 · Programar» o en "
+                    "Trabajo y la próxima pasada buena lo dejará")
+            elif es_error_espacio(fallo):
+                error = (
+                    "no hay espacio suficiente en el disco de la "
+                    "carpeta destino; libera espacio y la próxima "
+                    "pasada buena lo dejará")
+            else:
+                error = (
+                    f"no se ha podido escribir en la carpeta destino "
+                    f"{destino.carpeta}; comprueba que la carpeta "
+                    "sigue ahí y se puede escribir en ella")
+        except ValueError as fallo:
+            error = str(fallo)
+        except Exception:
+            error = (
+                f"algo ha fallado al preparar el archivo "
+                f"{formato_texto} para la carpeta destino "
+                f"{destino.carpeta}")
+        else:
+            personales = (
+                "con los datos personales incluidos, como declaraste "
+                "expresamente en esta programación"
+                if destino.incluir_personales else
+                "con los datos personales ocultos como en "
+                "«Exportar» del Dashboard"
+                + (f" (columnas ocultadas: {', '.join(ocultadas)})"
+                   if ocultadas else ""))
+            paso = (
+                f"Destino en carpeta: resultado dejado en "
+                f"{final} ({formato_texto}, {len(tabla.filas)} "
+                f"{_plural(len(tabla.filas), 'fila', 'filas')}, "
+                f"{personales}). Archivo fechado nuevo: no se ha "
+                "pisado ningún archivo anterior de la carpeta.")
+            return str(final), None, paso
+        paso = (
+            f"Destino en carpeta: NO se ha dejado el archivo "
+            f"{formato_texto} en {destino.carpeta}: {error}. Las "
+            "cifras nuevas de esta pasada buena sí quedan guardadas "
+            "en ETLMaster, pero la entrega en la carpeta no se "
+            "finge hecha y ningún archivo anterior se ha pisado.")
+        return None, error, paso
+
+    def _paso_destino_no_entregado(
+            self, programacion: Programacion) -> str | None:
+        """Paso de destino cuando la pasada no fue buena, o ``None``."""
+        if programacion.destino is None:
+            return None
+        return (
+            "Destino en carpeta: no se ha dejado ningún archivo "
+            f"nuevo en {programacion.destino.carpeta} en esta vez, "
+            "para no entregar cifras viejas como nuevas; el "
+            "archivo bueno anterior, si lo hay, queda intacto.")
+
+    def _notificar_destino_no_entregado(
+            self, proyecto_nombre: str, programacion_nombre: str,
+            motivo: str) -> str:
+        """Notificación best-effort de entrega en carpeta fallida.
+
+        La pasada de datos fue buena y sus cifras quedan; lo que
+        falló es dejar el archivo. Nunca correo (D10) y nunca
+        rompe la pasada: su resultado se declara en el historial.
+        """
+        titulo = "ETLMaster: resultado no dejado en la carpeta"
+        mensaje = (
+            f"«{programacion_nombre}» de «{proyecto_nombre}» se ha "
+            "ejecutado bien y las cifras nuevas quedan guardadas, "
+            f"pero el archivo no se ha podido dejar en la carpeta "
+            f"destino: {motivo} Mira el aviso en «6 · Programar».")
+        try:
+            if self._notificador is not None:
+                resultado = self._notificador(titulo, mensaje)
+            else:
+                resultado = notificaciones.notificar_sistema(
+                    titulo, mensaje, modo_servidor=self.modo_servidor)
+        except Exception:
+            resultado = {
+                "intentada": True, "entregada": False,
+                "motivo": "la notificación del sistema ha fallado"}
+        if isinstance(resultado, dict) and resultado.get("entregada"):
+            return " Se ha avisado con una notificación del sistema."
+        motivo_no = (
+            str(resultado.get("motivo") or "").strip()
+            if isinstance(resultado, dict) else "")
+        return (
+            " No se ha podido avisar con una notificación del sistema"
+            + (f" ({motivo_no})" if motivo_no else "")
+            + "; el aviso queda en el proyecto. Nunca se avisa por correo.")
+
+    # -- G1.1: ruta vigilada y pasada completa o nada -------------------
+
+    @staticmethod
+    def _ruta_vigilada(fuente: Fuente) -> str | None:
+        """Ruta vigilada declarada de una fuente archivo, o ``None``."""
+        if fuente.origen != "archivo":
+            return None
+        ruta = str((fuente.detalle or {}).get("ruta_vigilada") or "").strip()
+        return ruta or None
+
+    @staticmethod
+    def _opciones_lectura_guardadas(fuente: Fuente) -> dict:
+        """Elección de lectura guardada al cargar la fuente (D4).
+
+        Hoja, separador, lista, archivo del ZIP, tabla SQLite o
+        columnas de ancho fijo tal cual los eligió la persona al
+        subir o volver a cargar; negocio como datos en ``detalle``
+        (sin migración). Una fuente vieja sin elección guardada
+        devuelve ``{}``: no se inventa ninguna, y si el archivo
+        renovado trae varias tablas posibles la pasada desatendida
+        no adivina, avisa pidiendo recargar eligiendo. Un valor
+        corrupto o importado que no vale como elección (separador
+        inventado, ancho fijo solapado…) no se descarta en silencio
+        para adivinar otra cosa: sale ``EleccionInvalidaError`` y
+        la pasada avisa de qué elección guardada no vale y de la
+        salida, sin reintento de archivo a medio guardar.
+        """
+        return validar_opciones_lectura(
+            (fuente.detalle or {}).get("opciones_lectura"))
+
+    @staticmethod
+    def _detalle_con_opciones_lectura(
+        detalle: dict, opciones: dict | None
+    ) -> dict:
+        """Detalle con la elección de esta carga, o sin ella si no hubo.
+
+        La última carga manual manda entera: si la persona vuelve a
+        cargar sin tener que elegir (libro de una hoja, separador
+        claro), la elección anterior se retira, porque si no la
+        pasada seguiría exigiendo la hoja vieja aunque la persona ya
+        aceptó el archivo nuevo tal cual y no tendría forma de
+        cambiarla desde la pantalla de elección.
+        """
+        resultado = dict(detalle or {})
+        # La carga ya validó la elección en el lector; validar otra
+        # vez al guardar garantiza que nunca queda guardada una
+        # elección que la pasada no pueda honrar.
+        limpias = validar_opciones_lectura(opciones)
+        if limpias:
+            resultado["opciones_lectura"] = limpias
+        else:
+            resultado.pop("opciones_lectura", None)
+        return resultado
+
+    def _texto_ruta_vigilada(self, fuente: Fuente) -> str:
+        """Declaración llana de la ruta vigilada de una fuente."""
+        if fuente.origen != "archivo":
+            return ""
+        ruta = self._ruta_vigilada(fuente)
+        donde = (
+            "en el servidor (no es una ruta del disco de tu equipo)"
+            if self.modo_servidor
+            else "en este equipo"
+        )
+        if ruta:
+            return (
+                f"Ruta vigilada {donde}: {ruta}. En cada pasada "
+                "programada se relee ese archivo tal cual esté: si lo "
+                "renuevas en la misma carpeta con el mismo nombre, "
+                "la pasada trae el nuevo."
+            )
+        return (
+            "Sin ruta vigilada declarada: la pasada programada no "
+            "puede traer este archivo sola y no se ejecutará hasta "
+            f"que declares su ruta {donde} aquí en «6 · Programar»."
+        )
+
+    def declarar_ruta_vigilada(
+        self, proyecto_id: str, fuente_id: str, ruta: str | None
+    ) -> dict:
+        """Declara o quita la ruta vigilada de una fuente archivo.
+
+        La ruta es donde el archivo se renueva (misma carpeta, mismo
+        nombre: el caso del Excel de cada mes). Declararla no trae
+        ni ejecuta nada: solo deja dicho de dónde releerá la pasada
+        programada. Ruta vacía o nula la quita, declarado.
+
+        En local la ruta es de este equipo; en servidor, una ruta
+        del servidor (nunca del disco de quien entra desde su
+        equipo) y, si la cuenta tiene carpeta de datos propia,
+        tiene que vivir dentro de ella: una programación no es la
+        vía para leer archivos de otras cuentas del servidor.
+
+        Args:
+            proyecto_id: id del proyecto activo.
+            fuente_id: id de la fuente archivo.
+            ruta: ruta absoluta del archivo, o vacía para quitarla.
+
+        Returns:
+            Detalle de la fuente con su ruta y el mensaje en llano.
+
+        Raises:
+            ValueError: en llano si la fuente no es un archivo, la
+                ruta no es absoluta, no existe, es una carpeta, su
+                tipo no encaja con la fuente o en servidor sale de
+                la carpeta de la cuenta. Nada guardado.
+        """
+        self._proyecto_o_error(proyecto_id)
+        self._comprobar_no_ejecutando(proyecto_id)
+        fuente = self._fuente_o_error(proyecto_id, fuente_id)
+        if fuente.origen == "foto":
+            raise ValueError(
+                f"«{fuente.nombre}» es una foto fija: no se actualiza, "
+                "así que no tiene ruta que vigilar. No se ha guardado nada."
+            )
+        if fuente.origen != "archivo":
+            raise ValueError(
+                f"«{fuente.nombre}» no es un archivo: su origen ya se "
+                "trae solo desde lo guardado y no necesita ruta "
+                "vigilada. No se ha guardado nada."
+            )
+        limpia = str(ruta or "").strip()
+        detalle = dict(fuente.detalle or {})
+        if not limpia:
+            detalle.pop("ruta_vigilada", None)
+            fuente.detalle = detalle
+            self.repo.guardar_fuente(fuente)
+            resultado = self._detalle_fuente(fuente)
+            resultado["mensaje"] = (
+                f"Ruta vigilada de «{fuente.nombre}» quitada: la "
+                "pasada programada no podrá traer este archivo sola "
+                "y no se ejecutará hasta que declares una ruta."
+            )
+            return resultado
+        donde = "del servidor" if self.modo_servidor else "de este equipo"
+        if len(limpia) > 1000 or "\x00" in limpia or "\n" in limpia or "\r" in limpia:
+            raise ValueError(
+                "Esa ruta no tiene forma de ruta de archivo. Escribe la "
+                f"ruta completa {donde}, por ejemplo la carpeta y el "
+                "nombre del Excel renovado. No se ha guardado nada."
+            )
+        es_windows = bool(re.match(r"^[A-Za-z]:[\\/]", limpia)) or limpia.startswith("\\\\")
+        if not es_windows and not Path(limpia).is_absolute():
+            raise ValueError(
+                "La ruta vigilada tiene que ser la ruta completa "
+                f"{donde}, desde la raíz o la unidad, no una ruta a "
+                "medias: la pasada programada no puede adivinar la "
+                "carpeta. No se ha guardado nada."
+            )
+        camino = Path(limpia)
+        if self.modo_servidor:
+            # Guard cerrado (corrección QA G1.1): sin carpeta de la
+            # cuenta no hay dónde comprobar que la ruta es de esta
+            # cuenta, así que no se acepta ninguna, nunca se abre.
+            if self.datos_dir is None:
+                raise ValueError(
+                    "En el servidor no consta la carpeta de datos de "
+                    "tu cuenta, así que no se puede declarar una "
+                    "ruta vigilada con seguridad: no es una ruta del "
+                    "disco de tu equipo. Pide a quien administra que "
+                    "revise tu cuenta. No se ha guardado nada."
+                )
+            # G3.1: contenida y fuera de la maquinaria interna de
+            # la cuenta (el token de Google nunca es una fuente).
+            if not self._dentro_cuenta_servidor(camino):
+                raise ValueError(
+                    "En el servidor, la ruta vigilada tiene que estar "
+                    "dentro de la carpeta de datos de tu cuenta en el "
+                    "servidor, fuera de sus archivos internos: no es "
+                    "una ruta del disco de tu equipo ni de otra "
+                    "cuenta. Pide a quien administra dónde dejar el "
+                    "archivo renovado en el servidor. No se ha "
+                    "guardado nada."
+                )
+        if Path(limpia).is_dir():
+            raise ValueError(
+                "Esa ruta es una carpeta, no el archivo: declara la "
+                "ruta completa hasta el archivo renovado, con su "
+                "nombre. No se ha guardado nada."
+            )
+        tipo_ruta = _tipo_archivo(Path(limpia.replace("\\", "/")).name)
+        if tipo_ruta not in TIPOS_ARCHIVO and not tipo_ruta.endswith(".gz"):
+            raise ValueError(
+                f"«{Path(limpia).name}» no es un tipo de archivo que "
+                "ETLMaster sepa leer. Declara la ruta del archivo de "
+                f"datos de «{fuente.nombre}». No se ha guardado nada."
+            )
+        if fuente.tipo_archivo and tipo_ruta != fuente.tipo_archivo:
+            raise ValueError(
+                f"La ruta apunta a un archivo .{tipo_ruta} y "
+                f"«{fuente.nombre}» es .{fuente.tipo_archivo}: la ruta "
+                "vigilada tiene que ser el mismo archivo renovado, con "
+                "el mismo nombre y tipo. No se ha guardado nada."
+            )
+        camino = Path(limpia)
+        if not camino.is_file():
+            raise ValueError(
+                f"No existe ningún archivo en esa ruta {donde}. "
+                "Comprueba la carpeta y el nombre tal cual, con el "
+                "archivo ya dejado ahí, y vuelve a declararla. No se "
+                "ha guardado nada."
+            )
+        detalle["ruta_vigilada"] = limpia
+        fuente.detalle = detalle
+        self.repo.guardar_fuente(fuente)
+        self._actividad_segura(
+            proyecto_id,
+            f"Ruta vigilada declarada para «{fuente.nombre}» "
+            f"({'servidor' if self.modo_servidor else 'este equipo'}): "
+            "la pasada programada releerá ese archivo.",
+            self._ahora(),
+        )
+        resultado = self._detalle_fuente(fuente)
+        resultado["mensaje"] = (
+            f"Ruta vigilada de «{fuente.nombre}» guardada. Declararla "
+            "no trae ni ejecuta nada ahora: en la próxima pasada "
+            "programada se releerá ese archivo tal cual esté."
+        )
+        return resultado
+
+    def _fuentes_necesarias_pasada(self, proyecto_id: str) -> list[Fuente]:
+        """Fuentes que la pasada tiene que traer, sin duplicar.
+
+        El conjunto es el de las fuentes conectadas en el lienzo que
+        alimentan alguna salida; si no hay salidas, las conectadas a
+        algún paso; si no hay flujo, todas las del proyecto. Una
+        fuente huérfana sin conectar no bloquea la pasada ni cambia
+        cifras sola.
+        """
+        fuentes = self.repo.listar_fuentes(proyecto_id)
+        if not fuentes:
+            return []
+        nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
+        if not conexiones:
+            return list(fuentes)
+        por_id = {fuente.id: fuente for fuente in fuentes}
+        entrantes: dict[str, list[str]] = {}
+        salientes: dict[str, list[str]] = {}
+        for conexion in conexiones:
+            entrantes.setdefault(conexion.destino_id, []).append(conexion.origen_id)
+            salientes.setdefault(conexion.origen_id, []).append(conexion.destino_id)
+        hijos: dict[str, list[str]] = {}
+        for nodo in nodos:
+            if nodo.padre_id:
+                hijos.setdefault(nodo.padre_id, []).append(nodo.id)
+        nodo_por_id = {nodo.id: nodo for nodo in nodos}
+        salidas = [nodo for nodo in nodos if nodo.tipo == "salida"]
+        necesarias_ids: set[str] = set()
+        if salidas:
+            vistos: set[str] = set()
+            pila = [nodo.id for nodo in salidas]
+            while pila:
+                actual = pila.pop()
+                if actual in vistos:
+                    continue
+                vistos.add(actual)
+                nodo = nodo_por_id.get(actual)
+                if (
+                    nodo is not None
+                    and nodo.tipo == "fuente"
+                    and nodo.fuente_id in por_id
+                ):
+                    necesarias_ids.add(nodo.fuente_id)
+                pila.extend(entrantes.get(actual) or [])
+                pila.extend(hijos.get(actual) or [])
+                if nodo is not None and nodo.padre_id:
+                    pila.append(nodo.padre_id)
+        if not necesarias_ids:
+            for nodo in nodos:
+                if (
+                    nodo.tipo == "fuente"
+                    and nodo.fuente_id in por_id
+                    and salientes.get(nodo.id)
+                ):
+                    necesarias_ids.add(nodo.fuente_id)
+        if not necesarias_ids:
+            return list(fuentes)
+        return [fuente for fuente in fuentes if fuente.id in necesarias_ids]
+
+    def _clase_pasada(self, fuente: Fuente) -> str:
+        """Clase de una fuente en la pasada: traíble o bloqueo declarado.
+
+        G4.1: una BD que pedía contraseña en el momento pasa a
+        ``llave_guardada`` si declara llave guardada; la pasada la
+        lee del llavero o del cifrado de la cuenta al traer, y si
+        falta o está bloqueado avisa completa o nada. La clase se
+        decide por el metadato, sin tocar el llavero al listar.
+        """
+        if fuente.origen == "archivo" and self._ruta_vigilada(fuente):
+            return "ruta_vigilada"
+        clase = self._clase_reconsulta(fuente)
+        if clase == "contrasena" and self._llave_marcada_guardada(fuente):
+            return "llave_guardada"
+        return clase
+
+    def _texto_clase_pasada(self, fuente: Fuente) -> str:
+        """Qué hará la pasada con esta fuente, en llano y antes de activar."""
+        clase = self._clase_pasada(fuente)
+        if clase == "ruta_vigilada":
+            return self._texto_ruta_vigilada(fuente)
+        if clase == "directa":
+            return (
+                "Se traerá sola desde su origen guardado en cada "
+                "pasada programada."
+            )
+        if clase == "archivo":
+            return self._texto_ruta_vigilada(fuente)
+        if clase == "foto":
+            return (
+                "Es una foto fija: no se puede traer sola y bloquea "
+                "la pasada completa mientras alimente el proyecto."
+            )
+        if clase == "llave_guardada":
+            return (
+                "Tiene su llave guardada "
+                + ("cifrada en tu cuenta del servidor"
+                   if self.modo_servidor
+                   else "en el llavero de este equipo")
+                + ": se traerá sola en cada pasada; si la llave "
+                "falta, el llavero está bloqueado o el destino la "
+                "rechaza, la pasada avisará sin pisar las últimas "
+                "cifras."
+            )
+        if clase == "contrasena":
+            return (
+                "Necesita su contraseña y no tiene llave "
+                "guardada: no se puede traer sola y bloquea la "
+                "pasada completa. Guarda su llave en Ajustes, "
+                "«Llaves de fuentes», y se traerá sola."
+            )
+        if clase == "no_en_servidor":
+            return (
+                "Base de datos de archivo: en el servidor no se "
+                "conecta a archivos y bloquea la pasada completa."
+            )
+        return (
+            "No consta guardado desde dónde traerla sola: bloquea la "
+            "pasada completa hasta volver a cargarla en "
+            "«2 · Llegada de datos»."
+        )
+
+    @staticmethod
+    def _texto_cadencia_pasada(fuente: Fuente) -> str:
+        """Cadencia declarada junto al horario, sin mezclarlas (G1.2).
+
+        La cadencia F4 es la expectativa declarada de cuándo se
+        espera dato nuevo; el horario programado es cuándo corre
+        la pasada. Programar no cambia la cadencia sola: solo la
+        cambia la persona en el detalle de la fuente.
+        """
+        dias = _cadencia_dias_fuente(fuente)
+        if dias is None:
+            return (
+                "Cadencia de frescura: sin declarar para esta fuente, "
+                "así que el Dashboard no inventa que va tarde. Es tu "
+                "expectativa de cuándo esperas dato nuevo, distinta "
+                "del horario programado; programar no la declara ni "
+                "la cambia sola."
+            )
+        cuando = (
+            "cada día" if dias == 1 else
+            "cada semana" if dias == 7 else
+            "cada mes" if dias == 30 else
+            f"cada {dias} días")
+        return (
+            f"Cadencia de frescura declarada: esperas dato nuevo "
+            f"{cuando}. Es tu expectativa declarada, distinta del "
+            "horario programado de arriba; programar no la cambia "
+            "sola, solo la cambias tú en el detalle de la fuente."
+        )
+
+    @staticmethod
+    def _error_eleccion_guardada_invalida(
+        fuente: Fuente, nombre: str, error: EleccionInvalidaError
+    ) -> ValueError:
+        """Aviso llano D4 de elección guardada que no vale, sin reintento.
+
+        Nombra la fuente, qué elección guardada no vale y por qué, y
+        la salida: volver a cargar eligiendo de nuevo. Declara que
+        no es el archivo corrupto ni a medio guardar, para no
+        atribuir el fallo a quien no es ni reintentar en vano.
+        """
+        motivo = str(error).strip()
+        prefijo = f"No se ha podido leer el archivo «{nombre}»: "
+        if motivo.startswith(prefijo):
+            motivo = motivo[len(prefijo):]
+        motivo = motivo.removesuffix(
+            " Elige de nuevo y vuelve a subirlo. No se ha cargado nada.")
+        motivo = motivo.removesuffix(" No se ha cargado nada.")
+        if not motivo.endswith("."):
+            motivo += "."
+        return ValueError(
+            f"no se ha importado nada de «{fuente.nombre}» porque la "
+            "elección de lectura guardada al cargarlo no vale: "
+            f"{motivo} No es un fallo del archivo renovado: lo que "
+            "no vale es la elección guardada, así "
+            "que no se ha importado otra cosa en su lugar en "
+            f"silencio. Vuelve a cargar «{nombre}» en «2 · Llegada "
+            "de datos» eligiendo de nuevo (o definiendo de nuevo "
+            "las columnas, si es ancho fijo) y la elección quedará "
+            "guardada para las próximas pasadas"
+        )
+
+    def _leer_ruta_vigilada(self, fuente: Fuente) -> tuple[list, list, dict]:
+        """Relee el archivo de la ruta vigilada, en memoria y en bruto.
+
+        Raises:
+            ValueError: en llano si el archivo ya no está, es una
+                carpeta, está corrupto o trae varias tablas entre
+                las que habría que elegir con una persona delante.
+        """
+        ruta = self._ruta_vigilada(fuente) or ""
+        camino = Path(ruta)
+        nombre = camino.name or fuente.nombre
+        donde = "en el servidor" if self.modo_servidor else "en este equipo"
+        if self.modo_servidor:
+            # La misma puerta al leer que al declarar: una ruta
+            # guardada antes o traída de otro sitio no se lee si no
+            # consta la carpeta de la cuenta o sale de ella.
+            if not self._dentro_cuenta_servidor(camino):
+                raise ValueError(
+                    f"la ruta vigilada de «{fuente.nombre}» no está "
+                    "dentro de la carpeta de datos de tu cuenta en "
+                    "el servidor, así que no se lee: vuelve a "
+                    "declararla en «6 · Programar» con el archivo "
+                    "dejado en tu carpeta del servidor"
+                )
+        # D4: se relee con la misma elección que hizo la persona al
+        # cargar (hoja, separador, lista, archivo del ZIP, tabla o
+        # ancho fijo guardados en la fuente). Sin elección guardada
+        # (fuente vieja) no se inventa ninguna. La elección guardada
+        # se valida antes de tocar el archivo: si no vale (detalle
+        # importado o corrupto) manda ese aviso, no un «a medio
+        # guardar» con reintento, esté como esté el archivo.
+        try:
+            opciones = self._opciones_lectura_guardadas(fuente)
+        except EleccionInvalidaError as error:
+            raise self._error_eleccion_guardada_invalida(
+                fuente, nombre, error) from None
+        if camino.is_dir():
+            raise ValueError(
+                f"la ruta vigilada de «{fuente.nombre}» ahora es una "
+                f"carpeta {donde}, no el archivo «{nombre}»"
+            )
+        if not camino.is_file():
+            raise ValueError(
+                f"el archivo «{nombre}» de la ruta vigilada ya no "
+                f"está {donde}: puede que se haya eliminado o movido "
+                "de carpeta"
+            )
+        try:
+            contenido = camino.read_bytes()
+        except OSError:
+            # Bloqueado por quien lo está guardando (Excel abierto
+            # o a medio guardar): transitorio, reintentable una
+            # vez en la pasada (G1.3 matriz 2).
+            raise _FalloTraidaReintentable(
+                f"no se ha podido leer el archivo «{nombre}» de la "
+                f"ruta vigilada {donde}: puede estar bloqueado o a "
+                "medio guardar; comprueba que sigue ahí y que se "
+                "puede abrir"
+            ) from None
+        try:
+            columnas, filas, _avisos = leer_archivo_con_avisos(
+                nombre, contenido, opciones or None)
+        except EleccionGuardadaAusenteError as error:
+            # Lo elegido ya no está (hoja eliminada o renombrada,
+            # tabla/lista/archivo que falta): completa o nada, sin
+            # importar otra cosa en su lugar y sin reintento de
+            # archivo a medio guardar, porque no consta eso.
+            motivo = str(error).strip()
+            prefijo = f"No se ha podido leer el archivo «{nombre}»: "
+            if motivo.startswith(prefijo):
+                motivo = motivo[len(prefijo):]
+            motivo = motivo.removesuffix(" No se ha cargado nada.")
+            raise ValueError(
+                f"no se ha importado nada de «{nombre}» porque lo "
+                "que elegiste al cargarlo ya no está en el archivo "
+                f"renovado: {motivo} No se ha importado otra hoja, "
+                "tabla o lista en su lugar en silencio. Si se ha "
+                "renombrado o quieres elegir otra, vuelve a cargar "
+                f"«{nombre}» en «2 · Llegada de datos» eligiendo de "
+                "nuevo y la elección quedará guardada para las "
+                "próximas pasadas"
+            ) from None
+        except EleccionInvalidaError as error:
+            # Defensa: la elección ya se validó antes de leer, pero
+            # si el lector la rechaza igual manda el mismo aviso sin
+            # reintento, nunca el de archivo a medio guardar.
+            raise self._error_eleccion_guardada_invalida(
+                fuente, nombre, error) from None
+        except EleccionNecesariaError as error:
+            # Varias tablas posibles y ninguna elección guardada que
+            # valga para esto (fuente vieja o el renovado trae una
+            # elección nueva): la pasada desatendida no adivina.
+            eleccion = error.eleccion or {}
+            posibles = [
+                str(opcion) for opcion in eleccion.get("opciones") or []]
+            que = {
+                "hoja": "varias hojas",
+                "zip": "varios archivos de datos dentro",
+                "sqlite": "varias tablas",
+                "clave_json": "varias listas de filas",
+                "separador_csv": "un separador de columnas dudoso",
+                "ancho_fijo": "columnas de ancho fijo por definir",
+            }.get(str(eleccion.get("tipo") or ""), "varias tablas posibles")
+            detalle_posibles = (
+                " (" + ", ".join(f"«{opcion}»" for opcion in posibles) + ")"
+                if posibles else "")
+            raise ValueError(
+                f"el archivo «{nombre}» de la ruta vigilada trae "
+                f"{que}{detalle_posibles} y no consta guardada la "
+                "elección de cuál cargar, así que la pasada no "
+                "adivina y no se ha importado nada de esta fuente. "
+                f"Vuelve a cargar «{nombre}» una vez en «2 · Llegada "
+                "de datos» eligiendo cuál y la elección quedará "
+                "guardada para las próximas pasadas"
+            ) from None
+        except ValueError as error:
+            # A medio guardar se lee truncado y parece corrupto:
+            # mismo reintento corto; si sigue igual, falla igual
+            # de declarado que antes (G1.3 matriz 2).
+            raise _FalloTraidaReintentable(
+                f"{str(error).rstrip()} Puede estar a medio guardar "
+                "o estar corrupto; no consta cuál de las dos."
+            ) from None
+        return columnas, filas, {}
+
+    def _incompatibilidad_traida(
+        self, fuente: Fuente, columnas: list, filas: list
+    ) -> str | None:
+        """Por qué lo traído no encaja con la fuente, o ``None``.
+
+        Corrección QA G1.1 p3: no solo faltan columnas; también
+        bloquea la pasada completa o nada que una columna cambie de
+        tipo de forma incompatible (antes número y ahora la mayoría
+        de valores son texto que no encaja, p. ej. «diez») y que la
+        fuente llegue vacía (0 filas) cuando su última carga traía
+        filas. Unos pocos valores que no encajan siguen siendo el
+        aviso de tipos legítimo de siempre: bloquea solo cuando la
+        mayoría de los valores no vacíos de una columna ya no
+        encaja con su tipo anterior, que es cuando la columna ha
+        dejado de ser lo que era. Columna extra y reorden encajan.
+        """
+        antes = [columna.nombre for columna in fuente.columnas]
+        ausentes = [nombre for nombre in antes if nombre not in columnas]
+        if antes and ausentes:
+            return (
+                f"«{fuente.nombre}» trae columnas incompatibles: "
+                f"faltan {', '.join('«' + n + '»' for n in ausentes)} "
+                f"(antes: {', '.join(antes)}; ahora: "
+                f"{', '.join(columnas) or 'ninguna'}), y los pasos "
+                "buscan el nombre exacto"
+            )
+        ultima = self.repo.ultima_carga(fuente.id)
+        if ultima is not None and ultima.num_filas > 0 and not filas:
+            return (
+                f"«{fuente.nombre}» llega vacía (0 filas) y su "
+                f"última carga traía {_miles(ultima.num_filas)} "
+                f"{_plural(ultima.num_filas, 'fila', 'filas')}: un "
+                "vaciado así no se importa solo, porque dejaría "
+                "las cifras a cero sin que nadie lo haya decidido; "
+                "si de verdad ya no hay filas, vuelve a cargarla "
+                "en «2 · Llegada de datos» con una persona delante"
+            )
+        for columna in fuente.columnas:
+            if columna.tipo == "texto" or columna.nombre not in columnas:
+                continue
+            valores = [
+                fila.get(columna.nombre) for fila in filas
+                if not es_vacio(fila.get(columna.nombre))
+            ]
+            if not valores:
+                continue
+            no_encajan = sum(
+                1 for valor in valores if not encaja(valor, columna.tipo))
+            if no_encajan * 2 > len(valores):
+                return (
+                    f"«{fuente.nombre}» trae la columna "
+                    f"«{columna.nombre}» incompatible: antes era "
+                    f"{nombre_visible_tipo(columna.tipo)} y ahora "
+                    f"{_miles(no_encajan)} de {_miles(len(valores))} "
+                    "valores no encajan con ese tipo, así que la "
+                    "columna ha cambiado de tipo y los pasos que la "
+                    "usan dejarían de dar la cifra de siempre; "
+                    "corrige el origen o vuelve a cargarla en "
+                    "«2 · Llegada de datos» con una persona delante"
+                )
+        return None
+
+    @staticmethod
+    def _texto_segundos_pasada(segundos: float) -> str:
+        """Segundos en llano: «30 segundos» o «60 minutos»."""
+        if segundos >= 60 and float(segundos).is_integer() \
+                and int(segundos) % 60 == 0:
+            minutos = int(segundos) // 60
+            return f"{minutos} {_plural(minutos, 'minuto', 'minutos')}"
+        valor = int(segundos) if float(segundos).is_integer() else segundos
+        return f"{valor} {_plural(int(segundos), 'segundo', 'segundos')}"
+
+    @staticmethod
+    def _fallo_traida_reintentable(error: Exception) -> bool:
+        """Si el fallo al traer es transitorio y admite 1 reintento.
+
+        G1.3 matriz 1-2: solo conexión al traer y archivo
+        bloqueado/a medio guardar. Nunca escritura ni ejecución
+        empezada (esto solo corre trayendo, en memoria), nunca
+        credenciales, permisos, no encontrado ni elección que
+        necesita persona: esos fallan igual al reintentar.
+        """
+        if isinstance(error, _FalloTraidaReintentable):
+            return True
+        if es_error_espacio(error):
+            return False
+        # Solo conexión real sin traducir: un KeyError o cualquier
+        # otro fallo interno no es conexión y no se reintenta ni
+        # se presenta como tal.
+        if isinstance(error, (ConnectionError, TimeoutError)):
+            return True
+        if type(error).__name__ == "gaierror" and \
+                type(error).__module__ == "socket":
+            return True
+        if not isinstance(error, ValueError):
+            return False
+        texto = str(error).strip()
+        # Red de BD inalcanzable, en llano de bases_datos.
+        if texto.startswith("No se puede llegar a ") and \
+                "base de datos está en marcha" in texto:
+            return True
+        if texto.startswith("No se ha podido conectar con "):
+            # El genérico de BD pide revisar también usuario y
+            # contraseña: la causa no consta como conexión.
+            return (
+                "Comprueba el servidor, el puerto, la base de "
+                "datos, el usuario y la contraseña" not in texto)
+        # HTTP >=400 genérico («el servidor ha fallado») no consta
+        # como fallo de conexión: no se reintenta.
+        return False
+
+    def _compensar_cargas_pasada(
+            self, compensables: list[tuple[Fuente, set]]) -> int:
+        """Retira cargas nuevas de la pasada y restaura fuentes.
+
+        Returns:
+            Cuántas fuentes no se pudieron compensar.
+        """
+        no_compensadas = 0
+        for original, ids_antes in reversed(compensables):
+            try:
+                for carga in self.repo.listar_cargas(original.id):
+                    if carga.id not in ids_antes:
+                        self.repo.borrar_carga(carga.id)
+                self.repo.guardar_fuente(original)
+            except Exception:
+                no_compensadas += 1
+        return no_compensadas
+
+    def _traer_fuentes_pasada(
+        self, proyecto_id: str, plazo: float | None = None
+    ) -> tuple[list[tuple], list[str], list[str]]:
+        """Trae en memoria todas las fuentes necesarias, sin registrar.
+
+        Atomicidad D4: primero se trae todo y solo si todo llegó se
+        registra alguna carga. Se intentan todas aunque una falle,
+        para que el aviso nombre cada fuente no importada y su
+        motivo, sin secretos. G1.3: un fallo de conexión real o de
+        archivo bloqueado/a medio guardar se reintenta una sola
+        vez en toda la pasada (no una por fuente) tras la espera
+        declarada, sin pasarse del tope de duración; el reintento
+        consta para el historial sin afirmar una causa no
+        comprobada. Al alcanzar el tope se detiene entre fuentes:
+        la siguiente ya no se trae.
+
+        Returns:
+            Terna (traídas, fallos, reintentos): traídas listas
+            para ``_registrar_carga_conectada``; fallos y
+            reintentos como líneas llanas para el historial.
+        """
+        traidas: list[tuple] = []
+        fallos: list[str] = []
+        reintentos: list[str] = []
+        reintento_usado = False
+        for fuente in self._fuentes_necesarias_pasada(proyecto_id):
+            if plazo is not None and self._reloj_monotonico() >= plazo:
+                fallos.append(
+                    "la pasada alcanzó su tope de duración "
+                    "declarado ("
+                    + self._texto_segundos_pasada(
+                        self.duracion_maxima_pasada_segundos)
+                    + f") antes de traer «{fuente.nombre}», así que "
+                    "esa fuente y las que quedaban no se han traído "
+                    "en esta pasada")
+                break
+            clase = self._clase_pasada(fuente)
+            if clase == "foto":
+                fallos.append(
+                    f"«{fuente.nombre}» es una foto fija y no se puede "
+                    "traer sola"
+                )
+                continue
+            if clase == "archivo":
+                fallos.append(
+                    f"«{fuente.nombre}» es un archivo sin ruta "
+                    "vigilada declarada, así que no se puede traer solo"
+                )
+                continue
+            if clase == "contrasena":
+                tabla = str((fuente.detalle or {}).get("tabla") or "")
+                fallos.append(
+                    f"«{fuente.nombre}»"
+                    + (f" (tabla «{tabla}»)" if tabla else "")
+                    + " necesita su contraseña y no tiene llave "
+                    "guardada, así que sin una persona delante no "
+                    "se puede traer sola: guarda su llave en "
+                    "Ajustes, «Llaves de fuentes», y la próxima "
+                    "pasada la traerá sola"
+                )
+                continue
+            # G4.1: llave guardada (BD o API) se lee al traer, sin
+            # persona delante. Si falta, el llavero está bloqueado
+            # o el servidor no puede abrirla: fallo declarado sin
+            # reintento, completa o nada.
+            secreto_guardado = None
+            if clase == "llave_guardada" or (
+                    fuente.origen == "api"
+                    and self._llave_marcada_guardada(fuente)):
+                try:
+                    secreto_guardado = self._leer_llave_guardada(fuente)
+                except ErrorLlave as error:
+                    fallos.append(f"«{fuente.nombre}»: {error}")
+                    continue
+            if clase == "no_en_servidor":
+                fallos.append(
+                    f"«{fuente.nombre}» es una base de datos de archivo "
+                    "y en el servidor no se conecta a archivos del "
+                    "servidor"
+                )
+                continue
+            if clase == "sin_conexion":
+                fallos.append(
+                    f"«{fuente.nombre}» no se puede traer sola: no "
+                    "consta guardado desde dónde reconsultarla; vuelve "
+                    "a cargarla en «2 · Llegada de datos»"
+                )
+                continue
+            columnas = filas = detalle_nuevo = None
+            for intento in (1, 2):
+                try:
+                    if clase == "ruta_vigilada":
+                        columnas, filas, detalle_nuevo = \
+                            self._leer_ruta_vigilada(fuente)
+                    else:
+                        columnas, filas, detalle_nuevo = \
+                            self._leer_origen_conectado(
+                                fuente, secreto_guardado)
+                    break
+                except Exception as error:
+                    if intento == 1 and \
+                            self._fallo_traida_reintentable(error):
+                        motivo = self._error_llano_actualizacion(
+                            fuente, error, secreto_guardado,
+                            llave_guardada=secreto_guardado is not None)
+                        if reintento_usado:
+                            fallos.append(
+                                f"«{fuente.nombre}»: {motivo} No se "
+                                "ha reintentado esta fuente porque "
+                                "el único reintento de la pasada ya "
+                                "se usó en otra fuente.")
+                            columnas = None
+                            break
+                        espera = self.espera_reintento_pasada_segundos
+                        if plazo is not None and \
+                                self._reloj_monotonico() + espera > plazo:
+                            fallos.append(
+                                f"«{fuente.nombre}»: {motivo} No se ha "
+                                "reintentado porque la espera del "
+                                "reintento pasaría el tope de duración "
+                                "declarado de la pasada ("
+                                + self._texto_segundos_pasada(
+                                    self.duracion_maxima_pasada_segundos)
+                                + ").")
+                            columnas = None
+                            break
+                        reintento_usado = True
+                        if isinstance(
+                                error, _FalloTraidaReintentable):
+                            causa = (
+                                "por si el archivo estaba bloqueado "
+                                "o a medio guardar; no consta que "
+                                "esa fuera la causa")
+                        else:
+                            causa = (
+                                "por un fallo de conexión al "
+                                "traerla")
+                        reintentos.append(
+                            f"Reintento: «{fuente.nombre}» falló al "
+                            "traerla y se reintentó una sola vez en "
+                            "toda la pasada tras esperar "
+                            + self._texto_segundos_pasada(espera)
+                            + f", {causa}. No se registró ni se "
+                            "ejecutó nada entre medias.")
+                        self._dormir_pasada(espera)
+                        continue
+                    motivo = self._error_llano_actualizacion(
+                        fuente, error, secreto_guardado,
+                        llave_guardada=secreto_guardado is not None)
+                    if intento == 2:
+                        motivo += (
+                            " Se reintentó una vez tras esperar "
+                            + self._texto_segundos_pasada(
+                                self.espera_reintento_pasada_segundos)
+                            + " y siguió fallando: no hay más "
+                            "reintentos en esta pasada.")
+                    fallos.append(f"«{fuente.nombre}»: {motivo}")
+                    columnas = None
+                    break
+            if columnas is None:
+                continue
+            incompatibilidad = self._incompatibilidad_traida(
+                fuente, columnas, filas)
+            if incompatibilidad:
+                fallos.append(incompatibilidad)
+                continue
+            traidas.append((fuente, columnas, filas, detalle_nuevo))
+        return traidas, fallos, reintentos
+
+    def _notificar_pasada_no_ejecutada(
+        self, proyecto_nombre: str, programacion_nombre: str, motivo: str
+    ) -> str:
+        """Notificación del sistema best-effort y su declaración llana.
+
+        Nunca correo (D10) y nunca rompe la pasada: si no se puede
+        avisar, el historial declara por qué y mandan el historial y
+        el aviso en el proyecto.
+        """
+        titulo = "ETLMaster: pasada no ejecutada"
+        mensaje = (
+            f"«{programacion_nombre}» de «{proyecto_nombre}» no se ha "
+            "ejecutado y no se han pisado las últimas cifras. "
+            f"{motivo} Mira el aviso en «6 · Programar»."
+        )
+        try:
+            if self._notificador is not None:
+                resultado = self._notificador(titulo, mensaje)
+            else:
+                resultado = notificaciones.notificar_sistema(
+                    titulo, mensaje, modo_servidor=self.modo_servidor
+                )
+        except Exception:
+            resultado = {
+                "intentada": True,
+                "entregada": False,
+                "motivo": "la notificación del sistema ha fallado",
+            }
+        if isinstance(resultado, dict) and resultado.get("entregada"):
+            return " Se ha avisado con una notificación del sistema."
+        motivo_no = (
+            str(resultado.get("motivo") or "").strip()
+            if isinstance(resultado, dict)
+            else ""
+        )
+        return (
+            " No se ha podido avisar con una notificación del sistema"
+            + (f" ({motivo_no})" if motivo_no else "")
+            + "; el aviso queda en el proyecto. Nunca se avisa por correo."
+        )
+
+    def _ultima_hora_buena_pasada(
+        self, proyecto_id: str, excluir_vez_id: str | None = None,
+    ) -> datetime | None:
+        """Última pasada que terminó bien del todo, o ``None``.
+
+        Solo ``terminada`` cuenta como buena: una con errores de
+        rama o fallida no rejuvenece la última hora buena (G1.2).
+        """
+        ultima: datetime | None = None
+        try:
+            programaciones = self.repo.listar_programaciones(proyecto_id)
+        except Exception:
+            return None
+        for programacion in programaciones:
+            for vez in self.repo.listar_ejecuciones_programadas(
+                programacion.id, limite=500
+            ):
+                if vez.estado != "terminada" or vez.id == excluir_vez_id:
+                    continue
+                marca = vez.terminada_en or vez.iniciada_en
+                if marca is not None and (ultima is None or marca > ultima):
+                    ultima = marca
+        return ultima
+
+    def _texto_ultima_pasada_buena(self, proyecto_id: str) -> str:
+        """«Última hora buena» en llano, sin inventarla si no hay."""
+        ultima = self._ultima_hora_buena_pasada(proyecto_id)
+        if ultima is None:
+            return (
+                "Última pasada buena: todavía ninguna; las cifras "
+                "son las de la última ejecución completa que hubiera."
+            )
+        return (
+            "Última pasada buena: terminó el "
+            + texto_instante(ultima, self._zona_programar()) + "."
+        )
+
+    @staticmethod
+    def _paso_foto_pasada(resultado: dict) -> str:
+        """Paso de foto de cierre de la pasada buena, en llano."""
+        if resultado.get("fotos_cierre_declaracion"):
+            return "Foto de cierre: " + resultado["fotos_cierre_declaracion"]
+        creadas = resultado.get("fotos_historicas_creadas") or []
+        anuncios = [
+            str(foto.get("anuncio")) for foto in creadas
+            if isinstance(foto, dict) and foto.get("anuncio")
+        ]
+        if anuncios:
+            return "Foto de cierre: " + " ".join(anuncios)
+        if resultado.get("fotos_cierre_sin_panel"):
+            return (
+                "Foto de cierre: no hay panel guardado en el "
+                "Dashboard, así que no había foto de cierre que "
+                "comprobar ni guardar en esta pasada; cuando "
+                "guardes un panel, su foto de cierre se "
+                "comprobará en la pasada buena y se conservará "
+                "13 meses desde su fecha real de toma."
+            )
+        return (
+            "Foto de cierre comprobada en esta misma pasada: "
+            "ninguna foto nueva tocaba (el periodo sigue abierto o "
+            "ya estaba guardada); las fotos se conservan 13 meses "
+            "desde su fecha real de toma."
+        )
+
+    @staticmethod
+    def _paso_avisos_pasada(resultado: dict) -> str:
+        """Paso de avisos F6 de la pasada buena, en llano."""
+        avisos = resultado.get("avisos_evaluados") or {}
+        # Corrección QA G1.2 p2/3: si la evaluación falló por
+        # dentro, el paso declara ese fallo; nunca «sin reglas»
+        # habiendo reglas (la declaración ya venía generada).
+        if avisos.get("fallo_interno"):
+            return "Avisos: " + (
+                avisos.get("declaracion")
+                or "No se han podido comprobar los avisos en esta "
+                   "pasada; se comprobarán al entrar en el Dashboard.")
+        comprobaciones = avisos.get("comprobaciones") or []
+        abiertos = avisos.get("episodios_abiertos") or []
+        # Re-comprobar un episodio que sigue abierto lo actualiza,
+        # pero no es un cambio de episodio: solo abrir o resolver
+        # cuenta como cambio en el historial (observación QA).
+        cambios = [
+            cambio for cambio in (avisos.get("cambios") or [])
+            if isinstance(cambio, dict)
+            and cambio.get("accion") in ("abierto", "resuelto")]
+        cuando = avisos.get("comprobada_texto") or ""
+        if not comprobaciones:
+            return (
+                "Avisos comprobados en esta misma pasada"
+                + (f" el {cuando}" if cuando else "")
+                + ": sin reglas de aviso que comprobar en este proyecto."
+            )
+        if cambios:
+            texto_cambios = (
+                f" y {len(cambios)} "
+                + ("cambio" if len(cambios) == 1 else "cambios")
+                + " de episodio en esta pasada")
+        else:
+            texto_cambios = (
+                " y ningún episodio nuevo ni resuelto en esta "
+                "pasada (solo re-comprobación)")
+        return (
+            f"Avisos comprobados en esta misma pasada"
+            + (f" el {cuando} (fecha real de comprobación)" if cuando else "")
+            + f": {len(comprobaciones)} "
+            + ("regla comprobada" if len(comprobaciones) == 1
+               else "reglas comprobadas")
+            + f", {len(abiertos)} "
+            + ("episodio abierto" if len(abiertos) == 1
+               else "episodios abiertos")
+            + texto_cambios
+            + ", sin duplicar episodios."
+        )
+
+    def _paso_limite_f8_pasada(self, proyecto_id: str) -> str | None:
+        """Límite F8 desatendido declarado, o ``None`` si no toca.
+
+        G1.3 matriz 4: sin persona delante no se espera ninguna
+        elección. Si una salida supera las filas probadas, la
+        pasada ejecuta y guarda entero igual, y al abrir el
+        Dashboard manda la muestra guardada declarada de siempre
+        (ninguna cifra de la muestra es el total, sin comparación
+        contra la muestra); nunca totales fingidos.
+        """
+        try:
+            resultados = self.repo.listar_resultados_paso(proyecto_id)
+        except Exception:
+            return None
+        vistos: set[str] = set()
+        mayor = 0
+        for resultado in resultados:
+            if not resultado.salida_id or resultado.nodo_id in vistos:
+                continue
+            vistos.add(resultado.nodo_id)
+            mayor = max(mayor, int(resultado.filas_salida or 0))
+        if not supera_limite_filas(mayor):
+            return None
+        return (
+            "Límite del Dashboard sin persona delante: una salida "
+            f"tiene {numero_es(mayor)} filas, por encima de las "
+            f"{numero_es(FILAS_PROMETIDAS)} probadas. La pasada no "
+            "ha esperado ninguna elección: ha ejecutado y guardado "
+            "el resultado entero, y al abrir el Dashboard se "
+            "trabajará con la muestra guardada declarada de "
+            f"{numero_es(FILAS_MUESTRA_PANEL)} filas repartidas "
+            "hasta que elijas otra salida allí; ninguna cifra de "
+            "la muestra es el total y no se compara contra la "
+            "muestra.")
+
+    def _registrar_pasada_en_registro(
+        self, programacion: Programacion, vez: EjecucionProgramada,
+        resumen_corto: str,
+    ) -> None:
+        """Una línea de registro por pasada, firmada programación.
+
+        G1.2 matriz 4: firma distinguible «la programación
+        automática», una sola línea resumen por pasada y sin
+        secretos, rutas ni direcciones de red. La línea y el
+        detalle no repiten el nombre libre de la programación
+        (corrección 0.11.237): genérico más su id, y el nombre
+        con su historial por pasos queda en «6 · Programar»,
+        que es donde se sigue qué programación fue. Si guardar
+        falla, se declara al listar el registro sin deshacer la
+        pasada ya hecha (G2-14).
+        """
+        try:
+            with con_actor_registro(ACTOR_PROGRAMACION_OBJ):
+                self.registrar_hecho_registro(
+                    "pasada_programada",
+                    resumen_corto,
+                    proyecto_id=programacion.proyecto_id,
+                    resultado=(
+                        "hecho" if vez.estado == "terminada" else "fallo"),
+                    detalle={
+                        "programacion": TEXTO_PROGRAMACION_REGISTRO,
+                        "programacion_id": programacion.id,
+                        "estado_pasada": vez.estado,
+                        "origen": vez.origen,
+                        # G2.2: nombre del archivo dejado (sin ruta,
+                        # como el resto del registro) o que la
+                        # entrega falló; la ruta completa y el
+                        # motivo quedan en el historial.
+                        **({"destino_archivo": Path(
+                            vez.destino_archivo).name}
+                           if vez.destino_archivo else {}),
+                        **({"destino_entregado": False}
+                           if vez.destino_error else {}),
+                    },
+                    fecha=vez.terminada_en or self._ahora(),
+                )
+        except Exception:
+            self._fallo_registro_declaracion = (
+                "La línea de una pasada programada no se pudo guardar "
+                "en el registro; la pasada no se ha deshecho por eso. "
+                "Revisa el espacio en disco: el registro volverá a "
+                "guardar cuando pueda.")
+
+    def _aviso_ultima_pasada(self, proyecto_id: str) -> dict | None:
+        """Aviso persistente de pasada fallida u omitida, o ``None``.
+
+        G1.1 p6 + G1.2 matriz 5: el aviso se ve al entrar en el
+        proyecto, en el Dashboard y en Programar, y solo lo limpia
+        una pasada buena de verdad (``terminada``): una terminada
+        con errores de rama, una omitida posterior o ejecutar a
+        mano no lo borran, porque la fuente puede seguir rota y
+        las cifras seguir siendo las viejas. Si hay un fallo sin
+        limpiar manda su texto (qué no se importó y por qué); si
+        solo hay omitidas tras la última buena, manda la omitida
+        más reciente con su motivo. G2.2: una pasada buena cuyo
+        archivo no se pudo dejar en la carpeta destino también
+        avisa (las cifras sí son nuevas; la entrega no se finge) y
+        solo lo limpia una entrega buena posterior de esa misma
+        programación o quitar su destino. Corrección G2.2
+        0.11.244 (P3): el aviso es de la declaración de destino
+        que falló; quitarla y redeclarar un destino (o cambiar la
+        carpeta o la salida) no resucita el aviso viejo, y editar
+        nombre u horario con el mismo destino no lo limpia. El
+        historial anterior a la 0027 (sin versión) es la
+        declaración legada, versión cero: avisa hasta la primera
+        redeclaración, que ya sube la versión.
+        """
+        zona = self._zona_programar()
+        # (marca, posición en su historial): a igual instante manda
+        # el orden real de cierre, no la marca sola; una buena y
+        # una fallida en el mismo segundo no esconden el aviso.
+        ultimo_error = None
+        ultima_omitida = None
+        ultima_buena = None
+        ultimo_destino_fallido = None
+        entregas_buenas: list[tuple] = []
+        try:
+            programaciones = self.repo.listar_programaciones(proyecto_id)
+        except Exception:
+            # Esquema anterior a Programar (migración a medias):
+            # no hay aviso que enseñar y entrar en el proyecto o
+            # en el Dashboard no se rompe por buscarlo.
+            return None
+        for programacion in programaciones:
+            for posicion, vez in enumerate(
+                self.repo.listar_ejecuciones_programadas(
+                    programacion.id, limite=500)
+            ):
+                marca = vez.terminada_en or vez.iniciada_en or vez.prevista_para
+                candidato = (marca, posicion, programacion, vez)
+                if vez.estado == "con_error":
+                    if ultimo_error is None or (marca, -posicion) > (
+                            ultimo_error[0], -ultimo_error[1]):
+                        ultimo_error = candidato
+                elif vez.estado == "omitida":
+                    if ultima_omitida is None or (marca, -posicion) > (
+                            ultima_omitida[0], -ultima_omitida[1]):
+                        ultima_omitida = candidato
+                elif vez.estado == "terminada":
+                    if ultima_buena is None or (marca, -posicion) > (
+                            ultima_buena[0], -ultima_buena[1]):
+                        ultima_buena = candidato
+                    if vez.destino_archivo:
+                        entregas_buenas.append(candidato)
+                    if vez.destino_error \
+                            and programacion.destino is not None \
+                            and (vez.destino_version or 0) \
+                            == programacion.destino_version and (
+                            ultimo_destino_fallido is None or (
+                                marca, -posicion) > (
+                                ultimo_destino_fallido[0],
+                                -ultimo_destino_fallido[1])):
+                        ultimo_destino_fallido = candidato
+                # terminada_con_errores y en_curso ni crean ni
+                # limpian el aviso: solo la pasada buena limpia.
+        elegido = None
+        for candidato in (ultimo_error, ultima_omitida):
+            if candidato is None:
+                continue
+            if ultima_buena is not None and (
+                ultima_buena[0] > candidato[0]
+                or (ultima_buena[0] == candidato[0]
+                    and ultima_buena[2].id == candidato[2].id
+                    and ultima_buena[1] < candidato[1])
+            ):
+                continue
+            elegido = candidato
+            break
+        destino_elegido = None
+        if ultimo_destino_fallido is not None:
+            marca_fallo, posicion_fallo, prog_fallo, _vez_fallo = (
+                ultimo_destino_fallido)
+            limpio = any(
+                entrega[2].id == prog_fallo.id and (
+                    entrega[0] > marca_fallo
+                    or (entrega[0] == marca_fallo
+                        and entrega[1] < posicion_fallo))
+                for entrega in entregas_buenas)
+            if not limpio:
+                destino_elegido = ultimo_destino_fallido
+        if destino_elegido is not None and (
+                elegido is None
+                or (destino_elegido[0], -destino_elegido[1])
+                >= (elegido[0], -elegido[1])):
+            _marca, _posicion, programacion, vez = destino_elegido
+            lineas = [
+                linea for linea in (vez.resumen or "").split("\n")
+                if linea.startswith("Destino en carpeta:")
+                or linea.startswith("Aviso:")]
+            return {
+                "programacion_id": programacion.id,
+                "programacion_nombre": programacion.nombre,
+                "estado": vez.estado,
+                # G3.1 corrección 3 (p5): el tipo manda en tarjeta
+                # y franja; esta pasada sí se ejecutó.
+                "tipo": "destino_no_dejado",
+                "titulo": (
+                    "La última pasada fue buena, pero el resultado "
+                    "no se dejó en la carpeta destino"),
+                "etiqueta": "⚠ Resultado no dejado en la carpeta",
+                "prevista_texto": texto_instante(
+                    vez.prevista_para, zona),
+                "texto": "\n".join(lineas) or (
+                    "Destino en carpeta: NO se ha dejado el "
+                    f"archivo: {vez.destino_error}. Las cifras "
+                    "nuevas sí quedan guardadas en ETLMaster."),
+                "ultima_buena_texto": (
+                    texto_instante(ultima_buena[0], zona)
+                    if ultima_buena else None),
+                "aviso_al_entrar_texto": self._texto_aviso_al_entrar(),
+            }
+        if elegido is None:
+            return None
+        _marca, _posicion, programacion, vez = elegido
+        return {
+            "programacion_id": programacion.id,
+            "programacion_nombre": programacion.nombre,
+            "estado": vez.estado,
+            "tipo": "no_ejecutada",
+            "titulo": "La última pasada programada no se ejecutó",
+            "etiqueta": self._etiqueta_ejecucion_programada(vez.estado),
+            "prevista_texto": texto_instante(vez.prevista_para, zona),
+            "texto": vez.error or "La última pasada no se pudo ejecutar.",
+            "ultima_buena_texto": (
+                texto_instante(ultima_buena[0], zona)
+                if ultima_buena else None),
+            "aviso_al_entrar_texto": self._texto_aviso_al_entrar(),
+        }
+
+    def _texto_aviso_al_entrar(self) -> str:
+        """Dónde espera el aviso de la pasada fallida (G3.1).
+
+        En servidor no hay notificación del sistema para quien
+        entra desde su equipo ni correo: el aviso persistente en
+        el proyecto (tarjeta al entrar en la cuenta, franja,
+        Dashboard y Programar) es el aviso, declarado como tal.
+        """
+        if self.modo_servidor:
+            return (
+                "Este aviso te espera en el proyecto al entrar en "
+                "tu cuenta, en el Dashboard y en «6 · Programar» "
+                "hasta la próxima pasada buena. En el servidor no "
+                "hay notificación del sistema disponible para ti "
+                "y nunca se avisa por correo.")
+        return (
+            "Este aviso queda en el proyecto, en el Dashboard y "
+            "en «6 · Programar» hasta la próxima pasada buena; "
+            "nunca se avisa por correo.")
+
     def listar_programaciones(self, proyecto_id: str) -> dict:
-        """Programaciones del proyecto con historial y límite declarado.
+        """Programaciones, fuentes de la pasada y límite declarado.
 
         Args:
             proyecto_id: id del proyecto activo.
 
         Returns:
-            Dict con las programaciones, la zona del sistema
-            detectada y los textos de límite que la pestaña enseña
-            tal cual (solo con la app en marcha, hora del sistema,
-            sin enviar datos fuera).
+            Dict con las programaciones e historial, las fuentes
+            necesarias con su clase en llano y ruta vigilada, el
+            aviso de la última pasada fallida si lo hay, la zona del
+            sistema detectada y los textos de límite que la pestaña
+            enseña tal cual (traer+ejecutar, completa o nada, con la
+            app abierta, el segundo plano local o el servidor en
+            marcha, sin correo).
         """
         self._proyecto_o_error(proyecto_id)
         zona = self._zona_programar()
+        if self.modo_servidor:
+            maximo = max(1, int(getattr(
+                self, "max_pasadas_simultaneas_servidor", 2) or 2))
+            limite = (
+                "En el servidor se ejecuta sola a su hora, sin "
+                "ventana abierta y aunque tu equipo esté apagado, "
+                "con el servidor de ETLMaster en marcha y tu "
+                "cuenta activa. Si el servidor o su "
+                "equipo se paran, a su hora no se ejecutará: si "
+                "al volver han pasado 2 minutos o menos desde "
+                "su hora, la pasada se ejecuta entonces (margen "
+                "de parada breve, como un reinicio rápido); si "
+                "la parada fue más larga, quedará apuntada en "
+                "el historial como omitida declarada y no se "
+                "ejecutará de golpe. "
+                "La hora es la del sistema del servidor. La ruta "
+                "vigilada de un archivo es una ruta del servidor, "
+                "no del disco de tu equipo, y la carpeta destino "
+                "también es del servidor, dentro de la carpeta "
+                "de datos de tu cuenta: no son del disco de tu equipo ni de "
+                "otra cuenta, y una base de datos de archivo no "
+                "se conecta en el servidor. Si muchas cuentas "
+                "tocan a la misma hora, las pasadas esperan turno "
+                f"(como mucho {maximo} a la vez en todo el "
+                "servidor y una por cuenta): esperar turno no las "
+                "omite, solo puede empezarlas más tarde. La cuota "
+                "de tu cuenta también manda en la pasada y en el "
+                "archivo destino. Si una pasada falla u omite, el "
+                "aviso queda en tu proyecto al entrar en tu "
+                "cuenta, en el Dashboard y aquí; en el servidor "
+                "no hay notificación del sistema disponible para "
+                "ti y nunca se avisa por correo."
+            )
+        else:
+            limite = (
+                "Se ejecuta con la aplicación abierta en este equipo o "
+                "con el programador en segundo plano sin ventana "
+                "(«etlmaster programador»): cerrar la ventana no para "
+                "las pasadas si el segundo plano sigue en marcha, y "
+                "nunca corren dos programadores a la vez sobre la "
+                "misma base en este equipo y con tu usuario del "
+                "sistema (si la base es remota, desde otro equipo "
+                "o con otro usuario del sistema esa exclusión no "
+                "llega: para correr sin tu equipo está el modo "
+                "servidor). Hace falta el equipo encendido y tu "
+                "sesión abierta: con el equipo apagado o la sesión "
+                "cerrada no se ejecuta. Si a su hora no estaba en "
+                "marcha ni la aplicación ni el segundo plano, al "
+                "volver uno de los dos cuando han pasado 2 minutos o "
+                "menos desde su hora la pasada se ejecuta entonces "
+                "(margen de parada breve, como un reinicio rápido), y "
+                "si la parada fue más larga quedará apuntado en el "
+                "historial como no ejecutado, sin ejecutarse de "
+                "golpe. El arranque automático al iniciar sesión "
+                "llegará con el instalador: hoy el segundo plano se "
+                "arranca a mano con el comando «etlmaster "
+                "programador»."
+                + (
+                    " Ahora mismo el programador ya está en marcha en "
+                    "segundo plano para esta base, así que esta "
+                    "ventana no arranca otro: las pasadas las hace "
+                    "él, y cerrar esta ventana no las para."
+                    if getattr(self, "programador_externo", False)
+                    else "")
+            )
         return {
             "zona_horaria": nombre_zona(zona),
             "etiqueta_hora": etiqueta_hora_sistema(zona),
+            "modo_servidor": self.modo_servidor,
+            # G3.1: servidor declarado en datos, no solo en el
+            # texto largo: turno, cuota y aviso tal como son.
+            "servidor": (
+                {
+                    "corre_sin_ventana": True,
+                    "max_pasadas_simultaneas": max(1, int(getattr(
+                        self, "max_pasadas_simultaneas_servidor",
+                        2) or 2)),
+                    "una_pasada_por_cuenta": True,
+                    "espera_turno_no_omite": True,
+                    "cuota_manda_en_pasada_y_destino": True,
+                    "notificacion_sistema_disponible": False,
+                    "correo": False,
+                    "texto": (
+                        "Corre en el servidor sin ventana; si el "
+                        "servidor se para y vuelve cuando han "
+                        "pasado 2 minutos o menos desde su hora, "
+                        "la pasada se ejecuta entonces, y si la "
+                        "parada fue más larga la vez queda omitida "
+                        "declarada. El aviso de un fallo queda en "
+                        "el proyecto al entrar en tu cuenta: sin "
+                        "notificación del sistema y sin correo."),
+                } if self.modo_servidor else None),
+            # G3.2: segundo plano local declarado en datos, como el
+            # servidor en G3.1: corre sin ventana con el equipo
+            # encendido, un solo programador por base, arranque a
+            # mano hoy e instalador para el arranque con la sesión.
+            "segundo_plano": (
+                None if self.modo_servidor else {
+                    "corre_sin_ventana": True,
+                    "comando": "etlmaster programador",
+                    "un_solo_programador_por_base": True,
+                    "programador_externo_en_marcha": bool(getattr(
+                        self, "programador_externo", False)),
+                    "arranque_automatico_sesion": False,
+                    "correo": False,
+                    "texto": (
+                        "Con la aplicación abierta o con el "
+                        "programador en segundo plano sin ventana "
+                        "(«etlmaster programador», hoy se arranca a "
+                        "mano; el arranque automático al iniciar "
+                        "sesión llegará con el instalador). Cerrar "
+                        "la ventana no para las pasadas si el "
+                        "segundo plano sigue; con el equipo apagado "
+                        "o la sesión cerrada no corre, y si la "
+                        "parada fue de más de 2 minutos la vez "
+                        "queda omitida declarada al volver."),
+                }),
             "programaciones": [
                 self._programacion_dict(p) for p in self.repo.listar_programaciones(proyecto_id)
             ],
-            "limite": (
-                "Solo se ejecuta con ETLMaster en marcha en este equipo: "
-                "si cierras la aplicación, a su hora no se ejecutará y "
-                "quedará apuntado en el historial como no ejecutado. "
-                "No hay ningún servicio en segundo plano fuera de la "
-                "aplicación."
-            ),
+            # Una fila ilegible se salta sin bloquear a las demás,
+            # pero se declara aquí con su nombre para poder verla
+            # y eliminarla desde la pestaña.
+            "programaciones_ilegibles": [
+                {
+                    "id": ilegible["id"],
+                    "nombre": ilegible["nombre"],
+                    "texto": (
+                        "Esta programación guardada no se puede leer "
+                        "(puede estar dañada o editada a mano): no se "
+                        "ejecutará y no bloquea a las demás. Puedes "
+                        "eliminarla."),
+                }
+                for ilegible in (
+                    self.repo.listar_programaciones_ilegibles(proyecto_id)
+                    if hasattr(
+                        self.repo, "listar_programaciones_ilegibles")
+                    else [])
+            ],
+            "fuentes": [
+                {
+                    "id": fuente.id,
+                    "nombre": fuente.nombre,
+                    "origen": fuente.origen,
+                    "clase_pasada": self._clase_pasada(fuente),
+                    "texto_pasada": self._texto_clase_pasada(fuente),
+                    "cadencia_dias": _cadencia_dias_fuente(fuente),
+                    "texto_cadencia": self._texto_cadencia_pasada(fuente),
+                    "ruta_vigilada": self._ruta_vigilada(fuente),
+                    "puede_declarar_ruta": fuente.origen == "archivo",
+                    "llave_guardada": self._llave_marcada_guardada(fuente),
+                }
+                for fuente in self._fuentes_necesarias_pasada(proyecto_id)
+            ],
+            "aviso_ultima_pasada": self._aviso_ultima_pasada(proyecto_id),
+            "reintento": {
+                "veces": 1,
+                "espera_segundos": self.espera_reintento_pasada_segundos,
+                "texto": (
+                    "Si al traer falla la conexión o el archivo está "
+                    "bloqueado o a medio guardar, se reintenta una "
+                    "sola vez en toda la pasada tras esperar "
+                    + self._texto_segundos_pasada(
+                        self.espera_reintento_pasada_segundos)
+                    + " y consta en el historial; nunca se reintenta "
+                    "una escritura ni una ejecución ya empezada."),
+            },
+            "duracion_maxima": {
+                "segundos": self.duracion_maxima_pasada_segundos,
+                "texto": (
+                    "Tope de duración de cada pasada: "
+                    + self._texto_segundos_pasada(
+                        self.duracion_maxima_pasada_segundos)
+                    + "; al alcanzarlo se detiene entre fuentes, "
+                    "entre registros de carga y entre pasos, "
+                    "retirando cualquier carga nueva si lo "
+                    "alcanza registrando, y el resultado anterior "
+                    "se conserva."),
+            },
+            "limite": limite,
             "que_hace": (
-                "Cada vez ejecuta el proyecto entero, como al pulsar "
-                "«Ejecutar transformación» en Trabajo: recalcula las "
-                "salidas guardadas con los datos ya cargados. No envía "
-                "nada fuera, no exporta a ningún sitio y no recarga "
-                "fuentes: para datos nuevos, cárgalos en «2 · Llegada "
-                "de datos»."
+                "Cada vez trae primero todas las fuentes necesarias "
+                "del proyecto (las conectadas en el lienzo; si no hay "
+                "flujo, todas): las de internet, API, Sheets y base "
+                "de datos local desde lo guardado, y los archivos "
+                "desde su ruta vigilada declarada. Si alguna no llega "
+                "—archivo sin ruta vigilada, foto fija, base de datos "
+                "sin llave guardada, llave que falta o es rechazada, "
+                "sin conexión, archivo corrupto "
+                "o eliminado, columnas o tipos incompatibles, o una "
+                "fuente que llega vacía cuando antes traía filas— no "
+                "se importa ninguna, no se ejecuta y no se pisan las "
+                "últimas cifras: queda en el historial, en el aviso "
+                "al entrar en el proyecto y en el Dashboard y en "
+                "esta pestaña"
+                # G3.1 corrección 3 (p2a): en servidor no hay
+                # notificación del sistema que intentar; el aviso
+                # espera al entrar en la cuenta.
+                + (", y te espera al entrar en tu cuenta, sin "
+                   "notificación del sistema disponible en el "
+                   "servidor, nunca un correo. "
+                   if self.modo_servidor else
+                   ", y se intenta una notificación del sistema, "
+                   "nunca un correo. ")
+                + "Si todo llega, registra las cargas "
+                "y ejecuta el proyecto entero, como al pulsar "
+                "«Ejecutar transformación» en Trabajo, y en esa misma "
+                "pasada buena comprueba la foto de cierre del "
+                "Dashboard (con su fecha real de toma; se conserva "
+                "13 meses) y evalúa los avisos con los datos nuevos, "
+                "sin duplicar episodios. Si la pasada falla o se "
+                "omite, no se crea foto con cifras viejas ni se "
+                "evalúan avisos como si hubiera dato nuevo: queda "
+                "declarado en el historial por pasos y el aviso se "
+                "ve en el proyecto, en el Dashboard y aquí hasta la "
+                "próxima pasada buena. El horario programado y la "
+                "cadencia de frescura declarada de cada fuente se "
+                "enseñan sin mezclar: programar no cambia la "
+                "cadencia sola. El horario puede ser cada día, de "
+                "lunes a viernes, un día concreto de la semana o un "
+                "día concreto del mes, y con varias horas el mismo "
+                "día en la misma programación: cada hora es una vez "
+                "con su próxima y su historial, y la misma hora "
+                "repetida cuenta una sola vez para no traer dos "
+                "veces lo mismo. Cada pasada deja una línea en el "
+                "registro firmada por la programación automática, "
+                "no por ti. Si al traer falla la conexión o el "
+                "archivo está bloqueado o a medio guardar, se "
+                "reintenta una sola vez en toda la pasada tras "
+                "esperar "
+                + self._texto_segundos_pasada(
+                    self.espera_reintento_pasada_segundos)
+                + " y consta en el historial; nunca se reintenta "
+                "una escritura ni una ejecución ya empezada, y si "
+                "sigue fallando es completa o nada con aviso. Si "
+                "estás ejecutando, actualizando o guardas un cambio "
+                "en el lienzo mientras la pasada trae o registra "
+                "las cargas, manda la persona: la pasada se omite "
+                "retirando cualquier carga nueva, sin pisar tu "
+                "edición, y usa el flujo guardado sin tocar los "
+                "cambios sin guardar de tu sesión. Si guardas el "
+                "cambio durante la ejecución ya empezada, no se "
+                "pisa tu edición y queda declarado que las cifras "
+                "de esa pasada son del flujo anterior. Dos "
+                "programaciones del mismo proyecto con la misma "
+                "hora prevista no traen dos veces, aunque se "
+                "revisen por separado, y si el proyecto ya está "
+                "en curso la pasada queda omitida declarada. Cada "
+                "pasada tiene un tope de duración de "
+                + self._texto_segundos_pasada(
+                    self.duracion_maxima_pasada_segundos)
+                + ": al alcanzarlo se detiene entre fuentes, "
+                "entre registros de carga y entre pasos, "
+                "retirando cualquier carga nueva si lo alcanza "
+                "registrando, y el resultado anterior se "
+                "conserva. Si una salida "
+                "supera las "
+                + numero_es(FILAS_PROMETIDAS)
+                + " filas probadas del Dashboard, sin persona "
+                "delante no se espera ninguna elección: se ejecuta "
+                "y guarda entero y al abrir el Dashboard manda la "
+                "muestra guardada declarada de "
+                + numero_es(FILAS_MUESTRA_PANEL)
+                + " filas, sin fingir totales. Si declaras una "
+                "carpeta destino en una programación, tras cada "
+                "pasada buena dejará ahí el resultado de la salida "
+                "elegida en CSV, Excel o HTML congelado, como "
+                "archivo fechado que nunca pisa el anterior y con "
+                "los datos personales ocultos como en «Exportar» "
+                "del Dashboard, salvo que declares expresamente "
+                "incluirlos en esa programación; si la pasada "
+                "falla o se omite no dejará ningún archivo nuevo "
+                "ni pisará el bueno, y si la carpeta desaparece, "
+                "no hay permiso o falta disco, las cifras buenas "
+                "quedan guardadas pero la entrega no se finge: "
+                "queda el error en el historial y en el aviso del "
+                "proyecto"
+                + (", que te espera al entrar en tu cuenta, sin "
+                   "notificación del sistema disponible en el "
+                   "servidor, nunca un correo. "
+                   if self.modo_servidor else
+                   " y se intenta una notificación del sistema, "
+                   "nunca un correo. ")
+                + "Sin carpeta destino "
+                "declarada no sale nada fuera. En el servidor la "
+                "carpeta destino es una carpeta del servidor "
+                "dentro de la de tu cuenta, no del disco de tu "
+                "equipo."
+                + (
+                    " En modo servidor, además: la pasada corre "
+                    "en el servidor sin ventana y con tu equipo "
+                    "apagado mientras el servidor esté en marcha "
+                    "y tu cuenta activa; si el servidor se para "
+                    "y vuelve cuando han pasado 2 minutos o "
+                    "menos desde su hora, la pasada se ejecuta "
+                    "entonces (margen de parada breve), y si la "
+                    "parada fue más larga la vez queda omitida "
+                    "declarada al volver, sin ejecutarse de "
+                    "golpe. Las defensas del "
+                    "servidor siguen mandando en la pasada: "
+                    "destinos internos bloqueados, base de datos "
+                    "de archivo sin conectar y ruta vigilada y "
+                    "carpeta destino contenidas en tu cuenta. "
+                    "Muchas cuentas a la misma hora esperan turno "
+                    "con el máximo simultáneo declarado arriba y "
+                    "una pasada por cuenta, y la cuota de la "
+                    "cuenta se comprueba antes de traer, antes "
+                    "de registrar y antes de dejar el archivo "
+                    "destino. El aviso de un fallo te espera en "
+                    "el proyecto al entrar en tu cuenta; la "
+                    "notificación del sistema no está disponible "
+                    "en el servidor y el correo queda fuera."
+                    if self.modo_servidor else
+                    " En local, además: la pasada corre con la "
+                    "aplicación abierta o con el programador en "
+                    "segundo plano sin ventana («etlmaster "
+                    "programador», hoy se arranca a mano; el "
+                    "arranque automático al iniciar sesión llegará "
+                    "con el instalador), nunca dos programadores a "
+                    "la vez sobre la misma base en este equipo y "
+                    "con tu usuario del sistema (con base remota, "
+                    "desde otro equipo o con otro usuario del "
+                    "sistema esa exclusión no llega). Cerrar la ventana "
+                    "no para las pasadas si el segundo plano sigue "
+                    "en marcha; con el equipo apagado o la sesión "
+                    "cerrada no corre, y si a su hora no estaba en "
+                    "marcha ninguno de los dos y al volver han "
+                    "pasado más de 2 minutos, la vez queda omitida "
+                    "declarada sin ejecutarse de golpe.")
             ),
+            "salidas_destino": [
+                {
+                    "id": salida.id,
+                    "nombre": self._nombre_visible_salida(
+                        proyecto_id, salida),
+                }
+                for salida in self.repo.listar_salidas(proyecto_id)
+            ],
         }
 
     @staticmethod
-    def _horario_desde_datos(datos: dict) -> Horario:
-        """Horario desde lo que manda la interfaz, con errores en llano.
-
-        Args:
-            datos: frecuencia, hora «HH:MM», dia_semana y dia_mes.
-
-        Returns:
-            El horario validado.
-
-        Raises:
-            ValueError: si la hora no es «HH:MM» o falta el día que
-                pide la frecuencia.
-        """
-        hora_texto = str(datos.get("hora") or "").strip()
-        partes = hora_texto.split(":")
+    def _hora_desde_texto(texto: object) -> tuple[int, int]:
+        """Una hora «HH:MM» de pared, con error en llano si no encaja."""
+        partes = str(texto or "").strip().split(":")
         try:
             hora, minuto = int(partes[0]), int(partes[1])
             if len(partes) != 2:
@@ -4086,12 +7648,46 @@ class Servicio:
             raise ValueError(
                 "Elige la hora como HH:MM, por ejemplo 07:30, en hora del sistema de este equipo."
             ) from None
+        return hora, minuto
+
+    @classmethod
+    def _horario_desde_datos(cls, datos: dict) -> Horario:
+        """Horario desde lo que manda la interfaz, con errores en llano.
+
+        Args:
+            datos: frecuencia (diaria, laborables, semanal o
+                mensual), hora «HH:MM», horas (lista «HH:MM» de
+                varias horas el mismo día, G2.1; si viene manda
+                sobre hora), dia_semana y dia_mes. Sin horas vale
+                la única hora de siempre, como en lo guardado y en
+                los archivos de proyecto anteriores.
+
+        Returns:
+            El horario validado, horas ordenadas y sin repetir.
+
+        Raises:
+            ValueError: si una hora no es «HH:MM» o falta el día que
+                pide la frecuencia.
+        """
+        crudas = datos.get("horas")
+        if crudas:
+            if isinstance(crudas, (str, bytes)) or not hasattr(crudas, "__iter__"):
+                raise ValueError(
+                    "Las horas deben venir como lista de horas HH:MM, "
+                    "por ejemplo 07:30 y 14:00."
+                )
+            horas = tuple(cls._hora_desde_texto(texto) for texto in crudas)
+            hora, minuto = horas[0]
+        else:
+            hora, minuto = cls._hora_desde_texto(datos.get("hora"))
+            horas = ((hora, minuto),)
         return Horario(
             frecuencia=str(datos.get("frecuencia") or ""),
             hora=hora,
             minuto=minuto,
             dia_semana=datos.get("dia_semana"),
             dia_mes=datos.get("dia_mes"),
+            horas=horas,
         )
 
     def crear_programacion(self, proyecto_id: str, datos: dict) -> dict:
@@ -4107,6 +7703,7 @@ class Servicio:
         self._proyecto_o_error(proyecto_id)
         ahora = self._ahora()
         horario = self._horario_desde_datos(datos)
+        destino = self._destino_desde_datos(proyecto_id, datos)
         programacion = Programacion(
             id=_nuevo_id(),
             proyecto_id=proyecto_id,
@@ -4115,6 +7712,8 @@ class Servicio:
             activa=True,
             creada_en=ahora,
             proxima_en=proxima_ejecucion(horario, ahora, self._zona_programar()),
+            destino=destino,
+            destino_version=1 if destino is not None else 0,
         )
         self.repo.guardar_programacion(programacion)
         self._actividad_segura(
@@ -4140,6 +7739,8 @@ class Servicio:
         actual = self._programacion_o_error(proyecto_id, programacion_id)
         ahora = self._ahora()
         horario = self._horario_desde_datos(datos)
+        destino = self._destino_desde_datos(
+            proyecto_id, datos, actual=actual.destino)
         editada = Programacion(
             id=actual.id,
             proyecto_id=proyecto_id,
@@ -4151,6 +7752,9 @@ class Servicio:
                 proxima_ejecucion(horario, ahora, self._zona_programar()) if actual.activa else None
             ),
             ultima_en=actual.ultima_en,
+            destino=destino,
+            destino_version=self._version_destino(
+                actual.destino, actual.destino_version, destino),
         )
         self.repo.guardar_programacion(editada)
         return self._programacion_dict(editada)
@@ -4184,6 +7788,8 @@ class Servicio:
                 proxima_ejecucion(actual.horario, ahora, self._zona_programar()) if activa else None
             ),
             ultima_en=actual.ultima_en,
+            destino=actual.destino,
+            destino_version=actual.destino_version,
         )
         self.repo.guardar_programacion(actualizada)
         return self._programacion_dict(actualizada)
@@ -4199,7 +7805,28 @@ class Servicio:
             Confirmación en llano.
         """
         self._proyecto_o_error(proyecto_id)
-        actual = self._programacion_o_error(proyecto_id, programacion_id)
+        try:
+            actual = self._programacion_o_error(proyecto_id, programacion_id)
+        except ValueError:
+            # La corrupta/ilegible de este proyecto también se puede
+            # borrar: es la salida del bloqueo, no hace falta tocar
+            # la base de datos a mano. Una id de otro proyecto o
+            # inventada sigue fallando en llano.
+            ilegibles = (
+                self.repo.listar_programaciones_ilegibles(proyecto_id)
+                if hasattr(self.repo, "listar_programaciones_ilegibles")
+                else [])
+            ilegible = next(
+                (i for i in ilegibles if i["id"] == programacion_id), None)
+            if ilegible is None:
+                raise
+            self.repo.borrar_programacion(programacion_id)
+            return {
+                "ok": True,
+                "mensaje": (
+                    f"Programación ilegible «{ilegible['nombre']}» "
+                    "eliminada."),
+            }
         self.repo.borrar_programacion(programacion_id)
         return {"ok": True, "mensaje": f"Programación «{actual.nombre}» eliminada."}
 
@@ -4229,11 +7856,15 @@ class Servicio:
         )
         if actual is None:
             return
-        if (actual.nombre, actual.horario, actual.activa, actual.proxima_en) != (
+        if (actual.nombre, actual.horario, actual.activa,
+                actual.proxima_en, actual.destino,
+                actual.destino_version) != (
             programacion.nombre,
             programacion.horario,
             programacion.activa,
             programacion.proxima_en,
+            programacion.destino,
+            programacion.destino_version,
         ):
             self.repo.guardar_programacion(
                 Programacion(
@@ -4245,6 +7876,8 @@ class Servicio:
                     creada_en=actual.creada_en,
                     proxima_en=actual.proxima_en,
                     ultima_en=prevista,
+                    destino=actual.destino,
+                    destino_version=actual.destino_version,
                 )
             )
             return
@@ -4261,8 +7894,30 @@ class Servicio:
                 creada_en=programacion.creada_en,
                 proxima_en=proxima if programacion.activa else None,
                 ultima_en=prevista,
+                destino=programacion.destino,
+                destino_version=programacion.destino_version,
             )
         )
+
+    def _otra_pasada_misma_prevista(
+            self, programacion: Programacion,
+            prevista: datetime) -> bool:
+        """Si otra programación del proyecto ya consta a esta hora.
+
+        Dos programaciones con la misma hora prevista no traen
+        dos veces aunque se revisen por separado: la segunda
+        revisión encuentra la vez de la primera en el historial.
+        """
+        for otra in self.repo.listar_programaciones(
+                programacion.proyecto_id):
+            if otra.id == programacion.id:
+                continue
+            for vez in self.repo.listar_ejecuciones_programadas(
+                    otra.id, limite=500):
+                if vez.origen == "programada" and \
+                        vez.prevista_para == prevista:
+                    return True
+        return False
 
     def _ejecutar_programacion(
         self,
@@ -4273,12 +7928,65 @@ class Servicio:
         vez_previa: EjecucionProgramada | None = None,
         registro_previo: dict | None = None,
     ) -> EjecucionProgramada:
-        """Ejecuta una vez y deja el resultado en el historial.
+        """Pasada firmada por la programación, no por la persona.
 
-        Reutiliza ``ejecutar_transformacion`` tal cual: misma
-        ejecución completa que la manual, con sus salidas guardadas y
-        sin enviar nada fuera. Si el proyecto ya se está ejecutando o
-        está archivado, la vez queda omitida con su motivo en llano.
+        G1.2 matriz 4: todo lo que la pasada deja en actividad y
+        registro (cargas, foto, avisos y su línea resumen) firma
+        «la programación automática», distinguible de quien creó
+        la programación o pulsó «Ejecutar ahora» para probarla.
+        """
+        # G3.1: en servidor la pasada espera su turno (una por
+        # cuenta y el máximo simultáneo del servidor) y al llegar
+        # revalida la cuenta activa antes de traer nada.
+        # G3.2: el titular recoge la vez y el registro propios que
+        # la pasada dé de alta, para darlos de baja al terminar
+        # también si algo falla con excepción por el camino (al
+        # guardar la vez cerrada, al registrarla…): ningún id
+        # propio queda dado de alta para siempre excluyendo en un
+        # relevo posterior una fila que ya nadie ejecuta.
+        titular: dict[str, Any] = {}
+        try:
+            with self._turno_pasada(), con_actor_registro(
+                    ACTOR_PROGRAMACION_OBJ):
+                return self._ejecutar_programacion_interna(
+                    programacion, prevista, origen,
+                    vez_previa=vez_previa,
+                    registro_previo=registro_previo,
+                    _titular=titular)
+        finally:
+            self._baja_vez_propia(titular.get("vez_id"))
+            registro_propio = titular.get("registro_propio")
+            if registro_propio is not None:
+                with self._cerrojo_ejecucion:
+                    if self._ejecuciones_en_curso.get(
+                            programacion.proyecto_id) is registro_propio:
+                        self._ejecuciones_en_curso.pop(
+                            programacion.proyecto_id, None)
+                self._baja_ejecucion_propia(registro_propio)
+
+    def _ejecutar_programacion_interna(
+        self,
+        programacion: Programacion,
+        prevista: datetime,
+        origen: str,
+        *,
+        vez_previa: EjecucionProgramada | None = None,
+        registro_previo: dict | None = None,
+        _titular: dict | None = None,
+    ) -> EjecucionProgramada:
+        """Trae todo, ejecuta una vez y deja el resultado en el historial.
+
+        G1.1 (D4): primero trae en memoria todas las fuentes
+        necesarias; si cualquiera falla o no se puede traer sola, no
+        registra ninguna carga nueva, no ejecuta, no pisa las
+        últimas cifras y la vez queda con_error en llano, con aviso
+        en el proyecto y notificación del sistema best-effort. Si
+        todo llega, registra las cargas reutilizando
+        ``_registrar_carga_conectada`` y reutiliza
+        ``ejecutar_transformacion`` tal cual: misma ejecución
+        completa que la manual, sin enviar nada fuera. Si el
+        proyecto ya se está ejecutando o está archivado, la vez
+        queda omitida con su motivo en llano.
 
         Args:
             programacion: programación que toca o se prueba.
@@ -4305,8 +8013,41 @@ class Servicio:
         elif registro_previo is None and programacion.proyecto_id in self._ejecuciones_en_curso:
             motivo_omitida = (
                 "No se ejecutó: el proyecto ya se estaba ejecutando en "
-                "ese momento. La próxima vez por horario sigue en pie."
+                "ese momento y manda la persona, sin pisar su "
+                "ejecución ni su edición. La próxima vez por horario "
+                "sigue en pie."
             )
+        elif programacion.proyecto_id in self._actualizaciones_en_curso:
+            motivo_omitida = (
+                "No se ejecutó: se estaban actualizando las fuentes "
+                "de una salida en ese momento y manda la persona, sin "
+                "pisar su actualización ni su edición. La próxima vez "
+                "por horario sigue en pie."
+            )
+        # La pasada consta en curso desde antes de traer (G1.1): así
+        # nadie ejecuta ni actualiza a mano con datos a medias
+        # mientras llegan las fuentes, y el registro se libera al
+        # cerrar la vez pase lo que pase.
+        registro_propio = None
+        if motivo_omitida is None and registro_previo is None:
+            with self._cerrojo_ejecucion:
+                if programacion.proyecto_id in self._ejecuciones_en_curso:
+                    motivo_omitida = (
+                        "No se ejecutó: el proyecto ya se estaba "
+                        "ejecutando en ese momento. La próxima vez por "
+                        "horario sigue en pie."
+                    )
+                else:
+                    registro_propio = self._registro_en_curso(_alcance_completa())
+                    if _titular is not None:
+                        _titular["registro_propio"] = registro_propio
+                    registro_propio["resumen"] = (
+                        "Pasada programada: trayendo las fuentes "
+                        "necesarias del proyecto…"
+                    )
+                    self._ejecuciones_en_curso[programacion.proyecto_id] = (
+                        registro_propio
+                    )
         if motivo_omitida is not None:
             # Si la prueba ya constaba en curso (vez_previa), se cierra
             # ESA vez como omitida, no se crea otra: crear una nueva
@@ -4319,6 +8060,9 @@ class Servicio:
                 with self._cerrojo_ejecucion:
                     if self._ejecuciones_en_curso.get(programacion.proyecto_id) is registro_previo:
                         self._ejecuciones_en_curso.pop(programacion.proyecto_id, None)
+                self._baja_ejecucion_propia(registro_previo)
+            if vez_previa is not None and _titular is not None:
+                _titular["vez_id"] = vez_previa.id
             vez = EjecucionProgramada(
                 id=vez_previa.id if vez_previa is not None else _nuevo_id(),
                 programacion_id=programacion.id,
@@ -4326,9 +8070,31 @@ class Servicio:
                 origen=origen,
                 prevista_para=prevista,
                 estado="omitida",
-                error=motivo_omitida,
+                error="\n".join([
+                    motivo_omitida,
+                    "No se ha traído ninguna fuente ni se ha ejecutado "
+                    "nada en esta vez.",
+                    "Foto de cierre y avisos: no se han comprobado en "
+                    "esta vez omitida, para no crear una foto con "
+                    "cifras viejas ni evaluar avisos como si hubiera "
+                    "dato nuevo; se comprobarán en la próxima pasada "
+                    "buena o al entrar en el Dashboard.",
+                    self._texto_ultima_pasada_buena(programacion.proyecto_id),
+                ]),
             )
+            paso_destino = self._paso_destino_no_entregado(programacion)
+            if paso_destino:
+                vez = replace(
+                    vez, error=(vez.error or "") + "\n" + paso_destino)
             self.repo.guardar_ejecucion_programada(vez)
+            self._registrar_pasada_en_registro(
+                programacion, vez,
+                "Pasada programada omitida: "
+                "no se ha traído ni ejecutado nada; el motivo queda "
+                "en el historial de «6 · Programar»."
+                + (" No se ha dejado ningún archivo nuevo en la "
+                   "carpeta destino en esta vez."
+                   if paso_destino else ""))
             return vez
         vez = vez_previa or EjecucionProgramada(
             id=_nuevo_id(),
@@ -4339,17 +8105,318 @@ class Servicio:
             estado="en_curso",
             iniciada_en=self._ahora(),
         )
+        # G3.2: esta vez concreta la está ejecutando este proceso;
+        # se da de alta por su id ANTES de guardarla «en_curso»,
+        # para que un relevo en esta misma ventana no la cierre
+        # como interrumpida ni en ese hueco. Una vez huérfana del
+        # mismo proyecto, con otro id, sí se cierra en el relevo.
+        if _titular is not None:
+            _titular["vez_id"] = vez.id
+        self._alta_vez_propia(vez.id)
         if vez_previa is None:
             self.repo.guardar_ejecucion_programada(vez)
+        lineas_traidas: list[str] = []
+        # G1.3: tope de duración declarado desde que la pasada
+        # empieza a traer; firma del flujo guardado al empezar,
+        # para que una edición guardada por la persona mientras
+        # se trae mande y la pasada se omita sin pisarla. Los
+        # cambios sin guardar de su sesión no viven en el
+        # servidor: la pasada usa lo guardado y no los toca.
+        plazo_pasada = (
+            self._reloj_monotonico()
+            + self.duracion_maxima_pasada_segundos)
         try:
-            if registro_previo is None:
+            firma_flujo_inicio = _firma_flujo(
+                *self.repo.cargar_flujo(programacion.proyecto_id))
+        except Exception:
+            firma_flujo_inicio = None
+        tope_detenida = {"alcanzado": False}
+        # Verdad de la pasada para historial y registro: qué
+        # cargas quedaron vigentes, cuáles se retiraron y si la
+        # persona mandó durante la ejecución ya empezada.
+        cargas_registradas = False
+        cargas_retiradas = False
+        persona_durante_ejecucion = False
+        # Qué falló por dentro en la pasada buena (corrección QA
+        # G1.2 p4): la línea de registro no afirma foto ni avisos
+        # comprobados si su comprobación falló por dentro.
+        foto_fallo_interno = False
+        foto_sin_panel = False
+        avisos_fallo_interno = False
+        # G2.2: dónde quedó el archivo destino o por qué no se dejó.
+        destino_archivo: str | None = None
+        destino_error: str | None = None
+
+        def _edicion_guardada() -> bool:
+            if firma_flujo_inicio is None:
+                return False
+            try:
+                return _firma_flujo(
+                    *self.repo.cargar_flujo(
+                        programacion.proyecto_id)) != firma_flujo_inicio
+            except Exception:
+                return False
+
+        def _motivo_persona(fase: str) -> str | None:
+            """Omitida si la persona mandó en esta fase, o ``None``."""
+            if programacion.proyecto_id in \
+                    self._actualizaciones_en_curso:
+                return (
+                    f"No se ejecutó: mientras {fase} empezó una "
+                    "actualización de la persona y manda ella; "
+                    "no se ha pisado su edición. La próxima vez "
+                    "por horario sigue en pie.")
+            if _edicion_guardada():
+                return (
+                    f"No se ejecutó: mientras {fase} guardaste un "
+                    "cambio en el lienzo y manda tu edición; no "
+                    "se ha pisado tu cambio. La próxima vez por "
+                    "horario sigue en pie.")
+            return None
+
+        try:
+            # G3.1: cuota ya llena en servidor = no traer nada para
+            # tirarlo después; la vez queda con_error en llano y
+            # las últimas cifras intactas, como cualquier fallo.
+            if self.modo_servidor:
+                self._comprobar_cuota_pasada(1, "pasada")
+            # Completa o nada (D4): traer todo en memoria primero.
+            traidas, fallos, reintentos = self._traer_fuentes_pasada(
+                programacion.proyecto_id, plazo=plazo_pasada)
+            lineas_traidas.extend(reintentos)
+            if fallos:
+                # El reintento consta también en la fallida.
+                raise _PasadaNoImportada(fallos, reintentos)
+            motivo_persona = _motivo_persona("se traían las fuentes")
+            if motivo_persona is not None:
+                raise _PasadaOmitidaPersona(
+                    motivo_persona.replace(
+                        "no se ha pisado",
+                        "no se ha registrado ninguna carga de esta "
+                        "pasada ni se ha pisado", 1))
+            if self._reloj_monotonico() >= plazo_pasada:
+                raise ValueError(
+                    "No se ha ejecutado ni se han pisado las últimas "
+                    "cifras: traer las fuentes alcanzó el tope de "
+                    "duración declarado de la pasada ("
+                    + self._texto_segundos_pasada(
+                        self.duracion_maxima_pasada_segundos)
+                    + ") y se detuvo entre fuentes, antes de registrar "
+                    "ninguna carga nueva. El resultado anterior se "
+                    "conserva y la próxima vez por horario sigue en "
+                    "pie.")
+            if traidas:
+                estimado = sum(
+                    len(json.dumps(filas, ensure_ascii=False, default=str).encode("utf-8"))
+                    for _fuente, _columnas, filas, _detalle in traidas
+                )
+                self._comprobar_cuota_pasada(estimado, "carga")
+            # Atomicidad del registro (corrección QA G1.1 p4 y
+            # G1.3): si guardar una carga falla a mitad, si la
+            # persona edita mientras se registra o si el tope se
+            # alcanza registrando, se compensa lo ya registrado
+            # —se retira su carga nueva y se restaura la fuente
+            # tal cual estaba— para que ninguna renovada quede
+            # vigente mezclada con viejas ni con el resultado
+            # anterior. La purga por retención va diferida hasta
+            # después de ejecutar, para no perder la carga
+            # anterior vigente si hay que compensar.
+            compensables: list[tuple[Fuente, set]] = []
+            parada_registro: tuple[str, str] | None = None
+            try:
+                for fuente, columnas, filas, detalle_nuevo in traidas:
+                    motivo_persona = _motivo_persona(
+                        "se registraban las cargas")
+                    if motivo_persona is not None:
+                        parada_registro = ("omitida", motivo_persona)
+                        break
+                    if self._reloj_monotonico() >= plazo_pasada:
+                        parada_registro = ("tope", "")
+                        break
+                    original = deepcopy(fuente)
+                    ids_antes = {
+                        carga.id
+                        for carga in self.repo.listar_cargas(fuente.id)
+                    }
+                    compensables.append((original, ids_antes))
+                    with self._cerrojo:
+                        resultado_carga = self._registrar_carga_conectada(
+                            programacion.proyecto_id, fuente, columnas, filas,
+                            detalle_nuevo,
+                            sin_registrar_si_identica=True,
+                            diferir_purga=True,
+                        )
+                    if resultado_carga.get("registrada", True):
+                        cargas_registradas = True
+                    lineas_traidas.append(
+                        self._texto_fuente_actualizada(fuente.nombre, resultado_carga)
+                    )
+                    motivo_persona = _motivo_persona(
+                        "se registraban las cargas")
+                    if motivo_persona is not None:
+                        parada_registro = ("omitida", motivo_persona)
+                        break
+                    if self._reloj_monotonico() >= plazo_pasada:
+                        parada_registro = ("tope", "")
+                        break
+            except Exception as fallo_registro:
+                no_compensadas = self._compensar_cargas_pasada(
+                    compensables)
+                cargas_retiradas = not no_compensadas
+                if cargas_retiradas:
+                    cargas_registradas = False
+                motivo_registro = (
+                    MENSAJE_SIN_ESPACIO
+                    if es_error_espacio(fallo_registro)
+                    else str(fallo_registro)
+                    if isinstance(fallo_registro, ValueError)
+                    else "algo ha fallado al guardar una carga nueva"
+                )
+                raise ValueError(
+                    "No se ha ejecutado ni se han pisado las últimas "
+                    "cifras: todas las fuentes llegaron, pero "
+                    + motivo_registro
+                    + (
+                        " No se ha podido retirar alguna carga nueva "
+                        "de esta pasada: revisa el historial de "
+                        "cargas antes de ejecutar a mano, porque "
+                        "podría quedar una fuente renovada mezclada "
+                        "con las de antes."
+                        if no_compensadas
+                        else " Se ha retirado cualquier carga nueva "
+                        "de esta pasada y cada fuente sigue con su "
+                        "carga de antes: ninguna renovada queda "
+                        "vigente mezclada con las viejas."
+                    )
+                ) from None
+            if parada_registro is None:
+                # Última puerta antes de ejecutar (sin fuentes que
+                # registrar también manda la persona y el tope).
+                motivo_persona = _motivo_persona(
+                    "se registraban las cargas")
+                if motivo_persona is not None:
+                    parada_registro = ("omitida", motivo_persona)
+                elif self._reloj_monotonico() >= plazo_pasada:
+                    parada_registro = ("tope", "")
+            if parada_registro is not None:
+                no_compensadas = self._compensar_cargas_pasada(
+                    compensables)
+                cargas_retiradas = not no_compensadas
+                if cargas_retiradas:
+                    cargas_registradas = False
+                retirada = (
+                    " No se ha podido retirar alguna carga nueva "
+                    "de esta pasada: revisa el historial de cargas "
+                    "antes de ejecutar a mano, porque podría quedar "
+                    "una fuente renovada mezclada con las de antes."
+                    if no_compensadas else
+                    " Se ha retirado cualquier carga nueva de esta "
+                    "pasada y cada fuente sigue con su carga de "
+                    "antes: ninguna renovada queda vigente mezclada "
+                    "con las viejas ni con el resultado anterior.")
+                if parada_registro[0] == "omitida":
+                    raise _PasadaOmitidaPersona(
+                        parada_registro[1] + retirada)
+                raise ValueError(
+                    "No se ha ejecutado ni se han pisado las últimas "
+                    "cifras: la pasada alcanzó su tope de duración "
+                    "declarado ("
+                    + self._texto_segundos_pasada(
+                        self.duracion_maxima_pasada_segundos)
+                    + ") registrando las cargas o antes de empezar "
+                    "la ejecución, y se detuvo entre registros, sin "
+                    "empezar la ejecución a medias." + retirada
+                    + " El resultado anterior se conserva y la "
+                    "próxima vez por horario sigue en pie.")
+            if not traidas:
+                lineas_traidas.append(
+                    "Sin fuentes que traer en este proyecto: se "
+                    "recalcula con los datos ya cargados."
+                )
+            # Tope durante la ejecución: detención entre pasos con
+            # la señal de siempre; el paso en curso termina y los
+            # que faltan conservan su resultado anterior.
+            registro_vivo = registro_previo or registro_propio
+            temporizador = None
+            if registro_vivo is not None:
+                def _detener_por_tope() -> None:
+                    tope_detenida["alcanzado"] = True
+                    registro_vivo["detener"].set()
+                    registro_vivo["resumen"] = (
+                        "Tope de duración de la pasada alcanzado: "
+                        "deteniendo entre pasos…")
+
+                temporizador = threading.Timer(
+                    max(0.0, plazo_pasada - self._reloj_monotonico()),
+                    _detener_por_tope)
+                temporizador.daemon = True
+                temporizador.start()
+            try:
                 resultado = self.ejecutar_transformacion(
-                    programacion.proyecto_id, _desde_programacion=True)
-            else:
-                resultado = self.ejecutar_transformacion(
-                    programacion.proyecto_id, _registro_previo=registro_previo,
+                    programacion.proyecto_id,
+                    _registro_previo=registro_previo or registro_propio,
                     _desde_programacion=True,
                 )
+            finally:
+                if temporizador is not None:
+                    temporizador.cancel()
+            # Purga diferida: solo con la ejecución ya cerrada, la
+            # retención puede borrar cargas viejas sin romper la
+            # compensación de arriba.
+            for fuente, _columnas, _filas, _detalle in traidas:
+                with contextlib.suppress(Exception):
+                    self._purgar_cargas_antiguas(fuente.id)
+            # Edición guardada durante la ejecución ya empezada:
+            # no se pisa y queda declarada; las cifras de esta
+            # pasada son del flujo anterior y tu cambio mandará
+            # en la próxima ejecución o pasada.
+            persona_durante_ejecucion = (
+                _edicion_guardada()
+                or programacion.proyecto_id
+                in self._actualizaciones_en_curso)
+        except _PasadaOmitidaPersona as omitida_persona:
+            cerrada = EjecucionProgramada(
+                id=vez.id,
+                programacion_id=vez.programacion_id,
+                proyecto_id=vez.proyecto_id,
+                origen=origen,
+                prevista_para=prevista,
+                estado="omitida",
+                iniciada_en=vez.iniciada_en,
+                terminada_en=self._ahora(),
+                error="\n".join([
+                    *lineas_traidas,
+                    str(omitida_persona),
+                    "Foto de cierre y avisos: no se han comprobado "
+                    "en esta vez omitida, para no crear una foto con "
+                    "cifras viejas ni evaluar avisos como si hubiera "
+                    "dato nuevo; se comprobarán en la próxima pasada "
+                    "buena o al entrar en el Dashboard.",
+                    self._texto_ultima_pasada_buena(
+                        programacion.proyecto_id),
+                ]),
+            )
+        except _PasadaNoImportada as no_importada:
+            cerrada = EjecucionProgramada(
+                id=vez.id,
+                programacion_id=vez.programacion_id,
+                proyecto_id=vez.proyecto_id,
+                origen=origen,
+                prevista_para=prevista,
+                estado="con_error",
+                iniciada_en=vez.iniciada_en,
+                terminada_en=self._ahora(),
+                error="\n".join([
+                    *no_importada.reintentos,
+                    "No se ha ejecutado ni se han pisado las últimas "
+                    "cifras: la pasada es completa o nada y no se ha "
+                    "importado ninguna fuente. No se ha podido traer: "
+                    + "; ".join(no_importada.fallos).rstrip().rstrip(".")
+                    + ". No se ha registrado ninguna carga nueva de "
+                    "esta pasada; las cifras siguen siendo las de la "
+                    "última ejecución completa.",
+                ]),
+            )
         except ValueError as fallo:
             cerrada = EjecucionProgramada(
                 id=vez.id,
@@ -4360,7 +8427,17 @@ class Servicio:
                 estado="con_error",
                 iniciada_en=vez.iniciada_en,
                 terminada_en=self._ahora(),
-                error=str(fallo) or "No se ha podido ejecutar el proyecto.",
+                error="\n".join([
+                    *lineas_traidas,
+                    str(fallo) or "No se ha podido ejecutar el proyecto.",
+                    *(
+                        ["Las cargas nuevas de esta pasada sí "
+                         "quedaron registradas y vigentes; lo que "
+                         "no terminó bien fue la ejecución, así "
+                         "que esta pasada no se presenta como "
+                         "buena."]
+                        if cargas_registradas else []),
+                ]),
             )
         except Exception as fallo:  # disco lleno y demás: en llano, nunca en silencio
             cerrada = EjecucionProgramada(
@@ -4372,15 +8449,108 @@ class Servicio:
                 estado="con_error",
                 iniciada_en=vez.iniciada_en,
                 terminada_en=self._ahora(),
-                error=(
+                error="\n".join([
+                    *lineas_traidas,
                     MENSAJE_SIN_ESPACIO
                     if es_error_espacio(fallo)
                     else "Algo ha fallado al ejecutar y no se ha guardado "
-                    "el resultado nuevo; el anterior sigue ahí."
-                ),
+                    "el resultado nuevo; el anterior sigue ahí.",
+                    *(
+                        ["Las cargas nuevas de esta pasada sí "
+                         "quedaron registradas y vigentes; lo que "
+                         "no terminó bien fue la ejecución, así "
+                         "que esta pasada no se presenta como "
+                         "buena."]
+                        if cargas_registradas else []),
+                ]),
             )
         else:
             estado_ejecucion = resultado.get("ejecucion", {}).get("estado", "")
+            terminada_en = self._ahora()
+            # G1.2 matriz 3: historial por pasos en llano — qué se
+            # trajo, la ejecución, la foto y los avisos de esta
+            # misma pasada y la última hora buena.
+            pasos = [*lineas_traidas]
+            if resultado.get("resumen"):
+                pasos.append("Ejecución: " + resultado["resumen"])
+            if tope_detenida["alcanzado"] and \
+                    estado_ejecucion == "detenida":
+                pasos.append(
+                    "Tope de duración: la pasada alcanzó su tope "
+                    "declarado ("
+                    + self._texto_segundos_pasada(
+                        self.duracion_maxima_pasada_segundos)
+                    + ") y se detuvo entre pasos; los pasos que "
+                    "faltaban conservan su resultado anterior y "
+                    "nada a medias se presenta como bueno. La "
+                    "próxima vez por horario sigue en pie.")
+            elif tope_detenida["alcanzado"]:
+                # El temporizador saltó pero la ejecución ya había
+                # terminado: no se afirma una detención que no
+                # ocurrió ni un resultado a medias.
+                pasos.append(
+                    "Tope de duración: la pasada alcanzó su tope "
+                    "declarado ("
+                    + self._texto_segundos_pasada(
+                        self.duracion_maxima_pasada_segundos)
+                    + "), pero la ejecución ya había terminado y "
+                    "no se detuvo ningún paso por el tope.")
+            if persona_durante_ejecucion:
+                pasos.append(
+                    "Edición durante la ejecución: guardaste un "
+                    "cambio o empezó tu actualización mientras "
+                    "esta pasada ya estaba ejecutando y manda tu "
+                    "edición, que no se ha pisado; las cifras de "
+                    "esta pasada son del flujo anterior y no "
+                    "incluyen tu cambio, que mandará en la "
+                    "próxima ejecución o pasada.")
+            paso_limite = self._paso_limite_f8_pasada(
+                programacion.proyecto_id)
+            if paso_limite:
+                pasos.append(paso_limite)
+            if estado_ejecucion == "completada":
+                foto_fallo_interno = bool(
+                    resultado.get("fotos_cierre_declaracion"))
+                foto_sin_panel = bool(
+                    resultado.get("fotos_cierre_sin_panel"))
+                avisos_fallo_interno = bool(
+                    (resultado.get("avisos_evaluados") or {})
+                    .get("fallo_interno"))
+                pasos.append(self._paso_foto_pasada(resultado))
+                pasos.append(self._paso_avisos_pasada(resultado))
+                if programacion.destino is not None:
+                    # G2.2: solo la pasada buena deja archivo; si
+                    # la carpeta falla, cifras buenas conservadas
+                    # y entrega no fingida, con aviso.
+                    (destino_archivo, destino_error,
+                     paso_destino) = self._entregar_destino_carpeta(
+                        programacion, terminada_en,
+                        plazo=plazo_pasada)
+                    pasos.append(paso_destino)
+                    if destino_error:
+                        pasos.append(
+                            "Aviso:" + self._notificar_destino_no_entregado(
+                                proyecto.nombre if proyecto is not None
+                                else "tu proyecto",
+                                programacion.nombre, destino_error))
+                pasos.append(
+                    "Última pasada buena: esta, terminó el "
+                    + texto_instante(terminada_en, self._zona_programar())
+                    + ".")
+            else:
+                pasos.append(
+                    "Foto de cierre y avisos: no se han comprobado "
+                    "en esta pasada porque la ejecución no terminó "
+                    "bien; no se crea una foto con cifras viejas ni "
+                    "se evalúan avisos como si hubiera dato nuevo. "
+                    "Se comprobarán en la próxima pasada buena o al "
+                    "entrar en el Dashboard.")
+                pasos.append(self._texto_ultima_pasada_buena(
+                    programacion.proyecto_id))
+                paso_destino = self._paso_destino_no_entregado(
+                    programacion)
+                if paso_destino:
+                    pasos.append(paso_destino)
             cerrada = EjecucionProgramada(
                 id=vez.id,
                 programacion_id=vez.programacion_id,
@@ -4391,10 +8561,194 @@ class Servicio:
                     "terminada" if estado_ejecucion == "completada" else "terminada_con_errores"
                 ),
                 iniciada_en=vez.iniciada_en,
-                terminada_en=self._ahora(),
-                resumen=resultado.get("resumen", ""),
+                terminada_en=terminada_en,
+                resumen="\n".join(pasos).strip(),
+                destino_archivo=destino_archivo,
+                destino_error=destino_error,
+                destino_version=(
+                    programacion.destino_version
+                    if programacion.destino is not None else None),
             )
-        self.repo.guardar_ejecucion_programada(cerrada)
+        if cerrada.estado in ("omitida", "con_error"):
+            # G2.2 matriz 3: la fallida/omitida no deja archivo
+            # nuevo ni pisa el bueno, y consta en su historial.
+            paso_destino = self._paso_destino_no_entregado(programacion)
+            if paso_destino and paso_destino not in (cerrada.error or ""):
+                cerrada = replace(
+                    cerrada,
+                    error="\n".join(
+                        [cerrada.error or "", paso_destino]).strip())
+        if cerrada.estado == "con_error":
+            # G1.2 matriz 3 y 7: la fallida declara por pasos qué
+            # no se trajo (arriba), que no hay foto ni avisos con
+            # dato viejo y cuál sigue siendo la última hora buena.
+            cerrada = replace(
+                cerrada,
+                error="\n".join([
+                    cerrada.error or "",
+                    "Foto de cierre y avisos: no se han comprobado "
+                    "en esta pasada fallida, para no crear una foto "
+                    "con cifras viejas ni evaluar avisos como si "
+                    "hubiera dato nuevo; se comprobarán en la "
+                    "próxima pasada buena o al entrar en el Dashboard.",
+                    self._texto_ultima_pasada_buena(
+                        programacion.proyecto_id),
+                ]),
+            )
+            # Aviso del sistema best-effort (D4/D10): su resultado
+            # se declara en el propio historial, sin correo nunca.
+            proyecto_nombre = proyecto.nombre if proyecto is not None else "tu proyecto"
+            cerrada = replace(
+                cerrada,
+                error=(cerrada.error or "")
+                + "\nAviso:"
+                + self._notificar_pasada_no_ejecutada(
+                    proyecto_nombre,
+                    programacion.nombre,
+                    "Mira qué fuente no se ha importado y por qué.",
+                ),
+            )
+        try:
+            self.repo.guardar_ejecucion_programada(cerrada)
+        finally:
+            # Baja por id también si guardar la vez cerrada falla
+            # (G3.2): la pasada ya terminó y ningún id propio debe
+            # seguir excluyendo en un relevo posterior.
+            if registro_propio is not None:
+                with self._cerrojo_ejecucion:
+                    if (
+                        self._ejecuciones_en_curso.get(programacion.proyecto_id)
+                        is registro_propio
+                    ):
+                        self._ejecuciones_en_curso.pop(programacion.proyecto_id, None)
+                self._baja_ejecucion_propia(registro_propio)
+            self._baja_vez_propia(cerrada.id)
+        # G1.2 matriz 4: una sola línea de registro por pasada,
+        # firmada por la programación automática.
+        if foto_fallo_interno and avisos_fallo_interno:
+            cierre_registro = (
+                "fuentes traídas y ejecución completa; la foto de "
+                "cierre y los avisos no se han podido comprobar en "
+                "esta pasada por un fallo interno y queda declarado "
+                "en el historial de «6 · Programar».")
+        elif foto_fallo_interno:
+            cierre_registro = (
+                "fuentes traídas, ejecución completa y avisos "
+                "comprobados en la misma pasada; la foto de cierre "
+                "no se ha podido comprobar en esta pasada por un "
+                "fallo interno y queda declarado en el historial "
+                "de «6 · Programar».")
+        elif foto_sin_panel and avisos_fallo_interno:
+            # Sin panel no se afirma foto comprobada (p3).
+            cierre_registro = (
+                "fuentes traídas y ejecución completa; no hay "
+                "panel guardado, así que no había foto de cierre "
+                "que comprobar, y los avisos no se han podido "
+                "comprobar en esta pasada por un fallo interno y "
+                "queda declarado en el historial de "
+                "«6 · Programar».")
+        elif foto_sin_panel:
+            cierre_registro = (
+                "fuentes traídas, ejecución completa y avisos "
+                "comprobados en la misma pasada; no hay panel "
+                "guardado, así que no había foto de cierre que "
+                "comprobar.")
+        elif avisos_fallo_interno:
+            cierre_registro = (
+                "fuentes traídas, ejecución completa y foto de "
+                "cierre comprobada en la misma pasada; los avisos "
+                "no se han podido comprobar en esta pasada por un "
+                "fallo interno y queda declarado en el historial "
+                "de «6 · Programar».")
+        else:
+            cierre_registro = (
+                "fuentes traídas, ejecución completa y foto de "
+                "cierre y avisos comprobados en la misma pasada.")
+        resumen_registro = {
+            "terminada": (
+                "Pasada programada terminada bien: "
+                f"{cierre_registro}"),
+            "terminada_con_errores": (
+                "Pasada programada terminada con errores de "
+                "rama: foto de cierre y avisos no comprobados "
+                "hasta la próxima pasada buena."),
+            "omitida": (
+                "Pasada programada omitida: mandó la persona y no "
+                "se ha registrado ni ejecutado nada; el motivo "
+                "queda en el historial de «6 · Programar»."),
+            "con_error": (
+                "Pasada programada no se ha podido ejecutar: no "
+                "se ha importado ninguna fuente "
+                "ni se han pisado las últimas cifras; foto y avisos "
+                "no comprobados en esta pasada fallida."),
+        }.get(cerrada.estado)
+        # El registro dice la verdad de las cargas: retiradas,
+        # vigentes sin ejecución buena o edición durante la
+        # ejecución no se resumen como «no se ha importado nada»
+        # ni como terminada bien sin más.
+        if cerrada.estado == "terminada" and \
+                persona_durante_ejecucion:
+            resumen_registro = (
+                "Pasada programada terminada con el flujo "
+                "anterior: guardaste un cambio durante la "
+                "ejecución, manda tu edición y no se ha pisado; "
+                "las cifras de esta pasada no incluyen tu "
+                "cambio y queda declarado en el historial de "
+                "«6 · Programar».")
+        elif cerrada.estado == "terminada_con_errores" and \
+                persona_durante_ejecucion:
+            resumen_registro = (
+                "Pasada programada terminada con errores y con "
+                "el flujo anterior: guardaste un cambio durante "
+                "la ejecución, manda tu edición y no se ha "
+                "pisado; foto y avisos no comprobados hasta la "
+                "próxima pasada buena.")
+        elif cerrada.estado == "omitida" and cargas_retiradas:
+            resumen_registro = (
+                "Pasada programada omitida: mandó la persona, "
+                "se ha retirado cualquier carga nueva de la "
+                "pasada y su edición queda intacta; el motivo "
+                "queda en el historial de «6 · Programar».")
+        elif cerrada.estado == "con_error" and cargas_retiradas:
+            resumen_registro = (
+                "Pasada programada no se ha podido ejecutar: "
+                "se ha retirado cualquier carga nueva de la "
+                "pasada, ninguna renovada queda vigente "
+                "mezclada con las viejas y no se han pisado las "
+                "últimas cifras; foto y avisos no comprobados "
+                "en esta pasada fallida.")
+        elif cerrada.estado == "con_error" and cargas_registradas:
+            resumen_registro = (
+                "Pasada programada no se ha podido ejecutar "
+                "bien: las fuentes llegaron y sus cargas nuevas "
+                "quedaron registradas y vigentes, pero la "
+                "ejecución no terminó bien y no se presenta "
+                "como buena; foto y avisos no comprobados en "
+                "esta pasada fallida y el detalle queda en el "
+                "historial de «6 · Programar».")
+        if resumen_registro and cerrada.destino_archivo:
+            resumen_registro += (
+                " Resultado dejado en la carpeta destino como "
+                f"«{Path(cerrada.destino_archivo).name}», archivo "
+                "fechado sin pisar el anterior; la ruta completa "
+                "queda en el historial de «6 · Programar».")
+        elif resumen_registro and cerrada.destino_error:
+            resumen_registro += (
+                " El archivo de la carpeta destino NO se ha dejado: "
+                + cerrada.destino_error
+                + ". Las cifras nuevas sí quedan guardadas y la "
+                "entrega no se finge hecha.")
+        elif resumen_registro and programacion.destino is not None \
+                and cerrada.estado != "terminada":
+            resumen_registro += (
+                " No se ha dejado ningún archivo nuevo en la "
+                "carpeta destino en esta vez.")
+        if resumen_registro:
+            self._registrar_pasada_en_registro(
+                programacion, cerrada, resumen_registro)
+        # La vez ya consta cerrada y dada de baja como propia en
+        # curso al guardarla (arriba); esta baja es idempotente.
+        self._baja_vez_propia(cerrada.id)
         return cerrada
 
     def ejecutar_programacion_ahora(self, proyecto_id: str, programacion_id: str) -> dict:
@@ -4416,6 +8770,11 @@ class Servicio:
         """
         self._proyecto_o_error(proyecto_id)
         programacion = self._programacion_o_error(proyecto_id, programacion_id)
+        if self.modo_servidor and not self._cuenta_activa_para_programador():
+            raise ValueError(
+                "Tu cuenta está desactivada en el servidor: la "
+                "prueba no se ha ejecutado ni ha tocado nada. "
+                "Pide a quien administra que la reactive.")
         ahora = self._ahora()
         # La prueba consta en curso ANTES de lanzar el hilo, como la
         # ejecución manual: si no, la respuesta volvía con el
@@ -4431,15 +8790,29 @@ class Servicio:
                 )
             registro_en_curso = self._registro_en_curso(_alcance_completa())
             self._ejecuciones_en_curso[proyecto_id] = registro_en_curso
-        vez = EjecucionProgramada(
-            id=_nuevo_id(),
-            programacion_id=programacion.id,
-            proyecto_id=proyecto_id,
-            origen="ahora",
-            prevista_para=ahora,
-            estado="en_curso",
-            iniciada_en=ahora,
-        )
+        try:
+            vez = EjecucionProgramada(
+                id=_nuevo_id(),
+                programacion_id=programacion.id,
+                proyecto_id=proyecto_id,
+                origen="ahora",
+                prevista_para=ahora,
+                estado="en_curso",
+                iniciada_en=ahora,
+            )
+        except Exception:
+            # Sin vez no hay prueba: se retira el registro y se da
+            # de baja su id (G3.2), sin bloquear el proyecto.
+            with self._cerrojo_ejecucion:
+                if self._ejecuciones_en_curso.get(proyecto_id) is registro_en_curso:
+                    self._ejecuciones_en_curso.pop(proyecto_id, None)
+            self._baja_ejecucion_propia(registro_en_curso)
+            raise
+        # G3.2: prueba propia en curso en esta ventana, dada de
+        # alta por su id antes de guardarla; un relevo no la
+        # cierra como interrumpida, y una huérfana del mismo
+        # proyecto con otro id sí se cierra.
+        self._alta_vez_propia(vez.id)
 
         def trabajar() -> None:
             try:
@@ -4450,12 +8823,37 @@ class Servicio:
                     vez_previa=vez,
                     registro_previo=registro_en_curso,
                 )
+            except _PasadaCuentaDesactivada:
+                # Desactivada esperando turno (G3.1): la prueba
+                # consta omitida con su motivo, no en curso para
+                # siempre ni ejecutada a ciegas.
+                cerrada = replace(
+                    vez, estado="omitida", terminada_en=self._ahora(),
+                    error="\n".join([
+                        "No se ejecutó: la cuenta se desactivó en "
+                        "el servidor mientras la prueba esperaba "
+                        "su turno y una cuenta desactivada no "
+                        "ejecuta pasadas.",
+                        "No se ha traído ninguna fuente ni se ha "
+                        "ejecutado nada en esta vez.",
+                        self._texto_ultima_pasada_buena(proyecto_id),
+                    ]))
+                with contextlib.suppress(Exception):
+                    self.repo.guardar_ejecucion_programada(cerrada)
+                    self._registrar_pasada_en_registro(
+                        programacion, cerrada,
+                        "Prueba de programación omitida: la cuenta "
+                        "se desactivó en el servidor esperando "
+                        "turno.")
             finally:
                 # Red de seguridad: pase lo que pase en el hilo, el
-                # proyecto no queda bloqueado como «en curso».
+                # proyecto no queda bloqueado como «en curso» y los
+                # ids propios se dan de baja (G3.2).
+                self._baja_vez_propia(vez.id)
                 with self._cerrojo_ejecucion:
                     if self._ejecuciones_en_curso.get(proyecto_id) is registro_en_curso:
                         self._ejecuciones_en_curso.pop(proyecto_id, None)
+                self._baja_ejecucion_propia(registro_en_curso)
 
         hilo = threading.Thread(
             target=trabajar, name=f"programacion-{programacion_id}", daemon=True
@@ -4467,17 +8865,33 @@ class Servicio:
             # Si guardar la vez o arrancar el hilo falla, el proyecto
             # no queda bloqueado como «en curso» para siempre ni la
             # vez abierta: se libera y se cierra con error.
+            self._baja_vez_propia(vez.id)
             with self._cerrojo_ejecucion:
                 if self._ejecuciones_en_curso.get(proyecto_id) is registro_en_curso:
                     self._ejecuciones_en_curso.pop(proyecto_id, None)
+            self._baja_ejecucion_propia(registro_en_curso)
             vez_cerrada = replace(
                 vez,
                 estado="con_error",
                 terminada_en=self._ahora(),
-                error="No se ha podido arrancar la prueba de la programación.",
+                error="\n".join([
+                    "No se ha podido arrancar la prueba de la programación.",
+                    "No se ha traído ninguna fuente ni se ha ejecutado "
+                    "nada en esta vez.",
+                    "Foto de cierre y avisos: no se han comprobado en "
+                    "esta pasada fallida, para no crear una foto con "
+                    "cifras viejas ni evaluar avisos como si hubiera "
+                    "dato nuevo.",
+                    self._texto_ultima_pasada_buena(proyecto_id),
+                ]),
             )
             with contextlib.suppress(Exception):
                 self.repo.guardar_ejecucion_programada(vez_cerrada)
+                self._registrar_pasada_en_registro(
+                    programacion, vez_cerrada,
+                    "Pasada programada no se ha podido arrancar "
+                    "en la prueba; no se ha traído "
+                    "ni ejecutado nada.")
             raise ValueError(
                 "No se ha podido arrancar la prueba de la programación; "
                 "el proyecto no queda bloqueado. Inténtalo de nuevo."
@@ -4496,6 +8910,53 @@ class Servicio:
                 break
             veces += 1
         return veces
+
+    def _comprobar_cuota_pasada(self, bytes_extra: int, contexto: str) -> None:
+        """Cuota de la cuenta antes de gastar, con su mensaje (G3.1).
+
+        En servidor la pasada comprueba la cuota antes de traer
+        (si ya está llena no se trae nada para tirarlo después),
+        antes de registrar las cargas traídas y antes de dejar el
+        archivo destino: ningún archivo fechado nuevo crece la
+        cuenta por encima de su cuota en silencio. Sin gestor
+        (local o tests antiguos) vale la comprobación de carga de
+        siempre. ``contexto`` es «pasada», «carga» o «destino» y
+        solo cambia el texto en llano de lo que no se ha hecho.
+        """
+        comprobar = getattr(self, "comprobar_cuota_pasada", None)
+        if comprobar is not None:
+            comprobar(max(0, int(bytes_extra)), contexto)
+        elif self.comprobar_cuota_carga is not None:
+            self.comprobar_cuota_carga(max(0, int(bytes_extra)))
+
+    @contextlib.contextmanager
+    def _turno_pasada(self):
+        """Turno de pasada en servidor: cuenta y servidor (G3.1).
+
+        Una pasada a la vez por cuenta y, entre todas las cuentas,
+        como mucho las simultáneas declaradas por quien administra
+        (2 por defecto): muchas cuentas a la misma hora esperan
+        turno en vez de picar a la vez; esperar turno no omite la
+        pasada, solo puede empezarla más tarde, y así se declara
+        en «6 · Programar». En local no hay turno que esperar.
+        Al llegar el turno se revalida que la cuenta sigue activa:
+        desactivarla mientras esperaba para la pasada antes de
+        traer nada.
+        """
+        if not self.modo_servidor:
+            yield
+            return
+        with self._cerrojo_pasada_cuenta:
+            turno = getattr(self, "turno_pasada_servidor", None)
+            if turno is None:
+                if not self._cuenta_activa_para_programador():
+                    raise _PasadaCuentaDesactivada()
+                yield
+                return
+            with turno():
+                if not self._cuenta_activa_para_programador():
+                    raise _PasadaCuentaDesactivada()
+                yield
 
     def _cuenta_activa_para_programador(self) -> bool:
         """Si la cuenta sigue activa en la base de cuentas (servidor).
@@ -4537,10 +8998,11 @@ class Servicio:
     ) -> list[dict]:
         """Ejecuta lo que toca ahora; al arrancar, apunta lo omitido.
 
-        Con la aplicación en marcha el programador llama aquí cada
+        Con el programador en marcha (aplicación abierta o segundo
+        plano local; en servidor, el de la cuenta) se llama aquí cada
         pocos segundos y lo vencido se ejecuta. En la primera
         revisión tras arrancar, lo que venció hace más de dos minutos
-        (la aplicación estaba cerrada) no se ejecuta de golpe: queda
+        (nadie corría) no se ejecuta de golpe: queda
         omitido en el historial con su motivo y la próxima vez se
         recalcula. Dos minutos de margen cubren un reinicio rápido.
 
@@ -4559,29 +9021,48 @@ class Servicio:
         if ahora.tzinfo is None:
             ahora = ahora.replace(tzinfo=UTC)
         cerradas: list[dict] = []
+        # G1.3 matriz 3: dos programaciones del mismo proyecto que
+        # tocan en la misma revisión no traen dos veces.
+        proyectos_ya_pasados: set[str] = set()
         if not hasattr(self.repo, "listar_programaciones_activas"):
             return cerradas
-        for programacion in self.repo.listar_programaciones_activas():
+        try:
+            activas = self.repo.listar_programaciones_activas()
+        except Exception:
+            # Revisión robusta: si el listado de activas falla (una
+            # fila corrupta en otra implementación del repo, la BD
+            # ocupada…), esta pasada no tumba nada y la siguiente lo
+            # reintenta; ninguna próxima vez se mueve por esto.
+            return cerradas
+        for programacion in activas:
             if getattr(self, "suspendido", False):
                 break
             # La lista es una foto del principio de la revisión: si
             # mientras se ejecutaba otra la persona pausó, borró o
             # editó esta, manda lo que hizo ella y no se ejecuta la
-            # versión de la foto.
-            vigente = next(
-                (
-                    guardada
-                    for guardada in self.repo.listar_programaciones(programacion.proyecto_id)
-                    if guardada.id == programacion.id
-                ),
-                None,
-            )
+            # versión de la foto. Si releerla falla, se salta esta y
+            # las demás siguen su revisión.
+            try:
+                vigente = next(
+                    (
+                        guardada
+                        for guardada in self.repo.listar_programaciones(
+                            programacion.proyecto_id)
+                        if guardada.id == programacion.id
+                    ),
+                    None,
+                )
+            except Exception:
+                continue
             if vigente is None or not vigente.activa:
                 continue
-            if (vigente.nombre, vigente.horario, vigente.proxima_en) != (
+            if (vigente.nombre, vigente.horario, vigente.proxima_en,
+                    vigente.destino, vigente.destino_version) != (
                 programacion.nombre,
                 programacion.horario,
                 programacion.proxima_en,
+                programacion.destino,
+                programacion.destino_version,
             ):
                 continue
             # Revalidar también entre programaciones: desactivar la
@@ -4610,6 +9091,8 @@ class Servicio:
                                 programacion.horario, ahora, self._zona_programar()
                             ),
                             ultima_en=programacion.ultima_en,
+                            destino=programacion.destino,
+                            destino_version=programacion.destino_version,
                         )
                     )
                     continue
@@ -4629,18 +9112,95 @@ class Servicio:
                         origen="programada",
                         prevista_para=prevista,
                         estado="omitida",
-                        error=(
+                        error="\n".join([
                             "No se ejecutó: tocaba el "
                             f"{texto_instante(prevista, self._zona_programar())} y ETLMaster "
-                            "no estaba en marcha. Solo se ejecuta con la "
-                            f"aplicación abierta en este equipo.{nota_veces}"
-                        ),
+                            "no estaba en marcha. "
+                            + (
+                                "En el servidor solo se ejecuta con "
+                                "el servidor en marcha y la cuenta "
+                                "activa: si el servidor o su equipo "
+                                "estaban parados, la vez queda "
+                                "omitida declarada y no se ejecuta "
+                                "de golpe al volver."
+                                if self.modo_servidor else
+                                "Solo se ejecuta con la aplicación "
+                                "abierta o con el programador en "
+                                "segundo plano en marcha en este "
+                                "equipo, y no estaba en marcha "
+                                "ninguno de los dos.")
+                            + nota_veces,
+                            "No se ha traído ninguna fuente ni se ha "
+                            "ejecutado nada en esta vez.",
+                            "Foto de cierre y avisos: no se han "
+                            "comprobado en esta vez omitida, para no "
+                            "crear una foto con cifras viejas ni "
+                            "evaluar avisos como si hubiera dato "
+                            "nuevo; se comprobarán en la próxima "
+                            "pasada buena o al entrar en el Dashboard.",
+                            self._texto_ultima_pasada_buena(
+                                programacion.proyecto_id),
+                        ]),
                     )
+                    paso_destino = self._paso_destino_no_entregado(
+                        programacion)
+                    if paso_destino:
+                        vez = replace(
+                            vez,
+                            error=(vez.error or "") + "\n" + paso_destino)
                     self.repo.guardar_ejecucion_programada(vez)
+                    self._registrar_pasada_en_registro(
+                        programacion, vez,
+                        "Pasada programada omitida: ETLMaster no "
+                        "estaba en marcha a su "
+                        "hora y no se ha ejecutado de golpe al volver.")
+                    vez_cerrada = True
+                    cerradas.append(self._ejecucion_programada_dict(vez))
+                elif programacion.proyecto_id in proyectos_ya_pasados or \
+                        self._otra_pasada_misma_prevista(
+                            programacion, prevista):
+                    vez = EjecucionProgramada(
+                        id=_nuevo_id(),
+                        programacion_id=programacion.id,
+                        proyecto_id=programacion.proyecto_id,
+                        origen="programada",
+                        prevista_para=prevista,
+                        estado="omitida",
+                        error="\n".join([
+                            "No se ejecutó: otra programación del "
+                            "mismo proyecto ya consta para esta "
+                            "misma hora prevista y no se trae dos "
+                            "veces lo mismo, aunque se revisen por "
+                            "separado. La próxima vez por horario "
+                            "sigue en pie.",
+                            "No se ha traído ninguna fuente ni se ha "
+                            "ejecutado nada en esta vez.",
+                            "Foto de cierre y avisos: no se han "
+                            "comprobado en esta vez omitida; ya los "
+                            "comprobó la pasada de la otra "
+                            "programación si terminó bien.",
+                            self._texto_ultima_pasada_buena(
+                                programacion.proyecto_id),
+                        ]),
+                    )
+                    paso_destino = self._paso_destino_no_entregado(
+                        programacion)
+                    if paso_destino:
+                        vez = replace(
+                            vez,
+                            error=(vez.error or "") + "\n" + paso_destino)
+                    self.repo.guardar_ejecucion_programada(vez)
+                    self._registrar_pasada_en_registro(
+                        programacion, vez,
+                        "Pasada programada omitida: otra "
+                        "programación del mismo proyecto ya consta "
+                        "para esta misma hora prevista y no se "
+                        "trae dos veces.")
                     vez_cerrada = True
                     cerradas.append(self._ejecucion_programada_dict(vez))
                 else:
                     vez = self._ejecutar_programacion(programacion, prevista, "programada")
+                    proyectos_ya_pasados.add(programacion.proyecto_id)
                     if veces > 1 and vez.estado in ("terminada", "terminada_con_errores"):
                         # Se ejecuta una vez, no N de golpe: las demás
                         # veces constan como omitidas en el resumen.
@@ -4659,11 +9219,20 @@ class Servicio:
                                 "demás han quedado omitidas."
                             ).strip(),
                             error=vez.error,
+                            destino_archivo=vez.destino_archivo,
+                            destino_error=vez.destino_error,
                         )
                         self.repo.guardar_ejecucion_programada(vez)
                     vez_cerrada = True
                     cerradas.append(self._ejecucion_programada_dict(vez))
                 self._guardar_programacion_tras_tocar(programacion, prevista, ahora)
+            except _PasadaCuentaDesactivada:
+                # G3.1: desactivada esperando turno. No se avanza
+                # la próxima vez ni se inventa historial: al
+                # reactivarla, la revisión siguiente ejecuta si
+                # toca o declara la omitida con la verdad de
+                # entonces. Las demás de esta cuenta tampoco corren.
+                break
             except Exception:
                 # Un fallo inesperado en una programación no puede
                 # tumbar la revisión ni dejar sin ejecutar a las demás
@@ -4682,13 +9251,30 @@ class Servicio:
                             prevista_para=prevista,
                             estado="con_error",
                             terminada_en=ahora,
-                            error=(
-                                "Algo ha fallado al revisar esta programación "
-                                "y esta vez no se ha ejecutado. La próxima "
-                                "vez por horario sigue en pie."
-                            ),
+                            error="\n".join([
+                                "Algo ha fallado al revisar esta "
+                                "programación y esta vez no se ha "
+                                "ejecutado. La próxima vez por horario "
+                                "sigue en pie.",
+                                "Foto de cierre y avisos: no se han "
+                                "comprobado en esta pasada fallida, "
+                                "para no crear una foto con cifras "
+                                "viejas ni evaluar avisos como si "
+                                "hubiera dato nuevo.",
+                                self._texto_ultima_pasada_buena(
+                                    programacion.proyecto_id),
+                                *([self._paso_destino_no_entregado(
+                                    programacion)]
+                                  if self._paso_destino_no_entregado(
+                                      programacion) else []),
+                            ]),
                         )
                         self.repo.guardar_ejecucion_programada(vez)
+                        self._registrar_pasada_en_registro(
+                            programacion, vez,
+                            "Pasada programada no se ha podido "
+                            "ejecutar al revisarla; la "
+                            "próxima vez por horario sigue en pie.")
                         cerradas.append(self._ejecucion_programada_dict(vez))
                     with contextlib.suppress(Exception):
                         self._guardar_programacion_tras_tocar(programacion, prevista, ahora)
@@ -4726,12 +9312,21 @@ class Servicio:
             )
             self._hilo_programador.start()
 
-    def detener_programador(self) -> None:
-        """Para el hilo programador (cierre ordenado y tests)."""
+    def detener_programador(self, timeout: float | None = 5) -> None:
+        """Para el hilo programador (cierre ordenado y tests).
+
+        Args:
+            timeout: segundos de espera al hilo; el cierre ordenado
+                del proceso en segundo plano pasa None para esperar a
+                que la pasada en curso termine entera antes de salir
+                (G3.2), sin cortarla a mitad. La pasada tiene su tope
+                de duración declarado, así que la espera está acotada
+                en la práctica.
+        """
         self._detener_programador.set()
         hilo = self._hilo_programador
         if hilo is not None and hilo.is_alive() and hilo is not threading.current_thread():
-            hilo.join(timeout=5)
+            hilo.join(timeout=timeout)
 
     def _ejecutar_transformacion_interna(
         self, proyecto_id: str, en_curso: dict, plan: dict
@@ -4931,7 +9526,10 @@ class Servicio:
                     f"{_plural(filas_salida, 'fila', 'filas')} en "
                     f"{len(salidas_ok)} {_plural(len(salidas_ok), 'salida', 'salidas')}" + "."
                 )
-        ejecucion_id = _nuevo_id()
+        # El id es el dado de alta como propia al arrancar (G3.2):
+        # la fila que se guarda es esa ejecución concreta, la misma
+        # que un relevo en curso excluiría por id.
+        ejecucion_id = en_curso.get("ejecucion_id") or _nuevo_id()
         guardados = self._preparar_resultados_guardados(
             proyecto_id,
             ejecucion_id,
@@ -5423,15 +10021,49 @@ class Servicio:
             "salidas_nombres": [visibles[salida.id] for salida in salidas],
             "salida_principal": visibles[salidas[0].id] if len(salidas) == 1 else None,
             "avisos_total": avisos,
+            # G3.1: al entrar en la cuenta, la tarjeta del
+            # proyecto ya dice si su última pasada falló u omitió,
+            # sin tener que abrirlo ni ir a «6 · Programar».
+            "aviso_ultima_pasada": self._aviso_ultima_pasada(proyecto.id),
             "ultima_actividad": ultima_actividad.isoformat(),
             "ultima_ejecucion": self._ultima_ejecucion_dict(proyecto.id),
         }
 
+    def _borrar_llaves_de_proyecto(
+        self, proyecto_id: str
+    ) -> tuple[list[str], list[str]]:
+        """Borra las llaves guardadas de todas las fuentes.
+
+        Returns:
+            (nombres borradas, nombres que no se pudieron borrar).
+            Solo nombres visibles, nunca valores.
+        """
+        borradas: list[str] = []
+        fallidas: list[str] = []
+        for fuente in self.repo.listar_fuentes(proyecto_id):
+            if (fuente.detalle or {}).get("llave_guardada"):
+                if self._borrar_llave_backend(fuente.id):
+                    borradas.append(fuente.nombre)
+                else:
+                    fallidas.append(fuente.nombre)
+        return borradas, fallidas
+
     def _purgar_papelera_caducada(self) -> None:
-        """Borra del todo lo que lleva más de 30 días en la papelera."""
+        """Borra del todo lo que lleva más de 30 días en la papelera.
+
+        Si alguna llave guardada no se puede borrar del almacén
+        (llavero bloqueado, almacén ocupado), ese proyecto se
+        queda en la papelera y se reintenta en la siguiente
+        pasada de limpieza: nunca se purga dejando la llave
+        huérfana en silencio.
+        """
         limite = self._ahora() - timedelta(days=30)
         for proyecto in self.repo.listar_proyectos():
             if proyecto.eliminado_en is not None and proyecto.eliminado_en < limite:
+                _borradas, fallidas = self._borrar_llaves_de_proyecto(
+                    proyecto.id)
+                if fallidas:
+                    continue
                 self.repo.borrar_proyecto(proyecto.id)
 
     def crear_proyecto(self, nombre: str, descripcion: str = "") -> dict:
@@ -5454,7 +10086,7 @@ class Servicio:
             descripcion=descripcion or "",
         )
         self.repo.guardar_proyecto(proyecto)
-        self.repo.registrar_actividad(
+        self._registrar_actividad(
             proyecto.id, f"Proyecto «{proyecto.nombre}» creado.", self._ahora()
         )
         return self._resumen_proyecto(proyecto)
@@ -5545,7 +10177,7 @@ class Servicio:
                 for c in conexiones
             ],
         )
-        self.repo.registrar_actividad(
+        self._registrar_actividad(
             proyecto_id,
             f"Ejemplo creado con la fuente «{fuente['nombre']}» y dos pasos hechos.",
             self._ahora(),
@@ -5588,7 +10220,7 @@ class Servicio:
         proyecto.nombre = self._nombre_proyecto_limpio(nombre)
         proyecto.descripcion = descripcion or ""
         self.repo.guardar_proyecto(proyecto)
-        self.repo.registrar_actividad(
+        self._registrar_actividad(
             proyecto.id, f"Proyecto renombrado a «{proyecto.nombre}».", self._ahora()
         )
         return self._resumen_proyecto(proyecto)
@@ -5597,8 +10229,9 @@ class Servicio:
     def duplicar_proyecto(self, proyecto_id: str, con_datos: bool = True) -> dict:
         """Duplica un proyecto como «Nombre (copia)».
 
-        Nunca se copian credenciales (no se guardan) ni la programación
-        (aún no existe). Sin datos, las fuentes quedan registradas sin
+        Nunca se copian las llaves guardadas de las fuentes (G4.1):
+        la copia nace sin llave y hay que guardarla de nuevo si se
+        quiere pasada automática. Sin datos, las fuentes quedan sin
         cargas: el lienzo conserva su forma y cada fuente se recarga
         cuando toque.
 
@@ -5632,7 +10265,11 @@ class Servicio:
                 creado_en=fuente.creado_en,
                 origen=fuente.origen,
                 identidad=fuente.identidad,
-                detalle=dict(fuente.detalle),
+                detalle={
+                    clave: valor
+                    for clave, valor in dict(fuente.detalle).items()
+                    if clave not in ("llave_guardada", "llave_guardada_en")
+                },
             )
             mapa_fuentes[fuente.id] = nueva.id
             self.repo.guardar_fuente(nueva)
@@ -5798,13 +10435,30 @@ class Servicio:
                     pieza_id=mapa_piezas.get(informe.pieza_id or "", informe.pieza_id),
                 )
             )
-        self.repo.registrar_actividad(
+        # Los avisos no viajan a la copia y se declara (G6-12):
+        # reglas, episodios, registro y resúmenes quedan en el
+        # proyecto original; la copia empieza sin vigilar nada y
+        # ningún valor personal viaja por esta puerta.
+        hay_avisos = bool(
+            self.repo.listar_reglas_aviso_dashboard(proyecto_id)
+            or self.repo.listar_registro_aviso_dashboard(proyecto_id))
+        declaracion_avisos = (
+            "Los avisos no viajan a la copia: reglas, episodios, "
+            "registro y resúmenes quedan en el proyecto original "
+            "y la copia empieza sin vigilar ninguna cifra."
+            if hay_avisos else
+            "Sin avisos que copiar: la copia empieza sin vigilar "
+            "ninguna cifra.")
+        self._registrar_actividad(
             copia.id,
             f"Proyecto duplicado desde «{original.nombre}»"
-            + (" con sus datos cargados." if con_datos else " solo con los pasos, sin datos."),
+            + (" con sus datos cargados." if con_datos else " solo con los pasos, sin datos.")
+            + " " + declaracion_avisos,
             self._ahora(),
         )
-        return self._resumen_proyecto(copia)
+        resumen_copia = self._resumen_proyecto(copia)
+        resumen_copia["avisos_declaracion"] = declaracion_avisos
+        return resumen_copia
 
     @_con_cerrojo
     def archivar_proyecto(self, proyecto_id: str, archivado: bool) -> dict:
@@ -5823,7 +10477,7 @@ class Servicio:
         proyecto = self._proyecto_o_error(proyecto_id)
         proyecto.archivado = bool(archivado)
         self.repo.guardar_proyecto(proyecto)
-        self.repo.registrar_actividad(
+        self._registrar_actividad(
             proyecto.id,
             "Proyecto archivado." if archivado else "Proyecto desarchivado.",
             self._ahora(),
@@ -5868,19 +10522,37 @@ class Servicio:
             raise ValueError("Ese proyecto no está en la papelera.")
         proyecto.eliminado_en = None
         self.repo.guardar_proyecto(proyecto)
-        self.repo.registrar_actividad(
+        self._registrar_actividad(
             proyecto.id, "Proyecto restaurado desde la papelera.", self._ahora()
         )
         return self._resumen_proyecto(proyecto)
 
     @_con_cerrojo
-    def purgar_proyecto(self, proyecto_id: str) -> None:
+    def purgar_proyecto(
+        self, proyecto_id: str, forzar: bool = False
+    ) -> dict:
         """Borra del todo un proyecto que está en la papelera.
+
+        Antes se borran las llaves guardadas de todas sus fuentes
+        del almacén (llavero o cifrado de la cuenta). Si alguna
+        no se puede borrar, la purga se detiene y el proyecto se
+        queda en la papelera para reintentarlo tras desbloquear
+        el almacén: nunca queda una llave huérfana en silencio.
+        Solo con ``forzar`` (confirmación expresa de la persona)
+        se purga dejando esas llaves en el almacén, declarado en
+        la respuesta y en el registro.
 
         Args:
             proyecto_id: id del proyecto.
+            forzar: purgar aunque alguna llave no se pueda borrar.
+
+        Returns:
+            Dict {purgado, llaves_no_borradas, aviso}: aviso en
+            llano solo si alguna llave quedó en el almacén.
 
         Raises:
+            ErrorPurgaLlaves: si alguna llave no se pudo borrar
+                y no se fuerza; el proyecto no se ha borrado.
             ValueError: si el proyecto no existe o no está en la papelera.
         """
         proyecto = self.repo.obtener_proyecto(proyecto_id)
@@ -5891,7 +10563,52 @@ class Servicio:
                 "Solo se borra del todo desde la papelera. "
                 "Primero elimina el proyecto y luego bórralo de la papelera."
             )
+        borradas, fallidas = self._borrar_llaves_de_proyecto(proyecto_id)
+        if fallidas and not forzar:
+            nombres = ", ".join(f"«{nombre}»" for nombre in fallidas)
+            donde = (
+                "del almacén cifrado de tu cuenta"
+                if self.modo_servidor
+                else "del llavero de este equipo")
+            mensaje = (
+                "No se ha borrado el proyecto: la llave guardada "
+                f"de {nombres} no se ha podido borrar {donde} "
+                "(puede estar bloqueado o no responder), y borrar "
+                "el proyecto la dejaría huérfana en el almacén. "
+                "El proyecto se queda en la papelera: desbloquea "
+                "tu sesión o el llavero y vuelve a intentarlo.")
+            if borradas:
+                mensaje += (
+                    " Las llaves de "
+                    + ", ".join(f"«{nombre}»" for nombre in borradas)
+                    + " sí se han borrado; si restauras el "
+                    "proyecto, vuelve a guardarlas en Ajustes, "
+                    "«Llaves de fuentes».")
+            raise ErrorPurgaLlaves(mensaje, fallidas)
         self.repo.borrar_proyecto(proyecto_id)
+        aviso = ""
+        if fallidas:
+            aviso = (
+                "Proyecto borrado del todo, pero ojo: la llave "
+                "guardada de "
+                + ", ".join(f"«{nombre}»" for nombre in fallidas)
+                + " no se ha podido borrar y queda en el almacén "
+                "de llaves. Bórrala allí si ya no la necesitas.")
+        # F7 G2: borrar el proyecto borra su registro con él
+        # (cascada); el borrado mismo queda firmado en el
+        # registro de la cuenta o del equipo, sin nombre del
+        # proyecto (podría llevar un dato personal) (G2-16). Las
+        # llaves que queden en el almacén se declaran por nombre
+        # de fuente, sin ningún valor.
+        self._hecho_registro_seguro(
+            "proyecto_borrado",
+            "Proyecto borrado del todo desde la papelera; su "
+            "registro se ha borrado con él."
+            + (f" {aviso}" if aviso else ""),
+            detalle={"proyecto_id": proyecto_id,
+                     "llaves_no_borradas": fallidas})
+        return {"purgado": True, "llaves_no_borradas": fallidas,
+                "aviso": aviso}
 
     def detalle_proyecto(self, proyecto_id: str) -> dict:
         """Devuelve el proyecto con sus fuentes y el total de avisos.
@@ -5920,6 +10637,9 @@ class Servicio:
             "descripcion": proyecto.descripcion,
             "creado_en": proyecto.creado_en.isoformat(),
             "avisos_total": avisos_total,
+            # Corrección QA G1.1 p6: al entrar en el proyecto se
+            # ve la pasada fallida, no solo en «6 · Programar».
+            "aviso_ultima_pasada": self._aviso_ultima_pasada(proyecto_id),
             "fuentes": [self._detalle_fuente(fuente) for fuente in fuentes],
         }
 
@@ -5974,13 +10694,68 @@ class Servicio:
         cargas.sort(key=lambda carga: carga["_orden"], reverse=True)
         for carga in cargas:
             del carga["_orden"]
-        # La ejecución ya va como entrada propia con su detalle: la
-        # actividad gemela (misma fecha y mismo texto) no se repite.
-        gemelas = {(e["fecha"], e["resumen"]) for e in ejecuciones if e["resumen"]}
+            # Sin actividad gemela que la firme, la carga antigua
+            # se enseña «sin registrar quién», sin inventar firma.
+            carga["quien"] = "sin registrar quién"
+        for ejecucion in ejecuciones:
+            # Igual la ejecución sin gemela que la firme.
+            ejecucion["quien"] = "sin registrar quién"
+        hechos_actividad = self.repo.listar_actividad(
+            proyecto_id, limite=100)
+        consumidas: set[int] = set()
+        # G2-11: la ejecución ya va como entrada propia con su
+        # detalle: su actividad gemela (misma fecha y mismo texto)
+        # se retira una a una y su «quién» firma la entrada de
+        # ejecución, que queda una sola vez y firmada; sin firma
+        # en la gemela, «sin registrar quién», sin inventarla.
+        for ejecucion in ejecuciones:
+            if not ejecucion["resumen"]:
+                continue
+            for indice, hecho in enumerate(hechos_actividad):
+                if indice in consumidas:
+                    continue
+                if (hecho["fecha"].isoformat() == ejecucion["fecha"]
+                        and hecho["texto"] == ejecucion["resumen"]):
+                    consumidas.add(indice)
+                    ejecucion["quien"] = actor_de_campos(
+                        hecho.get("actor_tipo"),
+                        hecho.get("actor_cuenta_id"),
+                        hecho.get("actor_correo"),
+                        hecho.get("actor_rol")).quien
+                    break
+        # G2-11: la carga tampoco se enseña dos veces. Su actividad
+        # gemela (misma fecha y texto de subida/recarga/actualizada
+        # de esa fuente) se retira y su «quién» firma la entrada de
+        # carga, que queda una sola vez y firmada.
+        for carga in cargas:
+            patron = re.compile(
+                r"^Fuente «" + re.escape(carga["fuente"])
+                + r"» (?:subida|cargada|vuelta a cargar|"
+                r"actualizada desde su origen) con [\d.]+ filas?\b")
+            for indice, hecho in enumerate(hechos_actividad):
+                if indice in consumidas:
+                    continue
+                if (hecho["fecha"].isoformat() == carga["fecha"]
+                        and patron.match(hecho["texto"] or "")):
+                    consumidas.add(indice)
+                    carga["quien"] = actor_de_campos(
+                        hecho.get("actor_tipo"),
+                        hecho.get("actor_cuenta_id"),
+                        hecho.get("actor_correo"),
+                        hecho.get("actor_rol")).quien
+                    break
         actividad = [
-            {"fecha": hecho["fecha"].isoformat(), "texto": hecho["texto"]}
-            for hecho in self.repo.listar_actividad(proyecto_id, limite=100)
-            if (hecho["fecha"].isoformat(), hecho["texto"]) not in gemelas
+            {"fecha": hecho["fecha"].isoformat(),
+             "texto": hecho["texto"],
+             # Firmada desde F7 G2; lo anterior, «sin registrar
+             # quién», sin inventar firma (G2-11).
+             "quien": actor_de_campos(
+                 hecho.get("actor_tipo"),
+                 hecho.get("actor_cuenta_id"),
+                 hecho.get("actor_correo"),
+                 hecho.get("actor_rol")).quien}
+            for indice, hecho in enumerate(hechos_actividad)
+            if indice not in consumidas
         ]
         return {
             "ejecuciones": ejecuciones,
@@ -6022,7 +10797,20 @@ class Servicio:
                 "tipo_archivo": fuente.tipo_archivo,
                 "origen": fuente.origen,
                 "columnas": _columnas_a_dicts(fuente.columnas),
-                "detalle": _sin_secretos(dict(fuente.detalle)),
+                # La ruta vigilada es de este equipo o servidor
+                # (G1.1): no viaja en el archivo del proyecto, que
+                # en otro sitio apuntaría a un archivo ajeno. La
+                # llave guardada tampoco viaja ni su metadato
+                # (G4.1): solo consta que la fuente necesita una,
+                # para declararlo al importar.
+                "detalle": {
+                    clave: valor
+                    for clave, valor in _sin_secretos(dict(fuente.detalle)).items()
+                    if clave not in (
+                        "ruta_vigilada", "llave_guardada",
+                        "llave_guardada_en")
+                },
+                "necesita_llave": self._fuente_admite_llave(fuente),
             }
             if con_datos:
                 entrada["cargas"] = [
@@ -6099,8 +10887,19 @@ class Servicio:
         componentes_banco = self.repo.listar_componentes_banco(proyecto_id)
         clave_pieza = {pieza.id: f"p{indice + 1}" for indice, pieza in enumerate(piezas_banco)}
         informes_proyecto = self.repo.listar_informes(proyecto_id)
+        # Clave por informe exportado (G5 D8): las piezas del
+        # panel apuntan al informe por clave, no por id de este
+        # equipo, como salidas y piezas del banco.
+        informes_exportados = [
+            informe for informe in informes_proyecto
+            if informe.tipo == "pieza"
+            or informe.salida_id in clave_salida]
+        clave_informe = {
+            informe.id: f"i{indice + 1}"
+            for indice, informe in enumerate(informes_exportados)}
         informes_archivo = [
             {
+                "clave": clave_informe[informe.id],
                 "salida_clave": clave_salida[informe.salida_id or ""],
                 "nombre": informe.nombre,
                 "agrupar": list(informe.agrupar),
@@ -6113,6 +10912,7 @@ class Servicio:
             if informe.tipo != "pieza" and informe.salida_id in clave_salida
         ] + [
             {
+                "clave": clave_informe[informe.id],
                 "pieza_clave": clave_pieza.get(informe.pieza_id or ""),
                 "nombre": informe.nombre,
                 "agrupar": [],
@@ -6205,25 +11005,179 @@ class Servicio:
         # Programaciones: viajan como horario en llano, sin historial.
         # Al importar entran pausadas: una copia no empieza a
         # ejecutarse sola en otro equipo sin que nadie lo active.
+        # G2.2: la carpeta destino no viaja (es una ruta de este
+        # equipo o de este servidor y la decisión de personales no
+        # se hereda en silencio en otro sitio); se declara en el
+        # archivo para volver a declararla en el destino.
         programaciones_archivo = [
             {
                 "nombre": programacion.nombre,
                 "frecuencia": programacion.horario.frecuencia,
                 "hora": programacion.horario.hora_texto,
+                "horas": programacion.horario.horas_texto,
                 "dia_semana": programacion.horario.dia_semana,
                 "dia_mes": programacion.horario.dia_mes,
+                **({"destino_carpeta": {
+                    "viaja": False,
+                    "declaracion": (
+                        "La carpeta destino de esta programación no "
+                        "viaja en el archivo: es una ruta de aquel "
+                        "equipo o servidor. Vuelve a declararla en "
+                        "«6 · Programar» si quieres que deje el "
+                        "archivo fechado también aquí."),
+                }} if programacion.destino is not None else {}),
             }
             for programacion in self.repo.listar_programaciones(proyecto_id)
         ]
+        # Marcas de personales (F7 G1): viajan con el proyecto,
+        # sin valores. Una marca corrupta no viaja disfrazada: se
+        # declara en el archivo y en la actividad para revisarla.
+        marcas_todas = self._marcas_personales(proyecto_id)
+        marcas_archivo = [
+            {
+                "nombre": marca["nombre"],
+                "estado": marca["estado"],
+                "origen": marca["origen"],
+                "fecha": marca["fecha"],
+                "creada_en": marca["creada_en"],
+            }
+            for marca in marcas_todas
+            if not marca.get("corrupta")
+            and _marca_personal_valida(marca)]
+        marcas_corruptas = len(marcas_todas) - len(marcas_archivo)
+        # Paneles del Dashboard (F7 G5, D8 A): viaja la definición
+        # con referencias reasignadas a claves (informe, salida de
+        # la receta y del arranque); no viajan fotos históricas,
+        # versiones, actividad, registro ni resultados. Una
+        # referencia rota se declara en su hueco como texto, no
+        # tumba el proyecto. Sin datos pedidos, las piezas propias
+        # de gráfico/tabla viajan sin sus filas/puntos y un filtro
+        # sobre columna personal sin opciones ni selección.
+        paneles_proyecto = self.repo.listar_paneles_dashboard(proyecto_id)
+        personales_panel = {
+            decision["nombre_normalizado"]
+            for decision in resolver_personales(
+                [columna.nombre for fuente in fuentes
+                 for columna in fuente.columnas]
+                + [columna.nombre for salida in salidas
+                   for columna in salida.esquema],
+                marcas_todas)
+            if decision.get("personal")}
+
+        def pieza_a_archivo(pieza: dict) -> dict:
+            pieza = deepcopy(pieza)
+            informe_id = pieza.pop("informe_id", None)
+            if informe_id is not None:
+                clave = clave_informe.get(str(informe_id))
+                if clave is None:
+                    return {
+                        "id": pieza.get("id"),
+                        "tipo": "texto",
+                        "titulo": pieza.get("titulo"),
+                        "posicion": pieza.get("posicion"),
+                        "bloqueada": False,
+                        "datos": {"texto": (
+                            "Esta pieza apuntaba a un resultado que "
+                            "no viaja en este archivo: enlázala aquí "
+                            "con «Añadir una pieza». El resto del "
+                            "panel sigue igual.")},
+                        "opciones": {},
+                    }
+                pieza["informe_clave"] = clave
+            opciones = pieza.get("opciones") or {}
+            receta = opciones.get("arranque") if isinstance(
+                opciones, dict) else None
+            if isinstance(receta, dict) and receta.get("salida_id"):
+                receta = dict(receta)
+                clave_sal = clave_salida.get(str(receta.pop("salida_id")))
+                if clave_sal is None:
+                    return {
+                        "id": pieza.get("id"),
+                        "tipo": "texto",
+                        "titulo": pieza.get("titulo"),
+                        "posicion": pieza.get("posicion"),
+                        "bloqueada": False,
+                        "datos": {"texto": (
+                            "Esta pieza calculaba desde una salida "
+                            "que no viaja en este archivo: enlázala "
+                            "aquí con «Añadir una pieza». El resto "
+                            "del panel sigue igual.")},
+                        "opciones": {},
+                    }
+                receta["salida_clave"] = clave_sal
+                opciones = dict(opciones)
+                opciones["arranque"] = receta
+                pieza["opciones"] = opciones
+            if not con_datos and informe_id is None:
+                datos_pieza = pieza.get("datos") or {}
+                if pieza.get("tipo") == "grafico" and isinstance(
+                        datos_pieza, dict):
+                    datos_pieza = dict(datos_pieza)
+                    datos_pieza["puntos"] = []
+                    datos_pieza["tabla_exacta"] = None
+                    pieza["datos"] = datos_pieza
+                elif pieza.get("tipo") == "tabla" and isinstance(
+                        datos_pieza, dict):
+                    datos_pieza = dict(datos_pieza)
+                    datos_pieza["filas"] = []
+                    pieza["datos"] = datos_pieza
+                elif pieza.get("tipo") == "filtro" and isinstance(
+                        datos_pieza, dict):
+                    columna_filtro = (
+                        (receta or {}).get("columna")
+                        if isinstance(receta, dict) else None)
+                    if columna_filtro and normalizar_nombre_columna(
+                            str(columna_filtro)) in personales_panel:
+                        datos_pieza = dict(datos_pieza)
+                        datos_pieza["opciones"] = []
+                        datos_pieza["seleccion"] = None
+                        pieza["datos"] = datos_pieza
+            return _sin_secretos(pieza)
+
+        paneles_archivo = []
+        for indice, panel in enumerate(paneles_proyecto):
+            definicion = deepcopy(panel["definicion"])
+            definicion["piezas"] = [
+                pieza_a_archivo(pieza)
+                for pieza in definicion.get("piezas") or []]
+            definicion["filtros"] = [
+                pieza_a_archivo(filtro)
+                for filtro in definicion.get("filtros") or []]
+            arranque = definicion.get("arranque")
+            if isinstance(arranque, dict):
+                arranque = dict(arranque)
+                salida_arranque = arranque.pop("salida_id", None)
+                arranque["salida_clave"] = (
+                    clave_salida.get(str(salida_arranque))
+                    if salida_arranque else None)
+                interaccion = arranque.get("interaccion")
+                if isinstance(interaccion, dict) and (
+                        "aviso_recorte" in interaccion):
+                    # Historia: el episodio del aviso no viaja.
+                    interaccion = dict(interaccion)
+                    interaccion.pop("aviso_recorte", None)
+                    arranque["interaccion"] = interaccion or None
+                definicion["arranque"] = arranque
+            paneles_archivo.append({
+                "clave": f"d{indice + 1}",
+                "nombre": panel["nombre"],
+                "orden": panel["orden"],
+                "definicion": _sin_secretos(definicion),
+            })
         datos = {
             "formato": "etlmaster-proyecto",
-            # Versión 4 solo si hay tarjetas del banco en el dashboard;
-            # versión 3 solo si hay banco de construcción; versión 2
-            # solo si hay cajas; si no, sigue la 1, que las versiones
-            # anteriores leen tal cual. Con tarjeta, banco o caja, una
-            # versión antigua falla en llano en vez de importar a
-            # medias en silencio.
-            "version": 5
+            # Versión 6 solo si viajan paneles o marcas de
+            # personales (D8); versión 5 solo si hay
+            # programaciones; versión 4 solo si hay tarjetas del
+            # banco en el dashboard; versión 3 solo si hay banco
+            # de construcción; versión 2 solo si hay cajas; si
+            # no, sigue la 1, que las versiones anteriores leen
+            # tal cual. Con paneles, marcas, programaciones,
+            # tarjeta, banco o caja, una versión antigua falla en
+            # llano en vez de importar a medias en silencio.
+            "version": 6
+            if marcas_archivo or paneles_archivo
+            else 5
             if programaciones_archivo
             else 4
             if hay_tarjetas_pieza
@@ -6241,19 +11195,82 @@ class Servicio:
             "salidas": salidas_archivo,
             "informes": informes_archivo,
         }
+        # Los avisos no viajan en el archivo y se declara en el
+        # propio archivo (G6-12): sin reglas, episodios, registro
+        # ni resúmenes, y sin valores personales por esta puerta.
+        datos["avisos"] = {
+            "viajan": False,
+            "declaracion": (
+                "Los avisos no viajan en este archivo: reglas, "
+                "episodios, registro y resúmenes quedan en el "
+                "proyecto original; al importar, el proyecto "
+                "empieza sin vigilar ninguna cifra."),
+        }
         if hay_banco:
             datos["banco"] = banco_archivo
         if programaciones_archivo:
             datos["programaciones"] = programaciones_archivo
+        if marcas_archivo:
+            datos["marcas_personales"] = marcas_archivo
+        if paneles_archivo:
+            datos["paneles"] = paneles_archivo
+            datos["paneles_declaracion"] = (
+                "Viajan los paneles (definición) y las marcas de "
+                "personales. No viajan fotos históricas, versiones "
+                "del panel, actividad, registro ni resultados: "
+                "son historia de ese equipo. Los datos cargados "
+                + ("viajan porque se pidieron, personales "
+                   "incluidos si los hay."
+                   if con_datos else
+                   "no viajan: las cifras se recalculan al cargar "
+                   "y ejecutar en el destino."))
+        else:
+            # Sin paneles no hace falta la clave de informe: el
+            # archivo queda como lo leían las versiones anteriores.
+            for entrada in informes_archivo:
+                entrada.pop("clave", None)
+        if marcas_corruptas:
+            datos["marcas_personales_no_viajan"] = (
+                f"{marcas_corruptas} marca(s) de personales no "
+                "se entendían y no viajan en este archivo: "
+                "revísalas en el proyecto original.")
         contenido = json.dumps(datos, ensure_ascii=False, indent=2, allow_nan=False).encode("utf-8")
         fecha = ahora.astimezone(ZoneInfo("Europe/Madrid")).strftime("%Y-%m-%d")
         nombre = _nombre_descarga(f"{proyecto.nombre} {fecha}", "etlmaster")
-        self.repo.registrar_actividad(
+        # G2-14: sin espacio para la línea, el archivo ya
+        # generado se entrega y el fallo se declara al listar.
+        self._actividad_segura(
             proyecto_id,
             "Proyecto exportado a un archivo .etlmaster "
-            + ("con los datos cargados." if con_datos else "solo con los pasos, sin datos."),
+            + ("con los datos cargados." if con_datos else "solo con los pasos, sin datos.")
+            + (f" Viajan {len(paneles_archivo)} panel(es) del "
+               "Dashboard con su definición; fotos históricas, "
+               "actividad, registro y resultados no viajan."
+               if paneles_archivo else "")
+            + (f" Viajan {len(marcas_archivo)} marca(s) de "
+               "personales confirmadas, sin valores."
+               if marcas_archivo else "")
+            + (f" {marcas_corruptas} marca(s) no se entendían "
+               "y no viajan: revísalas."
+               if marcas_corruptas else "")
+            + " Los avisos no viajan en el archivo: quedan en "
+            "este proyecto.",
             ahora,
         )
+        # F7 G2: exportar el proyecto también queda firmado,
+        # declarando si viajan los datos cargados (con sus
+        # personales) o solo los pasos.
+        self._hecho_registro_seguro(
+            "exportacion",
+            "Proyecto exportado a un archivo .etlmaster "
+            + ("con los datos cargados, personales incluidos."
+               if con_datos else
+               "solo con los pasos, sin datos ni personales."),
+            proyecto_id=proyecto_id, fecha=ahora,
+            detalle={"formato": "etlmaster",
+                     "personales_incluidos": bool(con_datos),
+                     "paneles": bool(paneles_archivo),
+                     "datos": bool(con_datos)})
         return contenido, nombre, "application/json; charset=utf-8"
 
     @staticmethod
@@ -6435,6 +11452,23 @@ class Servicio:
                 "valor taparía al otro. Deja una sola en el archivo y "
                 "vuelve a subirlo. No se ha importado nada."
             ) from None
+        except TextoNoSanoError as fallo:
+            # Surrogate suelto, nulo o control en cualquier texto del
+            # archivo (la elección guardada, un nombre, un dato): no
+            # se puede guardar tal cual y no se sanea en silencio
+            # cambiando la elección o el nombre. Rechazo entero
+            # antes de construir ni guardar nada, en llano y con la
+            # salida, en vez del error crudo del códec al persistir.
+            que = ("el nombre del campo" if fallo.es_clave
+                   else "el texto")
+            raise ValueError(
+                f"Ese archivo trae en «{fallo.ruta}» {que} con "
+                "caracteres que no se pueden guardar (un carácter "
+                "suelto o de control), así que no vale tal cual. "
+                "Vuelve a exportar el proyecto desde el equipo de "
+                "origen o corrige ese campo en el archivo y vuelve "
+                "a subirlo. No se ha importado nada."
+            ) from None
         except RecursionError:
             raise ValueError(
                 "Ese archivo está anidado demasiado profundo para leerlo. No se ha importado nada."
@@ -6450,7 +11484,7 @@ class Servicio:
                 "exporta un proyecto y sube ese archivo. No se ha importado nada."
             )
         version = datos.get("version")
-        if version not in (1, 2, 3, 4, 5):
+        if version not in (1, 2, 3, 4, 5, 6):
             raise ValueError(
                 "Ese archivo es de otra versión del formato de proyecto y "
                 "esta versión de ETLMaster no sabe leerlo. No se ha importado nada."
@@ -6510,6 +11544,14 @@ class Servicio:
                     "con una forma que no encaja. No se ha importado nada."
                 )
             detalle = _sin_secretos(detalle_crudo)
+            # Una ruta vigilada importada apuntaría a un archivo de
+            # otro equipo o servidor (G1.1): se declara aquí, no
+            # viaja dentro del archivo del proyecto. La llave
+            # guardada tampoco viaja (G4.1): un archivo que trajera
+            # el metadato no finge una llave puesta aquí.
+            detalle.pop("ruta_vigilada", None)
+            detalle.pop("llave_guardada", None)
+            detalle.pop("llave_guardada_en", None)
             origen = cruda.get("origen") or "archivo"
             fuente_id = _nuevo_id()
             cargas: list[tuple[Carga, list[dict]]] = []
@@ -6782,6 +11824,7 @@ class Servicio:
                 fuente.detalle = detalle
 
         informes: list[Informe] = []
+        por_clave_informe: dict[str, Informe] = {}
         # Tarjetas del banco (versión 4): se resuelven tras leer el
         # banco, porque su fuente es una pieza, no una salida.
         tarjetas_crudas: list[dict] = []
@@ -6833,8 +11876,7 @@ class Servicio:
                 )
             campo_medida = crudo.get("campo_medida")
             try:
-                informes.append(
-                    Informe(
+                informe_nuevo = Informe(
                         id=_nuevo_id(),
                         proyecto_id=proyecto.id,
                         salida_id=salida_informe.id,
@@ -6845,9 +11887,20 @@ class Servicio:
                         creado_en=ahora,
                         tipo=str(crudo.get("tipo") or "informe"),
                         parametros=_sin_secretos(parametros),
-                    )
                 )
+                informes.append(informe_nuevo)
+                clave_informe_cruda = crudo.get("clave")
+                if clave_informe_cruda is not None:
+                    if (not isinstance(clave_informe_cruda, str)
+                            or not clave_informe_cruda
+                            or clave_informe_cruda in por_clave_informe):
+                        raise ValueError(
+                            "Ese archivo trae informes con claves "
+                            "repetidas o vacías. No se ha importado nada.")
+                    por_clave_informe[clave_informe_cruda] = informe_nuevo
             except (TypeError, ValueError) as error:
+                if "claves" in str(error):
+                    raise
                 raise ValueError(
                     f"Ese archivo trae un informe que no encaja: {error} No se ha importado nada."
                 ) from None
@@ -7087,8 +12140,7 @@ class Servicio:
                     )
                 piezas_con_tarjeta.add(pieza_id)
             try:
-                informes.append(
-                    Informe(
+                informe_tarjeta = Informe(
                         id=_nuevo_id(),
                         proyecto_id=proyecto.id,
                         salida_id=None,
@@ -7100,20 +12152,37 @@ class Servicio:
                         tipo="pieza",
                         parametros=_sin_secretos(parametros),
                         pieza_id=pieza_id,
-                    )
                 )
+                informes.append(informe_tarjeta)
+                clave_tarjeta = crudo.get("clave")
+                if clave_tarjeta is not None:
+                    if (not isinstance(clave_tarjeta, str)
+                            or not clave_tarjeta
+                            or clave_tarjeta in por_clave_informe):
+                        raise ValueError(
+                            "Ese archivo trae informes con claves "
+                            "repetidas o vacías. No se ha importado nada.")
+                    por_clave_informe[clave_tarjeta] = informe_tarjeta
             except (TypeError, ValueError) as error:
+                if "claves" in str(error):
+                    raise
                 raise ValueError(
                     f"Ese archivo trae una tarjeta del banco que no "
                     f"encaja: {error} No se ha importado nada."
                 ) from None
 
         programaciones: list[Programacion] = []
+        destinos_no_viajan = 0
         for cruda in self._lista_de_archivo(datos, "programaciones", "las programaciones"):
             if not isinstance(cruda, dict):
                 raise ValueError(
                     "Ese archivo trae una programación que no se entiende. No se ha importado nada."
                 )
+            if isinstance(cruda.get("destino_carpeta"), dict) \
+                    or isinstance(cruda.get("destino"), dict):
+                # G2.2: la carpeta destino no viaja ni se hereda:
+                # entra sin destino y se avisa para redeclararla.
+                destinos_no_viajan += 1
             try:
                 horario = self._horario_desde_datos(cruda)
                 programaciones.append(
@@ -7132,6 +12201,209 @@ class Servicio:
                     f"Ese archivo trae una programación que no encaja: {error} "
                     "No se ha importado nada."
                 ) from None
+        # Marcas de personales (F7 G1): viajan en la versión 6 y
+        # entran con el proyecto nuevo, sin mezclar con las de
+        # ningún proyecto que ya tengas. Todo validado antes de
+        # guardar nada, como el resto del archivo.
+        marcas_personales: list[dict] = []
+        if "marcas_personales" in datos and version < 6:
+            raise ValueError(
+                "Ese archivo dice ser de una versión anterior "
+                "pero trae marcas de personales: no encaja y no "
+                "se ha importado nada.")
+        normas_marca: set[str] = set()
+        for cruda in self._lista_de_archivo(
+                datos, "marcas_personales", "las marcas de personales"):
+            if not isinstance(cruda, dict):
+                raise ValueError(
+                    "Ese archivo trae una marca de personales que "
+                    "no se entiende. No se ha importado nada.")
+            nombre_marca = cruda.get("nombre")
+            estado_marca = cruda.get("estado")
+            origen_marca = cruda.get("origen")
+            if not isinstance(nombre_marca, str) \
+                    or not nombre_marca.strip() \
+                    or len(nombre_marca.strip()) > 200 \
+                    or estado_marca not in ESTADOS_MARCA_PERSONAL \
+                    or origen_marca not in ORIGENES_MARCA_PERSONAL:
+                raise ValueError(
+                    "Ese archivo trae una marca de personales con "
+                    "columna, estado u origen que no encaja. No "
+                    "se ha importado nada.")
+            normalizada = normalizar_nombre_columna(nombre_marca)
+            if not normalizada or normalizada in normas_marca:
+                raise ValueError(
+                    "Ese archivo trae dos marcas para la misma "
+                    "columna. No se ha importado nada.")
+            normas_marca.add(normalizada)
+            fecha_marca = self._fecha_de_archivo(
+                cruda.get("fecha"),
+                "una marca de personales", ahora)
+            creada_marca = self._fecha_de_archivo(
+                cruda.get("creada_en"),
+                "una marca de personales", fecha_marca)
+            marcas_personales.append({
+                "id": _nuevo_id(),
+                "nombre": nombre_marca.strip(),
+                "nombre_normalizado": normalizada,
+                "estado": estado_marca,
+                "origen": origen_marca,
+                "fecha": fecha_marca,
+                "creada_en": creada_marca,
+            })
+        if len(marcas_personales) \
+                > LIMITE_MARCAS_PERSONALES_PROYECTO:
+            raise ValueError(
+                "Ese archivo trae más marcas de personales que "
+                f"el límite de {LIMITE_MARCAS_PERSONALES_PROYECTO} "
+                "por proyecto. No se ha importado nada.")
+        # Paneles del Dashboard (F7 G5, D8 A): definición con
+        # referencias por clave, validada entera con
+        # validar_definicion antes de guardar nada. Referencia
+        # rota a informe/salida que no viene: la pieza entra
+        # como texto que lo dice en su hueco, no tumba el
+        # proyecto (mapa G5). Fotos, versiones, actividad,
+        # registro y resultados no viajan: si el archivo los
+        # trajera disfrazados, la definición los rechaza.
+        paneles_dashboard: list[dict] = []
+        if "paneles" in datos and version < 6:
+            raise ValueError(
+                "Ese archivo dice ser de una versión anterior "
+                "pero trae paneles del Dashboard: no encaja y "
+                "no se ha importado nada.")
+        claves_panel: set[str] = set()
+
+        def pieza_de_archivo(cruda: Any) -> dict:
+            if not isinstance(cruda, dict):
+                raise ValueError(
+                    "Ese archivo trae una pieza de panel que no "
+                    "se entiende. No se ha importado nada.")
+            pieza = _sin_secretos(deepcopy(cruda))
+            informe_clave = pieza.pop("informe_clave", None)
+            if pieza.get("informe_id") is not None:
+                # Id del equipo de origen disfrazado: no se
+                # reengancha a nada de este equipo.
+                pieza["informe_id"] = None
+                informe_clave = informe_clave or "__sin_clave__"
+            if informe_clave is not None:
+                destino = por_clave_informe.get(str(informe_clave))
+                if destino is None:
+                    return {
+                        "id": pieza.get("id"),
+                        "tipo": "texto",
+                        "titulo": pieza.get("titulo"),
+                        "posicion": pieza.get("posicion"),
+                        "bloqueada": False,
+                        "datos": {"texto": (
+                            "Esta pieza apuntaba a un resultado "
+                            "que no viene en este archivo: "
+                            "enlázala aquí con «Añadir una pieza». "
+                            "El resto del panel sigue igual.")},
+                        "opciones": {},
+                    }
+                pieza["informe_id"] = destino.id
+                pieza["datos"] = {}
+            opciones = pieza.get("opciones") or {}
+            receta = opciones.get("arranque") if isinstance(
+                opciones, dict) else None
+            if isinstance(receta, dict) and (
+                    "salida_clave" in receta or "salida_id" in receta):
+                receta = dict(receta)
+                salida_clave = receta.pop("salida_clave", None)
+                receta.pop("salida_id", None)
+                destino_salida = por_clave_salida.get(
+                    str(salida_clave)) if salida_clave else None
+                if destino_salida is None:
+                    return {
+                        "id": pieza.get("id"),
+                        "tipo": "texto",
+                        "titulo": pieza.get("titulo"),
+                        "posicion": pieza.get("posicion"),
+                        "bloqueada": False,
+                        "datos": {"texto": (
+                            "Esta pieza calculaba desde una salida "
+                            "que no viene en este archivo: "
+                            "enlázala aquí con «Añadir una pieza». "
+                            "El resto del panel sigue igual.")},
+                        "opciones": {},
+                    }
+                receta["salida_id"] = destino_salida.id
+                opciones = dict(opciones)
+                opciones["arranque"] = receta
+                pieza["opciones"] = opciones
+            return pieza
+
+        for crudo in self._lista_de_archivo(
+                datos, "paneles", "los paneles del Dashboard"):
+            if not isinstance(crudo, dict):
+                raise ValueError(
+                    "Ese archivo trae un panel que no se "
+                    "entiende. No se ha importado nada.")
+            clave_panel = crudo.get("clave")
+            nombre_panel = crudo.get("nombre")
+            if (not isinstance(clave_panel, str) or not clave_panel
+                    or clave_panel in claves_panel
+                    or not isinstance(nombre_panel, str)
+                    or not nombre_panel.strip()
+                    or len(nombre_panel.strip()) > 200):
+                raise ValueError(
+                    "Ese archivo trae paneles con claves "
+                    "repetidas o sin nombre. No se ha importado nada.")
+            claves_panel.add(clave_panel)
+            definicion_cruda = crudo.get("definicion")
+            if not isinstance(definicion_cruda, dict):
+                raise ValueError(
+                    f"Ese archivo trae el panel «{nombre_panel}» "
+                    "sin definición que se entienda. No se ha "
+                    "importado nada.")
+            definicion = deepcopy(definicion_cruda)
+            definicion["piezas"] = [
+                pieza_de_archivo(pieza)
+                for pieza in self._lista_de_archivo(
+                    definicion, "piezas", "las piezas del panel")]
+            definicion["filtros"] = [
+                pieza_de_archivo(filtro)
+                for filtro in self._lista_de_archivo(
+                    definicion, "filtros", "los filtros del panel")]
+            arranque = definicion.get("arranque")
+            if isinstance(arranque, dict):
+                arranque = dict(arranque)
+                salida_clave_arr = arranque.pop("salida_clave", None)
+                arranque.pop("salida_id", None)
+                destino_arr = por_clave_salida.get(
+                    str(salida_clave_arr)) if salida_clave_arr else None
+                arranque["salida_id"] = (
+                    destino_arr.id if destino_arr else None)
+                interaccion = arranque.get("interaccion")
+                if isinstance(interaccion, dict):
+                    interaccion = dict(interaccion)
+                    interaccion.pop("aviso_recorte", None)
+                    arranque["interaccion"] = interaccion or None
+                definicion["arranque"] = arranque
+            try:
+                definicion_valida = validar_definicion(definicion)
+            except ValueError as error:
+                raise ValueError(
+                    f"Ese archivo trae el panel «{nombre_panel}» "
+                    f"que no encaja: {error} No se ha importado "
+                    "nada.") from None
+            orden_panel = crudo.get("orden")
+            paneles_dashboard.append({
+                "id": _nuevo_id(),
+                "proyecto_id": proyecto.id,
+                "nombre": nombre_panel.strip(),
+                "definicion": definicion_valida,
+                "orden": orden_panel if isinstance(
+                    orden_panel, int) and not isinstance(
+                    orden_panel, bool) else len(paneles_dashboard),
+                "creado_en": ahora,
+                "actualizado_en": ahora,
+            })
+        if len(paneles_dashboard) > MAX_PANELES_PROYECTO:
+            raise ValueError(
+                "Ese archivo trae más paneles que el máximo de "
+                f"{MAX_PANELES_PROYECTO} por proyecto. No se ha "
+                "importado nada.")
         fuentes_sin_datos = [fuente.nombre for fuente, cargas in fuentes if not cargas]
         avisos: list[str] = []
         if con_datos and total_filas:
@@ -7150,8 +12422,14 @@ class Servicio:
             )
         if any(fuente.origen in ("base_datos", "api") for fuente, _c in fuentes):
             avisos.append(
-                "No viajan contraseñas ni claves: si una fuente era de base "
-                "de datos o de una API, te pedirá la clave al volver a cargarla."
+                "No viajan llaves guardadas: si una fuente de base "
+                "de datos o de API necesita llave, aquí le falta "
+                "su llave; guárdala de nuevo en Ajustes, «Llaves "
+                "de fuentes» (o al volver a cargarla, marcando su "
+                "casilla de guardar llave), para que la pasada "
+                "automática la traiga sola, o teclea su contraseña "
+                "en el momento al actualizar, sin que esa tecleada "
+                "se guarde."
             )
         if nombre_repetido:
             avisos.append(
@@ -7169,6 +12447,29 @@ class Servicio:
                 "pausadas y no se ejecutarán hasta que las actives en "
                 "«6 · Programar»."
             )
+        if destinos_no_viajan:
+            avisos.append(
+                "La carpeta destino de "
+                + (f"{destinos_no_viajan} programación" if destinos_no_viajan == 1
+                   else f"{destinos_no_viajan} programaciones")
+                + " no viaja en el archivo (era una ruta de aquel "
+                "equipo o servidor): entrará sin destino y tendrás "
+                "que volver a declararla en «6 · Programar» si "
+                "quieres el archivo fechado también aquí.")
+        if paneles_dashboard:
+            avisos.append(
+                f"Trae {len(paneles_dashboard)} "
+                f"{_plural(len(paneles_dashboard), 'panel', 'paneles')} "
+                "del Dashboard con su definición: entrarán con el "
+                "proyecto nuevo. Fotos históricas, actividad, "
+                "registro y resultados no viajan en el archivo.")
+        if marcas_personales:
+            avisos.append(
+                f"Trae {len(marcas_personales)} "
+                f"{_plural(len(marcas_personales), 'marca', 'marcas')} "
+                "de personales confirmadas: entrarán con el "
+                "proyecto nuevo, sin tocar las marcas de tus "
+                "otros proyectos y sin valores.")
         avisos.extend(avisos_migracion)
         avisos.append(
             "Al importarlo no se ejecutará nada: las salidas quedarán sin "
@@ -7189,6 +12490,8 @@ class Servicio:
             "banco_cables": banco_cables,
             "banco_componentes": banco_componentes,
             "programaciones": programaciones,
+            "marcas_personales": marcas_personales,
+            "paneles_dashboard": paneles_dashboard,
             "total_filas": total_filas,
             "avisos": avisos,
         }
@@ -7218,6 +12521,10 @@ class Servicio:
             "num_informes": len(analisis["informes"]),
             "num_piezas_banco": len(analisis.get("banco_piezas") or []),
             "num_programaciones": len(analisis.get("programaciones") or []),
+            "num_marcas_personales": len(
+                analisis.get("marcas_personales") or []),
+            "num_paneles": len(
+                analisis.get("paneles_dashboard") or []),
             "total_filas": analisis["total_filas"],
             "fuentes": [fuente.nombre for fuente, _cargas in analisis["fuentes"]],
             "avisos": analisis["avisos"],
@@ -7265,20 +12572,54 @@ class Servicio:
                 self.repo.guardar_componente_banco(componente)
             for programacion in analisis.get("programaciones") or []:
                 self.repo.guardar_programacion(programacion)
+            if analisis.get("marcas_personales"):
+                self.repo.guardar_marcas_personales_dashboard(
+                    proyecto.id, analisis["marcas_personales"])
+            for panel in analisis.get("paneles_dashboard") or []:
+                self.repo.guardar_panel_dashboard(panel)
         except Exception:
             # Todo o nada también si falla al guardar: fuera lo a medias.
             with contextlib.suppress(Exception):
                 self.repo.borrar_proyecto(proyecto.id)
             raise
         con_datos = analisis["con_datos"] and analisis["total_filas"] > 0
-        self.repo.registrar_actividad(
+        self._registrar_actividad(
             proyecto.id,
             "Proyecto importado desde un archivo .etlmaster "
             + ("con sus datos cargados." if con_datos else "solo con los pasos, sin datos.")
-            + " No se ha ejecutado nada.",
+            + (f" Entran {len(analisis.get('paneles_dashboard') or [])} "
+               "panel(es) del Dashboard con su definición; fotos "
+               "históricas, actividad, registro y resultados no "
+               "viajaban."
+               if analisis.get("paneles_dashboard") else "")
+            + (f" Entran {len(analisis.get('marcas_personales') or [])} "
+               "marca(s) de personales confirmadas, sin valores."
+               if analisis.get("marcas_personales") else "")
+            + " No se ha ejecutado nada. Los avisos no viajan "
+            "en el archivo: este proyecto empieza sin vigilar "
+            "ninguna cifra.",
             self._ahora(),
         )
-        return self._resumen_proyecto(proyecto)
+        self._hecho_registro_seguro(
+            "importacion",
+            "Proyecto importado desde un archivo .etlmaster "
+            + ("con sus datos cargados, personales incluidos."
+               if con_datos else "solo con los pasos, sin datos.")
+            + (" Traía paneles del Dashboard."
+               if analisis.get("paneles_dashboard")
+               else " Sin paneles del Dashboard.")
+            + " No se ha ejecutado nada.",
+            proyecto_id=proyecto.id,
+            detalle={"formato": "etlmaster",
+                     "paneles": bool(
+                         analisis.get("paneles_dashboard")),
+                     "datos": bool(con_datos),
+                     "personales_incluidos": bool(con_datos)})
+        resumen_importado = self._resumen_proyecto(proyecto)
+        resumen_importado["avisos_declaracion"] = (
+            "Los avisos no viajan en el archivo .etlmaster: "
+            "este proyecto empieza sin vigilar ninguna cifra.")
+        return resumen_importado
 
     def listar_plantillas(self) -> list[dict]:
         """Catálogo de plantillas por tipo de negocio, como datos.
@@ -7715,6 +13056,7 @@ class Servicio:
         nombre_archivo: str,
         contenido: bytes,
         opciones: dict | None = None,
+        guardar_llave: bool = False,
     ) -> dict:
         """Sube un archivo como fuente nueva, tal cual viene.
 
@@ -7730,6 +13072,9 @@ class Servicio:
                 posibles (archivo_zip, tabla_sqlite, clave_json,
                 separador_csv o columnas_ancho_fijo); ver
                 formatos.leer_archivo_con_avisos.
+            guardar_llave: casilla suelta del formulario; marcada se
+                rechaza en llano como la de ``opciones`` (G4.1): un
+                archivo no trae llave que guardar.
 
         Returns:
             Detalle de la fuente creada.
@@ -7739,6 +13084,14 @@ class Servicio:
                 nombre o con el mismo contenido, o el archivo está corrupto.
             EleccionNecesariaError: si hay que elegir tabla/archivo/columnas.
         """
+        self._rechazar_guardar_llave_sin_casilla(
+            self._guardar_llave_marcada(guardar_llave)
+            or self._guardar_llave_marcada_en_opciones(opciones),
+            accion="Subir un archivo",
+            salida="Un archivo no trae contraseña que guardar; "
+                   "la llave de una fuente BD o API solo se guarda "
+                   "marcando su casilla al cargarla o en Ajustes, "
+                   "«Llaves de fuentes».")
         self._proyecto_o_error(proyecto_id)
         # Como recargar y registrar: ni durante una ejecución (el
         # lienzo cambiaría bajo el cálculo) ni en paralelo con otra
@@ -7780,6 +13133,10 @@ class Servicio:
             huella_sha256=huella,
             columnas=columnas,
             creado_en=ahora,
+            # D4: la elección hecha al cargar (hoja, separador…)
+            # queda guardada para releer el renovado igual en la
+            # pasada; sin elección, detalle vacío como siempre.
+            detalle=self._detalle_con_opciones_lectura({}, opciones),
         )
         carga = Carga(
             id=_nuevo_id(),
@@ -7884,7 +13241,16 @@ class Servicio:
         Returns:
             Dict {"tipos": [...]} con id, nombre, puerto, servidor, archivo.
         """
-        return {"tipos": [dict(tipo) for tipo in bases_datos.TIPOS_BD]}
+        return {
+            "tipos": [
+                {
+                    **dict(tipo),
+                    "guia_solo_lectura": bases_datos.guia_usuario_solo_lectura(
+                        tipo["id"]),
+                }
+                for tipo in bases_datos.TIPOS_BD
+            ]
+        }
 
     def _validar_bd_en_servidor(self, datos: dict) -> str | None:
         """En servidor, una cuenta no toca archivos ni BD internas.
@@ -7922,7 +13288,178 @@ class Servicio:
 
         return ips_publicas_fijadas(servidor, puerto)[0]
 
-    def probar_base_datos(self, datos: dict) -> dict:
+    def _donde_llave_guardada(self) -> str:
+        """Dónde vive una llave guardada, en llano (G4.1)."""
+        return ("cifrada en tu cuenta del servidor"
+                if self.modo_servidor
+                else "en el llavero de este equipo")
+
+    def _frase_llave_bd(
+        self, tipo_id: str, *, actualizada: bool = False,
+        probando: bool = False, llave: str = "no_pedida",
+    ) -> str:
+        """La verdad de la llave según el motor, para mensajes/registro.
+
+        SQLite no pide contraseña y decir que se pidió es falso
+        (QA 0.11.192 P15); Access puede llevarla en el archivo; el
+        resto la pide en el momento. ``llave`` dice qué pasó con
+        guardarla al cargar (G4.1): ``guardada`` (casilla marcada y
+        guardada fuera del proyecto), ``fallo`` (casilla marcada y
+        no se pudo), ``sin_valor`` (casilla marcada sin contraseña
+        que guardar) o ``no_pedida`` (sin casilla, al actualizar o
+        al probar: la tecleada no se guarda). Una sola verdad por
+        frase: nunca «no se ha guardado» junto a llave guardada.
+        """
+        donde = self._donde_llave_guardada()
+        if tipo_id == "sqlite":
+            frase = ("El archivo se abrió en solo lectura, sin "
+                     "contraseña y sin tocarlo.")
+            if llave in ("fallo", "sin_valor"):
+                frase += (" Se marcó guardar su llave, pero no se "
+                          "ha guardado ninguna: SQLite no pide "
+                          "contraseña que guardar.")
+            return frase
+        sujeto = ("La contraseña del archivo Access"
+                  if tipo_id == "access" else "La contraseña")
+        if llave == "guardada":
+            return (f"{sujeto} se pidió en el momento y quedó "
+                    f"guardada como llave de esta fuente {donde}, "
+                    "nunca en el proyecto: la pasada automática "
+                    "podrá traerla sola.")
+        if llave == "fallo":
+            return (f"{sujeto} se pidió en el momento; se marcó "
+                    "guardarla como llave de esta fuente, pero no "
+                    "se ha guardado.")
+        if llave == "sin_valor":
+            return ("Se marcó guardar la llave de esta fuente, "
+                    "pero no se escribió contraseña que guardar, "
+                    "así que no se ha guardado ninguna llave.")
+        if probando:
+            return (f"{sujeto} se pidió en el momento y al probar "
+                    "no se ha guardado; solo se guardará si al "
+                    "cargar marcas «Guardar la contraseña como "
+                    "llave de esta fuente» o la guardas en Ajustes, "
+                    f"«Llaves de fuentes», {donde}, nunca en el "
+                    "proyecto.")
+        if actualizada:
+            return (f"{sujeto} tecleada se pidió en el momento, "
+                    "se usó y se olvidó: esa tecleada no se ha "
+                    "guardado.")
+        if tipo_id == "access":
+            return ("Si el archivo lleva contraseña, se pidió en "
+                    "el momento; la tecleada no se ha guardado.")
+        return ("La contraseña se pidió en el momento y la "
+                "tecleada no se ha guardado.")
+
+    @staticmethod
+    def _guardar_llave_marcada(valor: Any) -> bool:
+        """Interpreta la casilla igual en todo transporte (G4.1).
+
+        Marcada: verdadero, 1 o «true»/«yes»/«on»/«t»/«y» (como
+        el cuerpo JSON); sin marcar: falso, 0, nulo o
+        «false»/«no»/«off»/«f»/«n». Otro tipo o texto («si»,
+        una lista) no se adivina ni se ignora: error de forma en
+        llano, como el 422 del cuerpo JSON. Antes, dentro de
+        ``opciones`` un «false» en texto contaba como marcada
+        por ser texto no vacío y se rechazaba al revés.
+        """
+        if valor is None or isinstance(valor, bool):
+            return bool(valor)
+        if isinstance(valor, (int, float)) and valor in (0, 1):
+            return bool(valor)
+        if isinstance(valor, str):
+            texto = valor.strip().lower()
+            if texto in ("true", "1", "yes", "on", "t", "y"):
+                return True
+            if texto in ("false", "0", "no", "off", "f", "n"):
+                return False
+        raise ValueError(
+            "La casilla de guardar la llave no tiene la forma "
+            "esperada: tiene que venir marcada o sin marcar. "
+            "No se ha guardado nada; déjala marcada solo al "
+            "cargar una fuente BD o API, o guarda la llave en "
+            "Ajustes, «Llaves de fuentes».")
+
+    @staticmethod
+    def _guardar_llave_marcada_en_opciones(opciones: Any) -> bool:
+        """Casilla dentro de ``opciones`` a cualquier nivel (G4.1).
+
+        Arriba o anidada en diccionarios libres
+        (``{"a": {"guardar_llave": true}}``): marcada manda y
+        un tipo raro es error de forma en llano, con la misma
+        vara de siempre; ninguna aparición se ignora en
+        silencio al subir o recargar un archivo.
+        """
+        marcada = False
+        pila = [opciones]
+        while pila:
+            valor = pila.pop()
+            if isinstance(valor, dict):
+                for clave, item in valor.items():
+                    if clave == "guardar_llave":
+                        marcada = (
+                            Servicio._guardar_llave_marcada(item)
+                            or marcada)
+                    pila.append(item)
+            elif isinstance(valor, list | tuple):
+                pila.extend(valor)
+        return marcada
+
+    @staticmethod
+    def _rechazar_guardar_llave_sin_casilla(
+        marcada: Any, *, accion: str, salida: str,
+    ) -> None:
+        """Casilla marcada donde no se guarda: rechazo llano (G4.1).
+
+        Ningún camino que reciba ``guardar_llave`` lo ignora en
+        silencio, viaje como campo suelto de formulario, dentro
+        de ``opciones`` a cualquier nivel o en el cuerpo JSON
+        (extra de un camino sin campo o anidada en diccionarios
+        libres, que rechaza la guardia central de la API): o lo
+        honra guardando al cargar, o lo declara en la nota
+        (vista previa API), o rechaza diciendo dónde sí. La
+        casilla en la dirección (query) la rechaza la guardia
+        de la API igual. Solo es dato, no casilla, la columna
+        llamada así dentro de un archivo que se carga y la
+        clave directa de cada fila de ``ejemplos`` al deducir.
+        """
+        if Servicio._guardar_llave_marcada(marcada):
+            raise ValueError(
+                f"{accion} no guarda ninguna llave. {salida} "
+                "No se ha guardado nada.")
+
+    def _intentar_guardar_llave_al_cargar(
+        self, proyecto_id: str, fuente_id: str, valor: Any,
+        *, marcada: bool, que: str,
+    ) -> tuple[str, str | None]:
+        """Casilla de guardar llave al cargar: un solo desenlace.
+
+        Returns:
+            ``(llave, aviso)`` con ``llave`` en ``guardada``,
+            ``fallo``, ``sin_valor`` o ``no_pedida`` y el aviso
+            llano para la persona si no quedó guardada habiéndolo
+            marcado. Sin marcar no se toca el almacén. El hecho de
+            registro lo deja quien carga, con esta verdad entera,
+            sin un segundo hecho que la contradiga.
+        """
+        if not marcada:
+            return "no_pedida", None
+        if not isinstance(valor, str) or not valor.strip():
+            return "sin_valor", (
+                f"La fuente se ha cargado, pero no se ha guardado "
+                f"ninguna llave: marcaste guardarla y no se "
+                f"escribió {que} que guardar. Puedes guardarla en "
+                "Ajustes, «Llaves de fuentes».")
+        try:
+            self.guardar_llave_fuente(
+                proyecto_id, fuente_id, valor, registrar=False)
+        except ValueError as error:
+            return "fallo", (
+                "La fuente se ha cargado, pero su llave no se ha "
+                f"guardado: {error}")
+        return "guardada", None
+
+    def probar_base_datos(self, datos: dict, solo_lectura: bool = True) -> dict:
         """Prueba una conexión y lista sus tablas, sin guardar nada.
 
         La contraseña solo se usa para conectar: no se guarda ni se
@@ -7938,6 +13475,17 @@ class Servicio:
         Raises:
             ValueError: con el motivo llano si no se puede conectar.
         """
+        if self._guardar_llave_marcada(datos.get("guardar_llave")):
+            raise ValueError(
+                "Probar la conexión no guarda ninguna llave: "
+                + ("solo se guarda al cargar marcando «Guardar la "
+                   "contraseña como llave de esta fuente» o en "
+                   "Ajustes, «Llaves de fuentes»."
+                   if solo_lectura else
+                   "escribir es otra acción, separada de traer "
+                   "datos, y su contraseña no se guarda ni se "
+                   "reutiliza la llave guardada para leer.")
+                + " No se ha guardado nada.")
         direccion_fijada = self._validar_bd_en_servidor(datos)
         tablas = bases_datos.probar_conexion(
             datos.get("tipo") or "",
@@ -7947,13 +13495,37 @@ class Servicio:
             datos.get("usuario"),
             datos.get("contrasena"),
             direccion_fijada=direccion_fijada,
+            solo_lectura=solo_lectura,
         )
         tipo = bases_datos.tipo_bd(datos.get("tipo") or "")
+        refuerzo = bases_datos.REFUERZO_SOLO_LECTURA[tipo["id"]]
+        if solo_lectura:
+            nota = (
+                f"Al traer datos, ETLMaster solo mira: {refuerzo}. "
+                + self._frase_llave_bd(tipo["id"], probando=True))
+        elif tipo["id"] == "sqlite" and not Path(
+                str(datos.get("base_datos") or "")).exists():
+            # Probar no crea el destino (QA 192 P3): se declara.
+            nota = (
+                "El archivo destino todavía no existe y probar la "
+                "conexión no lo ha creado: se creará solo si "
+                "confirmas expresamente la escritura. Escribir es "
+                "una acción separada de traer datos.")
+        else:
+            nota = (
+                "Este es el destino de escritura, una acción "
+                "separada: se te pedirá confirmación expresa antes "
+                "de escribir"
+                + (" y la contraseña no se guarda."
+                   if tipo["id"] != "sqlite" else "."))
         return {
             "ok": True,
             "mensaje": f"Conexión correcta con {tipo['nombre']}: "
-            f"{len(tablas)} {_plural(len(tablas), 'tabla', 'tablas')}.",
+            f"{len(tablas)} {_plural(len(tablas), 'tabla', 'tablas')}. "
+            + nota,
             "tablas": tablas,
+            "solo_lectura": bool(solo_lectura),
+            "refuerzo_solo_lectura": refuerzo if solo_lectura else "",
         }
 
     def cargar_base_datos(self, proyecto_id: str, datos: dict) -> dict:
@@ -7962,7 +13534,11 @@ class Servicio:
         Args:
             proyecto_id: id del proyecto.
             datos: {tipo, servidor, puerto, base_datos, usuario,
-                contrasena, tabla}. La contraseña no se guarda.
+                contrasena, tabla, guardar_llave}. La contraseña
+                tecleada no se guarda salvo que ``guardar_llave``
+                venga marcado: entonces queda como llave de la
+                fuente en el llavero (local) o cifrada por cuenta
+                (servidor), nunca en el proyecto.
 
         Returns:
             Detalle de la fuente creada.
@@ -7999,7 +13575,7 @@ class Servicio:
             "usuario": datos.get("usuario") or "",
             "tabla": tabla,
         }
-        return self._registrar_fuente(
+        detalle_fuente = self._registrar_fuente(
             proyecto_id,
             tabla,
             "base_datos",
@@ -8011,6 +13587,23 @@ class Servicio:
             f"Esa tabla ya está en este proyecto: «{tabla}» de {tipo['nombre']}. "
             "No hace falta traerla otra vez: usa la que ya está. No se ha traído nada.",
         )
+        llave, aviso_llave = self._intentar_guardar_llave_al_cargar(
+            proyecto_id, detalle_fuente["id"], datos.get("contrasena"),
+            marcada=self._guardar_llave_marcada(
+                datos.get("guardar_llave")),
+            que="contraseña")
+        self._hecho_registro_seguro(
+            "fuente_conectada",
+            f"Fuente conectada en solo lectura: la tabla «{tabla}» "
+            f"de {tipo['nombre']}. "
+            + self._frase_llave_bd(tipo["id"], llave=llave),
+            proyecto_id=proyecto_id,
+            detalle={"origen": "base_datos", "fuente": tabla},
+        )
+        if aviso_llave:
+            detalle_fuente = dict(detalle_fuente)
+            detalle_fuente["aviso_llave"] = aviso_llave
+        return detalle_fuente
 
     # -- Fuentes: API web y dirección web de un archivo -------------------
 
@@ -8044,11 +13637,13 @@ class Servicio:
         clave = config.fuente_api_clave
         if not clave:
             raise ValueError(
-                "Este servicio pide clave y aún no está puesta en la "
-                "configuración de ETLMaster en este equipo. Pide a quien "
-                "instaló la aplicación que la ponga (variable "
-                "ETLMASTER_FUENTE_API_CLAVE en el archivo .env) y vuelve a "
-                "intentarlo. La clave nunca se guarda en la base de datos."
+                "Este servicio pide clave y esta fuente no tiene "
+                "llave guardada ni hay clave de configuración de "
+                "respaldo. Escribe su token en el formulario de la "
+                "API marcando «Guardar el token como llave de esta "
+                "fuente», o guárdalo en Ajustes, «Llaves de "
+                "fuentes», para que la pasada automática la traiga "
+                "sola."
             )
         destinos = getattr(config, "fuente_api_destinos", "") or ""
         if self.modo_servidor and not destinos.strip():
@@ -8068,12 +13663,61 @@ class Servicio:
             )
         return clave
 
-    def vista_previa_api(self, direccion: str, pide_clave: bool = False) -> dict:
+    def _nota_clave_vista_previa(
+        self, *, clave_tecleada: bool, pide_clave: bool,
+        guardar_llave: bool,
+    ) -> str:
+        """Verdad de la casilla en la vista previa API, sin silencio."""
+        donde = self._donde_llave_guardada()
+        if clave_tecleada and guardar_llave:
+            return (
+                "La clave tecleada solo se usa para esta vista "
+                "previa y todavía no se ha guardado: tienes "
+                "marcada «Guardar el token como llave de esta "
+                "fuente», así que se guardará al cargar, "
+                f"{donde}, nunca en el proyecto, para la pasada "
+                "automática.")
+        if clave_tecleada:
+            return (
+                "La clave tecleada solo se usa para esta vista "
+                "previa y no se guarda; al cargar puedes marcar "
+                "«Guardar el token como llave de esta fuente» "
+                f"para guardarla {donde}, nunca en el proyecto, "
+                "o guardarla después en Ajustes, «Llaves de "
+                "fuentes».")
+        if guardar_llave:
+            return (
+                "Tienes marcada «Guardar el token como llave de "
+                "esta fuente», pero en esta vista previa no se "
+                "ha escrito token que guardar y no se ha "
+                "guardado ninguna llave: escribe el token y, al "
+                f"cargar, quedará guardado {donde}, nunca en el "
+                "proyecto. La clave de configuración de respaldo, "
+                "si se usa, no se guarda como llave de esta "
+                "fuente.")
+        if pide_clave:
+            return (
+                "La clave se lee de la configuración de ETLMaster "
+                "como respaldo; nunca se guarda en la base de datos "
+                "ni como llave de esta fuente.")
+        return ""
+
+    def vista_previa_api(
+        self, direccion: str, pide_clave: bool = False,
+        clave: str | None = None, guardar_llave: bool = False,
+    ) -> dict:
         """Vista previa de lo que devuelve una API web, sin guardar nada.
+
+        La casilla ``guardar_llave`` que la interfaz ya envía
+        marcada no se ignora ni se finge guardada: la nota declara
+        que todavía no se ha guardado y que surtirá al cargar
+        (G4.1); sin marcar, declara que no se guarda y dónde sí.
 
         Args:
             direccion: dirección del servicio.
             pide_clave: si el servicio pide contraseña o clave.
+            clave: token tecleado, solo para esta vista previa.
+            guardar_llave: casilla ya marcada en el formulario.
 
         Returns:
             Dict {columnas, filas, total, nota_clave}.
@@ -8082,9 +13726,10 @@ class Servicio:
             ValueError: con el motivo llano si no se puede leer.
         """
         direccion = fuentes_web.validar_direccion(direccion)
+        clave_tecleada = clave.strip() if isinstance(clave, str) else ""
         columnas_nombres, filas = fuentes_web.leer_api(
             direccion,
-            self._clave_api(pide_clave, direccion),
+            clave_tecleada or self._clave_api(pide_clave, direccion),
             bloquear_internas=self.modo_servidor,
         )
         columnas = detectar_tipos(columnas_nombres, filas)
@@ -8092,21 +13737,28 @@ class Servicio:
             "columnas": _columnas_a_dicts(columnas),
             "filas": filas[:15],
             "total": len(filas),
-            "nota_clave": (
-                "La clave se lee de la configuración de ETLMaster en este "
-                "equipo; nunca se guarda en la base de datos."
-                if pide_clave
-                else ""
-            ),
+            "nota_clave": self._nota_clave_vista_previa(
+                clave_tecleada=bool(clave_tecleada),
+                pide_clave=bool(pide_clave),
+                guardar_llave=self._guardar_llave_marcada(guardar_llave)),
         }
 
-    def cargar_api(self, proyecto_id: str, direccion: str, pide_clave: bool = False) -> dict:
+    def cargar_api(
+        self, proyecto_id: str, direccion: str, pide_clave: bool = False,
+        clave: str | None = None, guardar_llave: bool = False,
+    ) -> dict:
         """Carga una API web en bruto como fuente nueva.
 
         Args:
             proyecto_id: id del proyecto.
             direccion: dirección del servicio.
             pide_clave: si el servicio pide contraseña o clave.
+            clave: token tecleado; no se guarda salvo que
+                ``guardar_llave`` venga marcado, y entonces queda
+                como llave de la fuente en el llavero (local) o
+                cifrado por cuenta (servidor), nunca en el
+                proyecto.
+            guardar_llave: casilla de guardar el token al cargar.
 
         Returns:
             Detalle de la fuente creada.
@@ -8116,26 +13768,70 @@ class Servicio:
                 puede leer.
         """
         direccion = fuentes_web.validar_direccion(direccion)
+        clave_tecleada = clave.strip() if isinstance(clave, str) else ""
+        pide_clave = bool(pide_clave or clave_tecleada)
         columnas_nombres, filas = fuentes_web.leer_api(
             direccion,
-            self._clave_api(pide_clave, direccion),
+            clave_tecleada or self._clave_api(pide_clave, direccion),
             bloquear_internas=self.modo_servidor,
         )
         nombre = _nombre_desde_direccion(direccion, "API web")
-        return self._registrar_fuente(
+        # La dirección guardada va limpia de credenciales y de
+        # parámetros sensibles (G4-10); el token tecleado solo se
+        # guarda si se marca, fuera de la base (G4.1), nunca aquí.
+        direccion_guardada = _limpiar_direccion(direccion)
+        detalle_fuente = self._registrar_fuente(
             proyecto_id,
             nombre,
             "api",
             "api",
-            f"api|{direccion.rstrip('/')}",
-            {"direccion": direccion, "pide_clave": bool(pide_clave)},
+            f"api|{direccion_guardada.rstrip('/')}",
+            {"direccion": direccion_guardada, "pide_clave": bool(pide_clave)},
             columnas_nombres,
             filas,
             "Esa dirección ya está en este proyecto. No hace falta traerla otra vez: "
             "usa la fuente que ya está. No se ha traído nada.",
         )
+        llave, aviso_llave = self._intentar_guardar_llave_al_cargar(
+            proyecto_id, detalle_fuente["id"], clave_tecleada,
+            marcada=self._guardar_llave_marcada(guardar_llave),
+            que="token")
+        if llave == "guardada":
+            verdad = (
+                " El token tecleado quedó guardado como llave de "
+                f"esta fuente {self._donde_llave_guardada()}, "
+                "nunca en el proyecto: la pasada automática podrá "
+                "traerla sola.")
+        elif llave == "fallo":
+            verdad = (" Se marcó guardar el token como llave de "
+                      "esta fuente, pero no se ha guardado.")
+        elif llave == "sin_valor":
+            verdad = (" Se marcó guardar la llave de esta fuente, "
+                      "pero no se escribió token que guardar, así "
+                      "que no se ha guardado ninguna llave.")
+        elif clave_tecleada:
+            verdad = " El token tecleado no se ha guardado."
+        elif pide_clave:
+            verdad = (" Con su clave de configuración de respaldo, "
+                      "sin guardarla como llave de esta fuente ni "
+                      "en el proyecto.")
+        else:
+            verdad = ""
+        self._hecho_registro_seguro(
+            "fuente_conectada",
+            f"Fuente conectada: la API «{nombre}»." + verdad,
+            proyecto_id=proyecto_id,
+            detalle={"origen": "api", "fuente": nombre},
+        )
+        if aviso_llave:
+            detalle_fuente = dict(detalle_fuente)
+            detalle_fuente["aviso_llave"] = aviso_llave
+        return detalle_fuente
 
-    def cargar_url(self, proyecto_id: str, direccion: str) -> dict:
+    def cargar_url(
+        self, proyecto_id: str, direccion: str,
+        guardar_llave: bool = False,
+    ) -> dict:
         """Carga el archivo de una dirección web en bruto como fuente nueva.
 
         Args:
@@ -8150,23 +13846,39 @@ class Servicio:
             ValueError: si la dirección ya está en el proyecto o el archivo
                 no se puede leer.
         """
+        self._rechazar_guardar_llave_sin_casilla(
+            guardar_llave,
+            accion="Cargar un archivo por dirección web",
+            salida="Ese camino no pide contraseña ni token que "
+                   "guardar; la llave de una fuente BD o API solo "
+                   "se guarda marcando su casilla al cargarla o en "
+                   "Ajustes, «Llaves de fuentes».")
         direccion = fuentes_web.validar_direccion(direccion)
         columnas_nombres, filas, formato = fuentes_web.leer_archivo_url(
             direccion, bloquear_internas=self.modo_servidor
         )
         nombre = _nombre_desde_direccion(direccion, "Archivo web")
-        return self._registrar_fuente(
+        direccion_guardada = _limpiar_direccion(direccion)
+        detalle_fuente = self._registrar_fuente(
             proyecto_id,
             nombre,
             "url",
             "url",
-            f"url|{direccion.rstrip('/')}",
-            {"direccion": direccion, "formato": formato},
+            f"url|{direccion_guardada.rstrip('/')}",
+            {"direccion": direccion_guardada, "formato": formato},
             columnas_nombres,
             filas,
             "Esa dirección web ya está en este proyecto. No hace falta traerla otra vez: "
             "usa la fuente que ya está. No se ha traído nada.",
         )
+        self._hecho_registro_seguro(
+            "fuente_conectada",
+            f"Fuente conectada: el archivo web «{nombre}» "
+            f"({formato}), sin credenciales guardadas.",
+            proyecto_id=proyecto_id,
+            detalle={"origen": "url", "fuente": nombre},
+        )
+        return detalle_fuente
 
     # -- Fuentes: Google Sheets -------------------------------------------
 
@@ -8217,6 +13929,408 @@ class Servicio:
             "correo": estado.get("correo") or "",
         }
 
+    # -- Llaves guardadas de fuentes (G4.1) ---------------------------
+    # La llave (contraseña BD o token API) vive fuera de la base:
+    # en el llavero del sistema en local y cifrada por cuenta en
+    # servidor (llaves.py). La fuente solo referencia por su id y
+    # guarda metadatos sin valor en su detalle. Ningún método de
+    # aquí devuelve el valor: solo «guardada» y cuándo.
+
+    def _backend_llaves(self) -> Any:
+        """Backend de llaves según el modo, construido una vez."""
+        if self._backend_llaves_cache is not None:
+            return self._backend_llaves_cache
+        if self.modo_servidor:
+            from etlmaster.config import obtener_config
+
+            maestra = self._llave_maestra_inyectada
+            if maestra is None:
+                maestra = obtener_config().llave_maestra
+            if self.datos_dir is None:
+                raise ErrorLlave(
+                    "Este servicio de servidor no tiene carpeta de "
+                    "cuenta donde guardar llaves cifradas, así que "
+                    "no se ha guardado ninguna en claro.",
+                    clase="sin_maestra",
+                )
+            cuenta_id = self.cuenta_id
+            if not cuenta_id and self.cuenta_duena is not None:
+                cuenta_id = getattr(self.cuenta_duena, "cuenta_id", None)
+            backend = LlavesCifradasServidor(
+                self.datos_dir / ARCHIVO_LLAVES_SERVIDOR,
+                maestra,
+                cuenta_id,
+            )
+        else:
+            backend = self._llavero_inyectado or LlaveroSistema()
+        self._backend_llaves_cache = backend
+        return backend
+
+    @staticmethod
+    def _fuente_admite_llave(fuente: Fuente) -> bool:
+        """Si la fuente puede tener llave guardada (BD o API)."""
+        if fuente.origen == "api":
+            return True
+        if fuente.origen == "base_datos":
+            tipo_id = str((fuente.detalle or {}).get("tipo") or "")
+            return bool(tipo_id) and tipo_id != "sqlite"
+        return False
+
+    @staticmethod
+    def _llave_marcada_guardada(fuente: Fuente) -> bool:
+        """Metadato sin valor: la fuente declara llave guardada."""
+        return bool((fuente.detalle or {}).get("llave_guardada"))
+
+    def _leer_llave_guardada(self, fuente: Fuente) -> str:
+        """Valor de la llave guardada, solo para conectar.
+
+        Raises:
+            ErrorLlave: en llano si falta, el llavero está
+                bloqueado o el servidor no puede abrirla. Nunca
+                lleva el valor.
+        """
+        referencia = referencia_fuente(fuente.id)
+        try:
+            valor = self._backend_llaves().leer(referencia)
+        except ErrorLlave as error:
+            raise ErrorLlave(
+                f"«{fuente.nombre}» tiene una llave guardada pero "
+                f"no se ha podido usar: {error}",
+                clase=error.clase,
+            ) from None
+        if valor is None:
+            donde = (
+                "en tu cuenta del servidor"
+                if self.modo_servidor else "en el llavero de este equipo")
+            raise ErrorLlave(
+                f"«{fuente.nombre}» necesita su llave y no consta "
+                f"guardada {donde}: puede que se haya borrado o que "
+                "esta copia o proyecto venga de otro sitio, porque "
+                "las llaves no viajan en copias ni en archivos de "
+                "proyecto. Vuelve a guardarla en Ajustes, «Llaves "
+                "de fuentes», y la pasada podrá traerla sola.",
+                clase="ausente",
+            )
+        return valor
+
+    def guardar_llave_fuente(
+        self, proyecto_id: str, fuente_id: str, valor: Any,
+        *, registrar: bool = True,
+    ) -> dict:
+        """Guarda o cambia la llave de una fuente, sin devolverla.
+
+        Args:
+            proyecto_id: proyecto dueño de la fuente.
+            fuente_id: fuente BD o API que necesita la llave.
+            valor: contraseña o token tecleado; nunca se devuelve,
+                ni se registra, ni entra en la base.
+            registrar: dejar el hecho «llave_guardada»; al cargar
+                con la casilla lo deja el hecho de conectar, con
+                la verdad entera en un solo sitio.
+
+        Returns:
+            Estado de la llave sin valor: {guardada, guardada_en,
+            mensaje}.
+
+        Raises:
+            ValueError: en llano si la fuente no admite llave, el
+                valor está vacío o no hay dónde guardarla sin
+                dejarla en claro.
+        """
+        self._proyecto_o_error(proyecto_id)
+        fuente = self._fuente_o_error(proyecto_id, fuente_id)
+        if not self._fuente_admite_llave(fuente):
+            raise ValueError(
+                f"«{fuente.nombre}» no necesita llave guardada: "
+                "solo las fuentes de base de datos (salvo SQLite) "
+                "y las de API pueden guardar la suya. No se ha "
+                "guardado nada."
+            )
+        if not isinstance(valor, str) or not valor.strip() or \
+                "\x00" in valor or len(valor) > 2000:
+            raise ValueError(
+                "Escribe la llave de la fuente para guardarla: no "
+                "puede estar vacía. No se ha guardado nada."
+            )
+        if fuente.origen == "api" and \
+                not fuentes_web.token_api_enviable(valor):
+            # Un token Bearer no ASCII no tiene codificación que
+            # el servicio reconozca: se rechaza aquí, nombrando
+            # la fuente y sin tocar la llave anterior, en vez de
+            # guardarlo inutilizable para la pasada.
+            raise ValueError(
+                f"La llave de «{fuente.nombre}» lleva caracteres "
+                "que no se pueden enviar como token de API "
+                "(acentos, eñes, espacios o caracteres de "
+                "control): los tokens de API solo admiten letras, "
+                "números y signos habituales sin espacios. Revisa "
+                "el token en el servicio y vuelve a meterlo tal "
+                "cual te lo dieron. No se ha guardado nada y la "
+                "llave anterior, si había, sigue como estaba."
+            )
+        referencia = referencia_fuente(fuente.id)
+        # Primero el valor fuera de la base; solo si eso sale se
+        # marca la fuente. Si marcar falla, se retira el valor
+        # para no dejar una llave huérfana fingiendo que no está.
+        self._backend_llaves().guardar(referencia, valor)
+        detalle = dict(fuente.detalle or {})
+        detalle["llave_guardada"] = True
+        detalle["llave_guardada_en"] = self._ahora().isoformat()
+        if fuente.origen == "api":
+            detalle["pide_clave"] = True
+        detalle_antes = fuente.detalle
+        fuente.detalle = detalle
+        try:
+            self.repo.guardar_fuente(fuente)
+        except Exception:
+            fuente.detalle = detalle_antes
+            with contextlib.suppress(Exception):
+                self._backend_llaves().borrar(referencia)
+            raise
+        donde = self._donde_llave_guardada()
+        if registrar:
+            self._hecho_registro_seguro(
+                "llave_guardada",
+                f"Llave guardada {donde} para la fuente "
+                f"«{fuente.nombre}», sin enseñarla ni guardarla en "
+                "el proyecto: la pasada automática podrá traerla "
+                "sola.",
+                proyecto_id=proyecto_id,
+                detalle={"origen": fuente.origen,
+                         "fuente": fuente.nombre},
+            )
+        return {
+            "guardada": True,
+            "guardada_en": detalle["llave_guardada_en"],
+            "mensaje": (
+                f"Llave de «{fuente.nombre}» guardada {donde}. No "
+                "se enseña aquí ni viaja en exportaciones ni en "
+                "copias; la pasada automática ya puede traer esta "
+                "fuente sola."),
+        }
+
+    def _borrar_llave_backend(self, fuente_id: str) -> bool:
+        """Borra la llave de una fuente que desaparece (G4.1).
+
+        Returns:
+            True si se borró o no había; False si el almacén no
+            dejó (bloqueado o sin maestra): quien llama lo declara.
+        """
+        try:
+            self._backend_llaves().borrar(referencia_fuente(fuente_id))
+            return True
+        except Exception:  # noqa: BLE001 - se declara, no se oculta
+            return False
+
+    def borrar_llave_fuente(
+        self, proyecto_id: str, fuente_id: str
+    ) -> dict:
+        """Borra la llave guardada de una fuente, sin devolverla.
+
+        Returns:
+            Estado sin valor: {guardada: False, mensaje}. La
+            pasada posterior avisará de que falta, completa o nada.
+        """
+        self._proyecto_o_error(proyecto_id)
+        fuente = self._fuente_o_error(proyecto_id, fuente_id)
+        self._backend_llaves().borrar(referencia_fuente(fuente.id))
+        detalle = dict(fuente.detalle or {})
+        detalle.pop("llave_guardada", None)
+        detalle.pop("llave_guardada_en", None)
+        fuente.detalle = detalle
+        self.repo.guardar_fuente(fuente)
+        self._hecho_registro_seguro(
+            "llave_borrada",
+            f"Llave guardada borrada para la fuente "
+            f"«{fuente.nombre}»: la pasada automática avisará de "
+            "que falta hasta que se vuelva a guardar.",
+            proyecto_id=proyecto_id,
+            detalle={"origen": fuente.origen, "fuente": fuente.nombre},
+        )
+        return {
+            "guardada": False,
+            "guardada_en": None,
+            "mensaje": (
+                f"Llave de «{fuente.nombre}» borrada. La pasada "
+                "automática avisará de que falta, sin pisar las "
+                "últimas cifras, hasta que la vuelvas a guardar."),
+        }
+
+    def estado_llaves_fuentes(self) -> dict:
+        """Estado de las llaves de fuentes, sin enseñar llaves.
+
+        Por fuente que admite llave dice si está guardada (solo
+        «guardada» y cuándo, nunca el valor ni su longitud), Google
+        conectado o no y la clave API de configuración como
+        respaldo. Es el estado de la tarjeta «Llaves de fuentes»
+        de Ajustes, donde también se guarda, cambia y borra cada
+        llave con su campo tapado.
+        """
+        from etlmaster.config import obtener_config
+
+        config = obtener_config()
+        google = self.google_estado()
+        try:
+            descripcion = self._backend_llaves().descripcion()
+        except ErrorLlave as error:
+            descripcion = str(error)
+        fuentes = []
+        for proyecto in self.repo.listar_proyectos():
+            for fuente in self.repo.listar_fuentes(proyecto.id):
+                detalle = fuente.detalle or {}
+                if fuente.origen == "sheets":
+                    fuentes.append({
+                        "proyecto": proyecto.nombre,
+                        "proyecto_id": proyecto.id,
+                        "fuente": fuente.nombre,
+                        "fuente_id": fuente.id,
+                        "origen": "sheets",
+                        "puede_guardar": False,
+                        "guardada": False,
+                        "guardada_en": None,
+                        "estado": (
+                            "Google conectado en solo lectura"
+                            if google["conectado"] else
+                            "Google sin conectar: vuelve a conectar "
+                            "tu cuenta en «2 · Llegada de datos»"),
+                    })
+                    continue
+                if not self._fuente_admite_llave(fuente):
+                    if fuente.origen == "base_datos":
+                        fuentes.append({
+                            "proyecto": proyecto.nombre,
+                            "proyecto_id": proyecto.id,
+                            "fuente": fuente.nombre,
+                            "fuente_id": fuente.id,
+                            "origen": "base_datos",
+                            "puede_guardar": False,
+                            "guardada": False,
+                            "guardada_en": None,
+                            "estado": (
+                                "archivo que se abre en solo "
+                                "lectura; no pide contraseña"),
+                        })
+                    continue
+                marcada = self._llave_marcada_guardada(fuente)
+                guardada = False
+                if marcada:
+                    try:
+                        guardada = self._backend_llaves().tiene(
+                            referencia_fuente(fuente.id))
+                    except ErrorLlave as error:
+                        # tiene() comprueba apertura de verdad
+                        # (descifrado en servidor, lectura en
+                        # llavero): si no abre, no se promete que
+                        # la pasada la traiga sola.
+                        estado = (
+                            "consta guardada pero ahora no se puede "
+                            "abrir ni usar, así que la pasada "
+                            "automática no la traerá sola hasta "
+                            f"arreglarlo: {error}")
+                        fuentes.append({
+                            "proyecto": proyecto.nombre,
+                            "proyecto_id": proyecto.id,
+                            "fuente": fuente.nombre,
+                            "fuente_id": fuente.id,
+                            "origen": fuente.origen,
+                            "puede_guardar": True,
+                            "guardada": False,
+                            "guardada_en": detalle.get(
+                                "llave_guardada_en"),
+                            "estado": estado,
+                        })
+                        continue
+                if marcada and guardada:
+                    estado = (
+                        "llave guardada "
+                        + ("cifrada en tu cuenta del servidor"
+                           if self.modo_servidor
+                           else "en el llavero de este equipo")
+                        + ": la pasada automática la trae sola, sin "
+                        "pedirla con una persona delante")
+                elif marcada:
+                    estado = (
+                        "consta como guardada pero la llave no está "
+                        + ("en tu cuenta del servidor"
+                           if self.modo_servidor
+                           else "en el llavero de este equipo")
+                        + " (las llaves no viajan en copias ni en "
+                        "archivos de proyecto): vuelve a guardarla "
+                        "aquí y la pasada avisará hasta entonces")
+                elif fuente.origen == "api":
+                    estado = (
+                        "sin llave propia guardada: "
+                        + ("usa la clave de la configuración como "
+                           "respaldo"
+                           if config.fuente_api_clave else
+                           "guarda aquí su token para que la pasada "
+                           "la traiga sola")
+                        if detalle.get("pide_clave") else
+                        "sin llave guardada: si este servicio pide "
+                        "token, guárdalo aquí para la pasada")
+                elif str(detalle.get("tipo") or "") == "access":
+                    estado = (
+                        "archivo que se abre en solo lectura; puede "
+                        "llevar contraseña: guárdala aquí si la "
+                        "lleva y la pasada la traerá sola")
+                else:
+                    estado = (
+                        "sin llave guardada: se pide en el momento "
+                        "al cargar o actualizar, y la pasada "
+                        "automática no puede traerla sola hasta "
+                        "guardarla aquí")
+                fuentes.append({
+                    "proyecto": proyecto.nombre,
+                    "proyecto_id": proyecto.id,
+                    "fuente": fuente.nombre,
+                    "fuente_id": fuente.id,
+                    "origen": fuente.origen,
+                    "puede_guardar": True,
+                    "guardada": bool(marcada and guardada),
+                    "guardada_en": (
+                        detalle.get("llave_guardada_en")
+                        if marcada else None),
+                    "estado": estado,
+                })
+        return {
+            "comprobado_en": self._ahora().isoformat(),
+            "declaracion": (
+                "Solo lectura al traer datos. " + descripcion + " "
+                "Ninguna llave se enseña aquí: solo si está "
+                "guardada y cuándo. Guardar una llave es para que "
+                "la pasada automática traiga su fuente sola; "
+                "escribir en una base de datos sigue siendo otra "
+                "acción, separada y confirmada, con su contraseña "
+                "pedida otra vez. "
+                + (
+                    "Cada cuenta usa solo sus llaves."
+                    if self.modo_servidor else
+                    "Las llaves son de este equipo.")),
+            "google": {
+                "configurado": google["configurado"],
+                "conectado": google["conectado"],
+                "estado": (
+                    "conectado en solo lectura; su conexión no viaja "
+                    "en la copia de seguridad"
+                    if google["conectado"] else
+                    "sin conectar"),
+            },
+            "clave_api": {
+                "puesta": bool(config.fuente_api_clave),
+                "estado": (
+                    "puesta en la configuración (variable de entorno) "
+                    "como respaldo si una fuente API no tiene llave "
+                    "propia guardada; nunca en la base de datos ni "
+                    "en la copia"
+                    + ("; solo viaja a los destinos autorizados por "
+                       "quien administra el servidor"
+                       if self.modo_servidor else "")
+                    if config.fuente_api_clave else
+                    "sin poner en la configuración"),
+            },
+            "fuentes": fuentes,
+        }
+
     def google_url_login(self) -> str:
         """Dirección de Google para conectar la cuenta.
 
@@ -8251,6 +14365,15 @@ class Servicio:
             ValueError: con el detalle llano si Google rechaza.
         """
         correo = self._google().intercambiar_codigo(code, state)
+        self._hecho_registro_seguro(
+            "google_conectado",
+            "Cuenta de Google conectada para leer hojas en solo "
+            "lectura; la conexión queda guardada solo en "
+            + ("tu cuenta del servidor." if self.modo_servidor
+               else "este equipo.")
+            + " No viaja en la copia de seguridad.",
+            detalle={"origen": "sheets"},
+        )
         return {"conectado": True, "correo": correo}
 
     def google_desconectar(self) -> dict:
@@ -8260,6 +14383,12 @@ class Servicio:
             Dict {conectado: False}.
         """
         self._google().desconectar()
+        self._hecho_registro_seguro(
+            "google_desconectado",
+            "Cuenta de Google desconectada y conexión borrada; "
+            "para volver a leer hojas habrá que conectarla otra vez.",
+            detalle={"origen": "sheets"},
+        )
         return {"conectado": False}
 
     def google_hojas(self) -> dict:
@@ -8295,6 +14424,7 @@ class Servicio:
         hoja_id: str = "",
         direccion: str = "",
         pestana: str = "",
+        guardar_llave: bool = False,
     ) -> dict:
         """Carga una pestaña de Google Sheets en bruto como fuente nueva.
 
@@ -8315,6 +14445,14 @@ class Servicio:
         """
         from etlmaster.google_oauth import extraer_id_hoja
 
+        self._rechazar_guardar_llave_sin_casilla(
+            guardar_llave,
+            accion="Cargar una hoja de Google Sheets",
+            salida="Sheets entra con tu cuenta de Google "
+                   "(OAuth), sin llave de fuente que guardar aquí; "
+                   "la llave de una fuente BD o API solo se guarda "
+                   "marcando su casilla al cargarla o en Ajustes, "
+                   "«Llaves de fuentes».")
         if not pestana.strip():
             raise ValueError("Elige primero una pestaña de la hoja para cargarla.")
         id_hoja = extraer_id_hoja(hoja_id or direccion)
@@ -8322,7 +14460,7 @@ class Servicio:
         info = google.pestanas(id_hoja)
         titulo = info.get("titulo") or "Hoja de Google"
         columnas_nombres, filas = google.leer_hoja(id_hoja, pestana)
-        return self._registrar_fuente(
+        detalle_fuente = self._registrar_fuente(
             proyecto_id,
             titulo,
             "sheets",
@@ -8334,6 +14472,14 @@ class Servicio:
             f"Esa hoja y pestaña ya están en este proyecto: «{titulo}» · {pestana}. "
             "No hace falta traerla otra vez: usa la que ya está. No se ha traído nada.",
         )
+        self._hecho_registro_seguro(
+            "fuente_conectada",
+            f"Fuente conectada en solo lectura: la hoja «{titulo}» "
+            f"de Sheets, pestaña «{pestana}».",
+            proyecto_id=proyecto_id,
+            detalle={"origen": "sheets", "fuente": titulo},
+        )
+        return detalle_fuente
 
     @_con_cerrojo
     def recargar_fuente(
@@ -8343,6 +14489,7 @@ class Servicio:
         nombre_archivo: str,
         contenido: bytes,
         opciones: dict | None = None,
+        guardar_llave: bool = False,
     ) -> dict:
         """Vuelve a cargar una fuente añadiendo una carga a su historial.
 
@@ -8356,6 +14503,8 @@ class Servicio:
             contenido: bytes del archivo tal cual.
             opciones: elección ya hecha si el archivo trae varias tablas
                 posibles; ver formatos.leer_archivo_con_avisos.
+            guardar_llave: casilla suelta del formulario; marcada se
+                rechaza en llano como la de ``opciones`` (G4.1).
 
         Returns:
             Detalle de la fuente con su historial completo.
@@ -8366,6 +14515,15 @@ class Servicio:
                 última carga (también renombrado) se carga igual y queda
                 constancia en el historial, con aviso de que no ha cambiado.
         """
+        self._rechazar_guardar_llave_sin_casilla(
+            self._guardar_llave_marcada(guardar_llave)
+            or self._guardar_llave_marcada_en_opciones(opciones),
+            accion="Volver a cargar un archivo",
+            salida="Recargar un archivo no trae contraseña que "
+                   "guardar ni cambia la llave ya guardada de la "
+                   "fuente; la llave de una fuente BD o API solo "
+                   "se guarda marcando su casilla al cargarla o en "
+                   "Ajustes, «Llaves de fuentes».")
         self._comprobar_no_ejecutando(proyecto_id)
         fuente = self._fuente_o_error(proyecto_id, fuente_id)
         if fuente.origen == "foto":
@@ -8406,7 +14564,11 @@ class Servicio:
             origen=fuente.origen,
             identidad=fuente.identidad,
             detalle={
-                **dict(fuente.detalle),
+                # D4: la elección de esta recarga manda entera para
+                # la pasada (ver _detalle_con_opciones_lectura); el
+                # resto del detalle (ruta vigilada, cadencia) sigue.
+                **self._detalle_con_opciones_lectura(
+                    dict(fuente.detalle), opciones),
                 # F4 G1 punto 8: la procedencia declara la recarga
                 # idéntica solo mientras sea la última carga.
                 **({"recarga_identica_en": ahora.isoformat()} if identico else {}),
@@ -8683,12 +14845,19 @@ class Servicio:
         }
 
     @_con_cerrojo
-    def borrar_fuente(self, proyecto_id: str, fuente_id: str) -> None:
+    def borrar_fuente(self, proyecto_id: str, fuente_id: str) -> dict:
         """Borra una fuente, su historial y su nodo del lienzo.
+
+        Su llave guardada se borra también del almacén; si no se
+        puede, se declara en la respuesta y en la actividad,
+        nunca queda huérfana en silencio.
 
         Args:
             proyecto_id: id del proyecto.
             fuente_id: id de la fuente.
+
+        Returns:
+            Dict {borrada, llave_no_borrada, aviso}.
 
         Raises:
             ValueError: si la fuente no existe en ese proyecto.
@@ -8706,10 +14875,31 @@ class Servicio:
                 and conexion.destino_id not in ids_borrados
             ]
             self.repo.guardar_flujo(proyecto_id, nodos_restantes, conexiones_restantes)
+        tenia_llave = bool((fuente.detalle or {}).get("llave_guardada"))
+        llave_borrada = (
+            self._borrar_llave_backend(fuente_id) if tenia_llave else True)
         self.repo.borrar_fuente(fuente_id)
-        self.repo.registrar_actividad(
-            proyecto_id, f"Fuente «{fuente.nombre}» eliminada.", self._ahora()
+        aviso = ""
+        if tenia_llave and not llave_borrada:
+            aviso = (
+                f"Fuente «{fuente.nombre}» eliminada, pero ojo: "
+                "su llave guardada no se ha podido borrar del "
+                "almacén de llaves y queda allí; bórrala en el "
+                "almacén si ya no la necesitas.")
+        self._registrar_actividad(
+            proyecto_id,
+            f"Fuente «{fuente.nombre}» eliminada."
+            + (" Su llave guardada se ha borrado también."
+               if tenia_llave and llave_borrada else
+               " Ojo: su llave guardada no se ha podido borrar "
+               "del almacén de llaves; bórrala allí si ya no la "
+               "necesitas."
+               if tenia_llave else ""),
+            self._ahora(),
         )
+        return {"borrada": True,
+                "llave_no_borrada": bool(tenia_llave and not llave_borrada),
+                "aviso": aviso}
 
     def filas_fuente(
         self,
@@ -9163,6 +15353,35 @@ class Servicio:
                 )
             )
         self.repo.guardar_salidas(proyecto_id, salidas)
+        # Huérfana al guardar el lienzo sin ejecutar (QA G5 P4):
+        # si este guardado borra la salida que vigilaba una regla
+        # activa (o la medida/columna de su cifra ya no está), su
+        # nacimiento como no evaluable se guarda ahora, en el
+        # instante en que dejó de poder vigilarse y sin ejecutar
+        # nada; si no, chip y centro la declararían ese día pero
+        # no entraría en ningún tramo del resumen. Pausada no
+        # registra: no se comprueba hasta reactivarla.
+        activas = [
+            fila for fila in
+            self.repo.listar_reglas_aviso_dashboard(proyecto_id)
+            if fila.get("estado") == "activa"]
+        if activas:
+            salidas_repo = {
+                s.id: s
+                for s in self.repo.listar_salidas(proyecto_id)}
+            candidatas = []
+            for fila in activas:
+                motivo = self._motivo_no_vigilable(
+                    fila, salidas_repo)
+                if motivo:
+                    candidatas.append((
+                        fila["id"],
+                        motivo + " Ningún episodio se abre ni se "
+                        "resuelve por esta regla; las demás se "
+                        "evalúan."))
+            self._registrar_nacimiento_huerfanas(
+                proyecto_id, self._ahora(),
+                "al guardar el lienzo sin ejecutar", candidatas)
         return {"ok": True, **self.obtener_flujo(proyecto_id)}
 
     @staticmethod
@@ -10625,6 +16844,27 @@ class Servicio:
         return round(total, 10)
 
     @staticmethod
+    def _rechazar_guardar_llave_escritura(datos: dict) -> None:
+        """Casilla marcada en escritura BD: rechazo llano, nunca silencio.
+
+        Probar destino, previa, exportar y copia comparten verdad
+        (G4.1): escribir es otra acción, separada de traer datos;
+        su contraseña no se guarda ni reutiliza la llave de leer.
+        Solo se guarda al cargar marcando la casilla del formulario
+        o en Ajustes, «Llaves de fuentes».
+        """
+        if Servicio._guardar_llave_marcada(datos.get("guardar_llave")):
+            raise ValueError(
+                "Escribir en una base de datos no guarda ninguna "
+                "llave: es otra acción, separada de traer datos, "
+                "su contraseña se pide otra vez y no se guarda ni "
+                "se reutiliza la llave guardada para leer. Solo "
+                "se guarda al cargar marcando «Guardar la "
+                "contraseña como llave de esta fuente» o en "
+                "Ajustes, «Llaves de fuentes». No se ha escrito "
+                "ni guardado nada.")
+
+    @staticmethod
     def _conexion_exportacion(datos: dict, direccion_fijada: str | None = None) -> dict:
         """Extrae los campos de conexión de un cuerpo de exportación.
 
@@ -10655,7 +16895,8 @@ class Servicio:
             proyecto_id: id del proyecto.
             salida_id: id de la salida que se quiere exportar.
             datos: {tipo, servidor, puerto, base_datos, usuario,
-                contrasena}.
+                contrasena}; ``guardar_llave`` marcado se rechaza
+                en llano: probar el destino no guarda ninguna llave.
 
         Returns:
             Dict {ok, mensaje, tablas} con las tablas que ya hay en
@@ -10665,9 +16906,11 @@ class Servicio:
             ValueError: si la salida no existe o no se puede conectar,
                 con el motivo en lenguaje llano.
         """
+        self._rechazar_guardar_llave_escritura(datos)
         self._salida_o_error(proyecto_id, salida_id)
         try:
-            return self.probar_base_datos(self._conexion_exportacion(datos))
+            return self.probar_base_datos(
+                self._conexion_exportacion(datos), solo_lectura=False)
         except ValueError as exc:
             raise ValueError(
                 bases_datos.quitar_contrasena(str(exc), datos.get("contrasena"))
@@ -10753,6 +16996,7 @@ class Servicio:
             ValueError: en llano si algo no vale, la salida no está al
                 día o no se puede conectar, sin la contraseña.
         """
+        self._rechazar_guardar_llave_escritura(datos)
         direccion_fijada = self._validar_bd_en_servidor(datos)
         salida, modo, tabla_destino, clave, esquema, tabla = self._preparar_exportacion_bd(
             proyecto_id, salida_id, datos
@@ -10829,6 +17073,13 @@ class Servicio:
                 valen, falta la tabla destino o la escritura falla, con
                 el motivo en lenguaje llano y sin la contraseña.
         """
+        self._rechazar_guardar_llave_escritura(datos)
+        if datos.get("confirmado") is not True:
+            raise ValueError(
+                "Escribir en una base de datos es una acción separada "
+                "de traer datos: falta tu confirmación expresa de qué "
+                "tabla se crea o se actualiza y con cuántas filas. "
+                "No se ha escrito nada.")
         direccion_fijada = self._validar_bd_en_servidor(datos)
         salida, modo, tabla_destino, clave, esquema, tabla = self._preparar_exportacion_bd(
             proyecto_id, salida_id, datos
@@ -10851,7 +17102,7 @@ class Servicio:
             f"en «{tabla_destino}»."
         )
         tipo = bases_datos.tipo_bd(datos.get("tipo") or "")
-        self.repo.registrar_actividad(
+        self._registrar_actividad(
             proyecto_id,
             f"Salida «{nombre_visible}» exportada a la tabla «{tabla_destino}» "
             f"de {tipo['nombre']}: {mensaje}",
@@ -11836,7 +18087,7 @@ class Servicio:
             parametros={"campo_base": base_final} if base_final else {},
         )
         self.repo.guardar_informe(informe)
-        self.repo.registrar_actividad(
+        self._registrar_actividad(
             proyecto_id,
             f"{NOMBRES_TIPO_INFORME[tipo]} «{nombre_limpio}» añadido al dashboard.",
             self._ahora(),
@@ -11897,7 +18148,7 @@ class Servicio:
                 pieza_id=anterior.pieza_id,
             )
             self.repo.guardar_informe(tarjeta)
-            self.repo.registrar_actividad(
+            self._registrar_actividad(
                 proyecto_id,
                 f"Tarjeta del banco renombrada a «{nombre_limpio}».",
                 self._ahora(),
@@ -11931,7 +18182,7 @@ class Servicio:
             parametros=parametros,
         )
         self.repo.guardar_informe(informe)
-        self.repo.registrar_actividad(
+        self._registrar_actividad(
             proyecto_id,
             f"{NOMBRES_TIPO_INFORME[tipo]} «{nombre_limpio}» editado.",
             self._ahora(),
@@ -11959,7 +18210,7 @@ class Servicio:
             if informe.tipo == "pieza"
             else f"Informe «{informe.nombre}» eliminado."
         )
-        self.repo.registrar_actividad(proyecto_id, texto, self._ahora())
+        self._registrar_actividad(proyecto_id, texto, self._ahora())
 
     def _exportar_copia_tarjeta_pieza(
         self,
@@ -12059,7 +18310,7 @@ class Servicio:
                 "Prueba con CSV o revisa los datos."
             ) from None
         self.repo.guardar_copia(copia, [dict(fila) for fila in tabla.filas])
-        self.repo.registrar_actividad(
+        self._registrar_actividad(
             proyecto_id,
             f"Copia de la tarjeta «{informe.nombre}» exportada como {copia.destino}.",
             ahora,
@@ -12185,7 +18436,7 @@ class Servicio:
                 "Prueba con CSV o revisa los datos."
             ) from None
         self.repo.guardar_copia(copia, [dict(fila) for fila in tabla.filas])
-        self.repo.registrar_actividad(
+        self._registrar_actividad(
             proyecto_id,
             f"Copia del informe «{informe.nombre}» exportada como {copia.destino}."
             + (f" {diferencia}" if diferencia else ""),
@@ -12200,7 +18451,9 @@ class Servicio:
             proyecto_id: id del proyecto.
             informe_id: id del informe.
             datos: {tipo, servidor, puerto, base_datos, usuario,
-                contrasena}; la contraseña solo se usa para conectar.
+                contrasena}; la contraseña solo se usa para conectar
+                y ``guardar_llave`` marcado se rechaza en llano:
+                probar el destino no guarda ninguna llave.
 
         Returns:
             Dict {ok, mensaje, tablas} con las tablas destino existentes.
@@ -12209,9 +18462,11 @@ class Servicio:
             ValueError: si el informe no existe o no se puede conectar,
                 con el motivo en lenguaje llano y sin la contraseña.
         """
+        self._rechazar_guardar_llave_escritura(datos)
         self._informe_o_error(proyecto_id, informe_id)
         try:
-            return self.probar_base_datos(self._conexion_exportacion(datos))
+            return self.probar_base_datos(
+                self._conexion_exportacion(datos), solo_lectura=False)
         except ValueError as exc:
             raise ValueError(
                 bases_datos.quitar_contrasena(str(exc), datos.get("contrasena"))
@@ -12241,6 +18496,12 @@ class Servicio:
                 valen, falta la tabla destino o la escritura falla, con el
                 motivo en lenguaje llano y sin la contraseña.
         """
+        self._rechazar_guardar_llave_escritura(datos)
+        if datos.get("confirmado") is not True:
+            raise ValueError(
+                "Escribir la copia en una base de datos es una acción "
+                "separada: falta tu confirmación expresa de la tabla "
+                "destino y las filas. No se ha escrito nada.")
         direccion_fijada = self._validar_bd_en_servidor(datos)
         informe = self._informe_o_error(proyecto_id, informe_id)
         modo = datos.get("modo") or ""
@@ -12321,7 +18582,7 @@ class Servicio:
             informe_nombre=informe.nombre,
         )
         self.repo.guardar_copia(copia, [dict(fila) for fila in tabla.filas])
-        self.repo.registrar_actividad(
+        self._registrar_actividad(
             proyecto_id,
             f"Copia fija de hoy del informe «{informe.nombre}» "
             f"guardada en {copia.destino}: {mensaje}",
@@ -12956,7 +19217,7 @@ class Servicio:
         ]
         self.repo.guardar_banco(proyecto_id, piezas_dominio, cables_dominio)
         for aviso in avisos:
-            self.repo.registrar_actividad(proyecto_id, aviso, self._ahora())
+            self._registrar_actividad(proyecto_id, aviso, self._ahora())
         banco = self.obtener_banco(proyecto_id)
         banco["avisos"] = avisos
         return banco
@@ -13404,7 +19665,7 @@ class Servicio:
                 creado_en=self._ahora(),
             )
         )
-        self.repo.registrar_actividad(
+        self._registrar_actividad(
             proyecto_id,
             f"Componente del banco guardado: «{nombre_limpio[:200]}».",
             self._ahora(),
@@ -13601,7 +19862,7 @@ class Servicio:
                 f"Informes, vinculado a la pieza «{pieza.nombre}»."
             )
         self.repo.guardar_informe(tarjeta)
-        self.repo.registrar_actividad(proyecto_id, mensaje, self._ahora())
+        self._registrar_actividad(proyecto_id, mensaje, self._ahora())
         return {
             "mensaje": mensaje,
             "creada": creada,
@@ -13766,7 +20027,7 @@ class Servicio:
         self._proyecto_o_error(proyecto_id)
         ahora = self._ahora()
         mes_siguiente = self._mes_siguiente_texto()
-        self.repo.registrar_actividad(
+        self._registrar_actividad(
             proyecto_id,
             "Cierre guardado desde Informes: el trabajo queda listo "
             f"para repetir con el archivo de {mes_siguiente}.",
@@ -13777,7 +20038,9 @@ class Servicio:
             "guardado_en": ahora.isoformat(),
             "hora_texto": hora,
             "mes_siguiente": mes_siguiente,
-            "mensaje": (f"Guardado en tu equipo a las {hora} · puedes cerrar y seguir mañana."),
+            # Sin inventar dónde: en servidor vive en la cuenta,
+            # no en tu equipo (F7 G3 P13).
+            "mensaje": (f"Guardado a las {hora} · puedes cerrar y seguir mañana."),
         }
 
 
@@ -13803,6 +20066,96 @@ class Servicio:
             for panel in self.repo.listar_paneles_dashboard(proyecto_id)
         ]
 
+    def esqueleto_dashboard(self, proyecto_id: str) -> dict:
+        """Forma del panel para la espera honesta (F8 G2, visual A).
+
+        Solo lo ya guardado: paneles con sus piezas (id, título,
+        tipo y posición) y las filas de cada salida desde metadatos.
+        No calcula ninguna cifra, no perfila el arranque y no
+        ejecuta nada: es la pieza barata que pinta el esqueleto en
+        su hueco mientras el dashboard de verdad se calcula. Sin
+        panel guardado todavía, ``paneles`` va vacío y el cliente
+        pinta formas genéricas declaradas como componiendo, sin
+        inventar piezas ni cifras.
+        """
+        self._proyecto_o_error(proyecto_id)
+        paneles = []
+        for panel in self.listar_paneles_dashboard(proyecto_id):
+            definicion = panel.get("definicion") or {}
+            piezas = []
+            for pieza in definicion.get("piezas") or []:
+                if not isinstance(pieza, dict):
+                    continue
+                receta = (pieza.get("opciones") or {}).get(
+                    "arranque") or {}
+                piezas.append({
+                    "id": pieza.get("id"),
+                    "titulo": pieza.get("titulo"),
+                    "tipo": pieza.get("tipo"),
+                    # Forma de verdad (corrección G2 p.1): el mapa se
+                    # dibuja como mapa y la línea como línea, no como
+                    # barras genéricas.
+                    "subtipo": receta.get("subtipo"),
+                    "rol": receta.get("rol"),
+                    "posicion": pieza.get("posicion"),
+                })
+            paneles.append({
+                "id": panel.get("id"),
+                "nombre": panel.get("nombre"),
+                "piezas": piezas,
+                "salida_limite": (
+                    (definicion.get("arranque") or {})
+                    .get("interaccion") or {}).get("salida_limite"),
+                "salida_limite_origen": (
+                    (definicion.get("arranque") or {})
+                    .get("interaccion") or {}).get(
+                        "salida_limite_origen"),
+            })
+        if not paneles:
+            # Primera composición (corrección G2 p.1/p.6): el panel
+            # aún no está guardado, pero sus piezas reales ya se
+            # conocen componiendo el arranque SIN calcular ninguna
+            # cifra ni propuesta (perfil cacheado por huella). El
+            # esqueleto enseña esas piezas —mapa y aviso incluidos—
+            # en vez de huecos genéricos que luego saltan.
+            try:
+                finales = self._salidas_finales_para_arranque(
+                    proyecto_id)
+                principal = next(
+                    (salida for salida in finales if salida["filas"]),
+                    None)
+                if principal is not None:
+                    arranque = componer_arranque(
+                        principal, self._perfil_de_salida(principal))
+                    definicion = arranque.get("definicion") or {}
+                    piezas = []
+                    for pieza in definicion.get("piezas") or []:
+                        receta = (pieza.get("opciones") or {}).get(
+                            "arranque") or {}
+                        piezas.append({
+                            "id": pieza.get("id"),
+                            "titulo": pieza.get("titulo"),
+                            "tipo": pieza.get("tipo"),
+                            "subtipo": receta.get("subtipo"),
+                            "rol": receta.get("rol"),
+                            "posicion": pieza.get("posicion"),
+                        })
+                    if piezas:
+                        paneles = [{
+                            "id": "por-defecto",
+                            "nombre": "Resumen",
+                            "piezas": piezas,
+                        }]
+            except Exception:
+                paneles = []
+        salidas = [
+            {"nombre": salida["nombre"],
+             "num_filas": salida.get("num_filas") or 0}
+            for salida in self.listar_salidas(proyecto_id)
+        ]
+        return {"paneles": paneles, "salidas": salidas,
+                "limites": declaracion_limites()}
+
     def crear_panel_dashboard(
         self,
         proyecto_id: str,
@@ -13815,8 +20168,11 @@ class Servicio:
         existentes = self.repo.listar_paneles_dashboard(proyecto_id)
         if len(existentes) >= MAX_PANELES_PROYECTO:
             raise ValueError(
-                f"Este proyecto ya tiene {MAX_PANELES_PROYECTO} paneles; "
-                "borra uno antes de crear otro."
+                f"Este proyecto ya tiene {MAX_PANELES_PROYECTO} paneles, "
+                "el máximo por proyecto: borra uno antes de crear, "
+                "duplicar o copiar otro. No se ha creado nada. "
+                "El porqué está en «Qué promete ETLMaster», en "
+                "Ajustes y ayuda."
             )
         if plantilla:
             definicion = definicion_desde_plantilla(plantilla)
@@ -14311,9 +20667,11 @@ class Servicio:
                 "comparacion": interaccion["comparacion"],
             }),
             "salidas": salidas_procedencia,
+            "limites": declaracion_limites(),
             "nota": (
                 "Foto automática del cierre: se comprobó al abrir el "
-                "Dashboard, al ejecutar o al actualizar, y se tomó el "
+                "Dashboard, al ejecutar, al actualizar o en la pasada "
+                "programada buena, y se tomó el "
                 + self._momento_madrid_texto(tomada_en)
                 + f" para el periodo {periodo_etiqueta}. Si la "
                 "aplicación estaba cerrada en el cierre, la foto "
@@ -14347,12 +20705,46 @@ class Servicio:
             ensure_ascii=False).encode("utf-8"))
         return foto
 
-    def _purgar_fotos_caducadas(self, panel_id: str) -> int:
-        """Purga las fotos de más de 13 meses del panel (retención D3)."""
-        limite = _sumar_meses(self._ahora(), -RETENCION_MESES_FOTO_PANEL)
-        return self.repo.purgar_fotos_panel_dashboard(panel_id, limite)
+    @staticmethod
+    def _anuncio_retirada_fotos(panel_nombre: str, retiradas: int) -> str:
+        """Retirada concreta de fotos caducadas, en llano (G3 p.11)."""
+        cuantas = (
+            f"{retiradas} fotos históricas" if retiradas != 1
+            else "1 foto histórica")
+        ya_no = "ya no están" if retiradas != 1 else "ya no está"
+        verbo = "Se han retirado" if retiradas != 1 else "Se ha retirado"
+        return (
+            f"{verbo} {cuantas} del panel «{panel_nombre}» "
+            f"por cumplir más de {RETENCION_MESES_FOTO_PANEL} meses "
+            f"desde su fecha de toma: {ya_no} para comparar, por la "
+            f"retención del histórico (se conservan "
+            f"{RETENCION_MESES_FOTO_PANEL} meses). El porqué está en "
+            "«Qué promete ETLMaster», en Ajustes y ayuda.")
 
-    def _guardar_foto_compuesta(self, foto: dict) -> bool:
+    def _purgar_fotos_caducadas(
+        self, panel_id: str, proyecto_id: str | None = None,
+        panel_nombre: str | None = None,
+    ) -> int:
+        """Purga las fotos de más de 13 meses del panel (retención D3).
+
+        Corrección 3 G3 p.11: purgar nunca es en silencio. Si se
+        retira alguna, queda línea de actividad del proyecto con el
+        anuncio concreto, para decirlo al abrir y repetirlo en el
+        histórico aunque la purga hubiera ocurrido antes de listar.
+        """
+        limite = _limite_retencion_foto(self._ahora())
+        retiradas = self.repo.purgar_fotos_panel_dashboard(
+            panel_id, limite)
+        if retiradas and proyecto_id and panel_nombre:
+            self._actividad_segura(
+                proyecto_id,
+                "Foto histórica retirada: "
+                + self._anuncio_retirada_fotos(panel_nombre, retiradas),
+                self._ahora())
+        return retiradas
+
+    def _guardar_foto_compuesta(
+        self, foto: dict, panel_nombre: str | None = None) -> bool:
         """Guarda la foto componiendo cuota/tamaño declarados.
 
         Raises:
@@ -14361,13 +20753,14 @@ class Servicio:
         """
         if foto["tamano_bytes"] > MAX_BYTES_FOTO_PANEL:
             raise ValueError(
-                "Esta foto pesaría "
-                f"{_numero_llano_foto(foto['tamano_bytes'])} bytes y el "
-                f"límite por foto es {_numero_llano_foto(MAX_BYTES_FOTO_PANEL)} "
-                "bytes: no se ha guardado. Quita piezas del panel o "
-                "acota sus series y vuelve a intentarlo; las fotos ya "
-                "guardadas no se tocan.")
-        self._purgar_fotos_caducadas(foto["panel_id"])
+                "Esta foto supera el límite por foto (guardaría "
+                "demasiado de una vez) y no se "
+                "ha guardado. Quita piezas del panel o acota sus "
+                "series y vuelve a intentarlo; las fotos ya "
+                "guardadas no se tocan. El porqué está en «Qué "
+                "promete ETLMaster», en Ajustes y ayuda.")
+        self._purgar_fotos_caducadas(
+            foto["panel_id"], foto.get("proyecto_id"), panel_nombre)
         existentes = self.repo.listar_fotos_panel_dashboard(foto["panel_id"])
         if foto["disparador"] == "cierre" and any(
                 otra["disparador"] == "cierre"
@@ -14379,7 +20772,7 @@ class Servicio:
             raise ValueError(
                 f"Este panel ya tiene {MAX_FOTOS_PANEL} fotos históricas "
                 "guardadas, que es el límite por panel: no se ha "
-                "guardado otra. Las fotos se purgan solas al cumplir "
+                "guardado otra. Las fotos se purgan solas al pasar de "
                 f"{RETENCION_MESES_FOTO_PANEL} meses; hasta entonces el "
                 "histórico sigue disponible para comparar.")
         return self.repo.guardar_foto_panel_dashboard(foto)
@@ -14393,7 +20786,7 @@ class Servicio:
                 "Este panel no tiene piezas: añade alguna antes de "
                 "guardar su foto de hoy. No se ha guardado nada.")
         foto = self._componer_foto_panel(proyecto_id, panel, "manual")
-        if not self._guardar_foto_compuesta(foto):
+        if not self._guardar_foto_compuesta(foto, panel["nombre"]):
             raise ValueError(
                 "No se ha podido guardar la foto de hoy; vuelve a "
                 "intentarlo. Las fotos ya guardadas no se tocan.")
@@ -14408,21 +20801,33 @@ class Servicio:
     def _resumen_foto_panel(self, foto: dict) -> dict:
         """Foto en llano para listar/comparar, sin ids técnicos ajenos."""
         procedencia = foto.get("procedencia") or {}
+        tomada = (
+            foto["tomada_en"]
+            if isinstance(foto["tomada_en"], datetime)
+            else datetime.fromisoformat(str(foto["tomada_en"])))
+        if tomada.tzinfo is None:
+            tomada = tomada.replace(tzinfo=UTC)
+        # «De hoy» solo si es verdad (corrección 6 G3 p.11): la
+        # etiqueta manual se juzga por fecha de negocio
+        # Europe/Madrid, como la retención; una foto manual
+        # antigua se nombra «manual» y manda su fecha de toma,
+        # que la pantalla añade a continuación.
+        es_de_hoy = (
+            tomada.astimezone(ZoneInfo("Europe/Madrid")).date()
+            == self._fecha_negocio())
         return {
             "id": foto["id"],
             "disparador": foto["disparador"],
             "disparador_texto": (
                 "automática al cerrar el periodo"
-                if foto["disparador"] == "cierre" else "manual, de hoy"),
+                if foto["disparador"] == "cierre"
+                else "manual, de hoy" if es_de_hoy else "manual"),
             "clave_periodo": foto.get("clave_periodo"),
             "granularidad": foto.get("granularidad"),
             "periodo_etiqueta": foto["periodo_etiqueta"],
             "tomada_en": foto["tomada_en"].isoformat()
             if isinstance(foto["tomada_en"], datetime) else foto["tomada_en"],
-            "tomada_texto": self._momento_madrid_texto(
-                foto["tomada_en"]
-                if isinstance(foto["tomada_en"], datetime)
-                else datetime.fromisoformat(str(foto["tomada_en"]))),
+            "tomada_texto": self._momento_madrid_texto(tomada),
             "tamano_bytes": int(foto.get("tamano_bytes") or 0),
             "num_piezas": len(foto.get("agregados") or []),
             "filtros_declarados": procedencia.get("filtros_declarados") or [],
@@ -14430,6 +20835,8 @@ class Servicio:
                 "salidas": procedencia.get("salidas") or [],
                 "nota": procedencia.get("nota") or "",
                 "zona": procedencia.get("zona") or "Europe/Madrid",
+                "limites": procedencia.get("limites")
+                or declaracion_limites(),
             },
             "piezas": [
                 {
@@ -14503,8 +20910,9 @@ class Servicio:
     ) -> list[dict]:
         """Comprobación perezosa de la foto de cierre (D3 A).
 
-        Se llama al abrir el Dashboard, tras ejecutar y tras
-        «Actualizar ahora». No ejecuta ni recarga nada por sí misma:
+        Se llama al abrir el Dashboard, tras ejecutar, tras
+        «Actualizar ahora» y en la pasada programada buena (G1.2).
+        No ejecuta ni recarga nada por sí misma:
         lee el resultado guardado, como el resto del Dashboard. Una
         por panel y periodo cerrado (idempotente). Devuelve las
         fotos creadas en esta comprobación, resumidas.
@@ -14524,7 +20932,19 @@ class Servicio:
         creadas = []
         for panel in guardados:
             try:
-                self._purgar_fotos_caducadas(panel["id"])
+                retiradas = self._purgar_fotos_caducadas(
+                    panel["id"], proyecto_id, panel["nombre"])
+                if retiradas:
+                    # La retirada viaja con su anuncio (G3 p.11): al
+                    # abrir se pinta en mensaje-informes y lector, al
+                    # ejecutar/actualizar entra en su resumen.
+                    creadas.append({
+                        "panel_nombre": panel["nombre"],
+                        "retiradas": retiradas,
+                        "tipo": "retirada",
+                        "anuncio": self._anuncio_retirada_fotos(
+                            panel["nombre"], retiradas),
+                    })
                 definicion = validar_definicion(panel["definicion"])
                 if not definicion.get("piezas"):
                     continue
@@ -14547,7 +20967,7 @@ class Servicio:
                     {"id": panel["id"], "nombre": panel["nombre"],
                      "definicion": definicion},
                     "cierre", arranque=arranque, periodo_cierre=periodo)
-                if self._guardar_foto_compuesta(foto):
+                if self._guardar_foto_compuesta(foto, panel["nombre"]):
                     resumen = self._resumen_foto_panel(foto)
                     resumen["panel_nombre"] = panel["nombre"]
                     resumen["anuncio"] = (
@@ -14568,7 +20988,16 @@ class Servicio:
         """Histórico del panel: fotos, retención y estado automático."""
         self._proyecto_o_error(proyecto_id)
         panel = self._panel_o_error(proyecto_id, panel_id)
-        self._purgar_fotos_caducadas(panel_id)
+        self._purgar_fotos_caducadas(
+            panel_id, proyecto_id, panel["nombre"])
+        # Última retirada concreta de este panel (corrección 3 G3
+        # p.11): se dice en el histórico aunque la purga ocurriera
+        # antes, al abrir el Dashboard, y no solo la regla general.
+        ultima_retirada = next((
+            linea for linea in self.repo.listar_actividad(
+                proyecto_id, limite=100)
+            if linea["texto"].startswith("Foto histórica retirada: ")
+            and f"panel «{panel['nombre']}»" in linea["texto"]), None)
         fotos = self.repo.listar_fotos_panel_dashboard(panel_id)
         arranque = self._arranque_dashboard(proyecto_id)
         mas_antigua_hasta = None
@@ -14594,8 +21023,14 @@ class Servicio:
                     f"{RETENCION_MESES_FOTO_PANEL} meses desde su fecha "
                     "de toma (automáticas y manuales por igual); la "
                     "que cumple más de "
-                    f"{RETENCION_MESES_FOTO_PANEL} meses se purga al "
+                    f"{RETENCION_MESES_FOTO_PANEL} meses se retira al "
                     "guardar o listar fotos."
+                    + (f" Última retirada, el "
+                       + self._momento_madrid_texto(
+                           ultima_retirada["fecha"]) + ": "
+                       + ultima_retirada["texto"].removeprefix(
+                           "Foto histórica retirada: ")
+                       if ultima_retirada else "")
                     + (
                         " La más antigua se conserva hasta el "
                         + self._momento_madrid_texto(mas_antigua_hasta)
@@ -14608,7 +21043,8 @@ class Servicio:
             "automatica": self._estado_foto_automatica(panel, arranque, fotos),
             "limite_automatica": (
                 "La foto automática se comprueba al abrir el Dashboard, "
-                "al ejecutar y al «Actualizar ahora»: si la aplicación "
+                "al ejecutar, al «Actualizar ahora» y en la pasada "
+                "programada buena, en esa misma pasada: si la aplicación "
                 "estaba cerrada en el cierre, se toma entonces con los "
                 "datos tal como estén y declara su fecha real de toma "
                 "y el periodo que cubre. Nunca se fecha atrás."),
@@ -14617,11 +21053,12 @@ class Servicio:
                 "max_bytes_foto": MAX_BYTES_FOTO_PANEL,
                 "cuantas": len(fotos),
                 "texto": (
-                    f"Límite acotado: hasta {MAX_FOTOS_PANEL} fotos por "
-                    "panel y "
-                    f"{_numero_llano_foto(MAX_BYTES_FOTO_PANEL)} bytes "
-                    "por foto; si se alcanza, se declara y no se guarda "
-                    "otra hasta que la retención purgue las caducadas."),
+                    f"Hasta {MAX_FOTOS_PANEL} fotos por panel, "
+                    f"conservadas {RETENCION_MESES_FOTO_PANEL} meses; "
+                    "si se alcanza, se declara y no se guarda otra "
+                    "hasta que la retención retire las caducadas. "
+                    "El porqué está en «Qué promete ETLMaster», en "
+                    "Ajustes y ayuda."),
             },
         }
 
@@ -14647,9 +21084,28 @@ class Servicio:
         self._proyecto_o_error(proyecto_id)
         panel = self._panel_o_error(proyecto_id, panel_id)
         foto = self.repo.obtener_foto_panel_dashboard(foto_id)
-        if foto is None or foto["panel_id"] != panel_id \
-                or foto["proyecto_id"] != proyecto_id:
+        if foto is not None and (foto["panel_id"] != panel_id
+                                 or foto["proyecto_id"] != proyecto_id):
             raise ValueError("Esa foto histórica no existe en este panel.")
+        if foto is None:
+            raise ValueError(
+                "Esa foto histórica ya no está en este panel: si "
+                f"cumplió más de {RETENCION_MESES_FOTO_PANEL} meses "
+                "se retiró por la retención del histórico (se "
+                f"conservan {RETENCION_MESES_FOTO_PANEL} meses "
+                "desde su fecha de toma), y por eso no se puede "
+                "comparar contra ella. El porqué está en «Qué "
+                "promete ETLMaster», en Ajustes y ayuda.")
+        if foto["tomada_en"] < _limite_retencion_foto(self._ahora()):
+            self._purgar_fotos_caducadas(
+                panel_id, proyecto_id, panel["nombre"])
+            raise ValueError(
+                "Esa foto histórica ya no está: cumplió más de "
+                f"{RETENCION_MESES_FOTO_PANEL} meses desde su fecha "
+                "de toma y se ha retirado por la retención del "
+                "histórico, así que no se puede comparar contra "
+                "ella. El porqué está en «Qué promete ETLMaster», "
+                "en Ajustes y ayuda.")
         arranque = self._arranque_dashboard(proyecto_id)
         definicion_viva = validar_definicion(deepcopy(panel["definicion"]))
         panel_vivo = {"definicion": deepcopy(definicion_viva)}
@@ -14797,25 +21253,6292 @@ class Servicio:
     # documento que sale, no histórico (ese es la foto F4).
 
     @staticmethod
-    def _acotar_listas_exportacion(valor: Any) -> tuple[Any, bool]:
-        """Listas de la foto acotadas a 500, declarado si se acota."""
+    def _acotar_listas_exportacion(
+            valor: Any, clave: str = "",
+            padre: str = "") -> tuple[Any, bool]:
+        """Listas de la foto acotadas, declarado si se acota.
+
+        Corrección 2 G4 p.6/18: puntos y filas de la tabla exacta
+        de un gráfico llegan hasta la muestra declarada del
+        productor (1.000); acotarlos a 500 partía la dispersión
+        y el HTML concluía «500 puntos» contra el resumen de
+        1.000 de la app. El resto de listas sigue a 500.
+        """
         if isinstance(valor, dict):
             acotado = False
             salida = {}
-            for clave, item in valor.items():
-                nuevo, recortado = Servicio._acotar_listas_exportacion(item)
-                salida[clave] = nuevo
+            for clave_hija, item in valor.items():
+                nuevo, recortado = Servicio._acotar_listas_exportacion(
+                    item, clave_hija, clave)
+                salida[clave_hija] = nuevo
                 acotado = acotado or recortado
             return salida, acotado
         if isinstance(valor, list):
-            acotado = len(valor) > _MAX_ELEMENTOS_AGREGADO_FOTO
+            limite = (
+                PUNTOS_MUESTRA_GRAFICO
+                if clave == "puntos"
+                or (clave == "filas" and padre == "tabla_exacta")
+                else _MAX_ELEMENTOS_AGREGADO_FOTO)
+            acotado = len(valor) > limite
             salida = []
-            for item in valor[:_MAX_ELEMENTOS_AGREGADO_FOTO]:
-                nuevo, recortado = Servicio._acotar_listas_exportacion(item)
+            for item in valor[:limite]:
+                nuevo, recortado = Servicio._acotar_listas_exportacion(
+                    item, "", clave)
                 salida.append(nuevo)
                 acotado = acotado or recortado
             return salida, acotado
         return valor, False
+
+    # -- Marca persistente de personales (F7 G1, D1 A) -----------------
+    # Por proyecto y nombre de columna normalizado: lo que la persona
+    # confirma manda sobre la detección F5 en los dos sentidos, en
+    # foto de exportación (todos los formatos), frase de aviso F6 y
+    # viaje en copia/.etlmaster. Sin pantalla nueva (asistente G6);
+    # en la propia app la marca no oculta nada: solo al exportar,
+    # compartir y avisar. Sin valores en marca, payload ni actividad.
+
+    def _marcas_personales(self, proyecto_id: str) -> list[dict]:
+        """Marcas guardadas con la fecha ya juzgada (G1-16).
+
+        Fecha que no se entiende no tumba el listado: la marca se
+        declara corrupta y quien resuelve la trata como personal.
+        """
+        marcas = []
+        for cruda in self.repo.listar_marcas_personales_dashboard(
+                proyecto_id):
+            marca = dict(cruda)
+            corrupta = False
+            for clave in ("fecha", "creada_en"):
+                valor = marca.get(clave)
+                try:
+                    fecha = datetime.fromisoformat(
+                        str(valor).replace("Z", "+00:00"))
+                    if fecha.tzinfo is None:
+                        fecha = fecha.replace(tzinfo=UTC)
+                    marca[clave] = fecha.astimezone(UTC).isoformat()
+                except (TypeError, ValueError):
+                    marca[clave] = None
+                    corrupta = True
+            marca["corrupta"] = corrupta
+            marcas.append(marca)
+        return marcas
+
+    def _marcas_efectivas(self, proyecto_id: str) -> list[dict]:
+        """Marcas reales más las que siguen a un renombre (G1-11).
+
+        Renombrar en el lienzo («Seleccionar y renombrar
+        columnas») no destapa en silencio: si «contacto_principal»
+        marcada pasa a «contacto», la marca sigue a la columna
+        renombrada al exportar/compartir/avisar y la foto lo
+        declara; la marca original además queda declarada sin
+        columna en el panel. Si el destino ya tiene marca propia,
+        manda la suya. La marca guardada no se reescribe sola.
+        """
+        marcas = self._marcas_personales(proyecto_id)
+        por_norm = {
+            marca["nombre_normalizado"]: marca for marca in marcas
+            if isinstance(marca.get("nombre_normalizado"), str)}
+        try:
+            nodos, _conexiones = self.repo.cargar_flujo(proyecto_id)
+        except Exception:
+            return marcas
+        renombres = []
+        for nodo in nodos:
+            if getattr(nodo, "accion", None) \
+                    != "seleccionar_renombrar":
+                continue
+            for pedida in (nodo.parametros or {}).get(
+                    "columnas") or []:
+                if isinstance(pedida, dict) \
+                        and isinstance(pedida.get("origen"), str) \
+                        and isinstance(pedida.get("destino"), str):
+                    renombres.append(
+                        (pedida["origen"], pedida["destino"]))
+        # Cadena de renombres A->B->C: repetir hasta que no nazca
+        # ninguna marca seguida nueva.
+        for _ in range(len(renombres) + 1):
+            nacio = False
+            for origen, destino in renombres:
+                norm_origen = normalizar_nombre_columna(origen)
+                norm_destino = normalizar_nombre_columna(destino)
+                if not norm_destino or norm_destino in por_norm:
+                    continue
+                marca_origen = por_norm.get(norm_origen)
+                if marca_origen is None:
+                    continue
+                seguida = {
+                    **marca_origen,
+                    "nombre": destino.strip(),
+                    "nombre_normalizado": norm_destino,
+                    "renombrada_desde": marca_origen.get(
+                        "renombrada_desde")
+                    or marca_origen.get("nombre"),
+                }
+                por_norm[norm_destino] = seguida
+                marcas.append(seguida)
+                nacio = True
+            if not nacio:
+                break
+        return marcas
+
+    def _decisiones_personales(
+        self, proyecto_id: str, nombres: Any,
+    ) -> list[dict]:
+        """Marca o detección por columna, con quién manda (G1-5)."""
+        return resolver_personales(
+            nombres, self._marcas_efectivas(proyecto_id))
+
+    def _columnas_personales_efectivas(
+        self, proyecto_id: str, nombres: Any,
+    ) -> set[str]:
+        """Columnas que hoy se ocultan: marca si la hay, si no red."""
+        return {
+            variante
+            for decision in self._decisiones_personales(
+                proyecto_id, nombres)
+            if decision["personal"]
+            for variante in decision.get("variantes")
+            or [decision["columna"]]}
+
+    def _nombres_columnas_conocidas_proyecto(
+        self, proyecto_id: str,
+    ) -> list[str]:
+        """Columnas que el proyecto conoce, sin ejecutar nada.
+
+        Fuentes registradas, esquemas de salida, salidas finales,
+        definiciones de panel y banco: marcar una columna que no
+        está en ninguna se rechaza en llano (G1-10) en vez de
+        quedar una marca fantasma que tape otra por error.
+        """
+        nombres: dict[str, None] = {}
+
+        def anadir(nombre: Any) -> None:
+            if isinstance(nombre, str) and nombre.strip():
+                nombres.setdefault(nombre)
+
+        for fuente in self.repo.listar_fuentes(proyecto_id):
+            for columna in fuente.columnas or []:
+                anadir(columna.nombre)
+        for salida in self.repo.listar_salidas(proyecto_id):
+            for columna in salida.esquema or []:
+                anadir(columna.nombre)
+        # F8 G2: las columnas de la salida final salen de los
+        # metadatos del último resultado completado, sin cargar
+        # sus filas: _salidas_finales_para_arranque traía las
+        # 100.000 filas solo para leer los nombres y /proteccion
+        # competía en fondo con la primera pintura.
+        nodos_salida = {
+            salida.nodo_id
+            for salida in self.repo.listar_salidas(proyecto_id)}
+        vistos: set[str] = set()
+        for resultado in self.repo.listar_resultados_paso(
+                proyecto_id):
+            if resultado.nodo_id not in nodos_salida \
+                    or resultado.nodo_id in vistos \
+                    or resultado.estado != "completado":
+                continue
+            vistos.add(resultado.nodo_id)
+            for columna in resultado.columnas or []:
+                anadir(columna.nombre)
+        filas: list[dict] = []
+        for panel in self.repo.listar_paneles_dashboard(proyecto_id):
+            self._nombres_y_filas_conocidos(
+                panel.get("definicion"), nombres, filas)
+        piezas_banco, _cables = self.repo.cargar_banco(proyecto_id)
+        for pieza in piezas_banco:
+            self._nombres_y_filas_conocidos(
+                pieza.parametros or {}, nombres, filas)
+        return list(nombres)
+
+    @staticmethod
+    def _payload_marca_personal(marca: dict) -> dict:
+        """Marca para enseñar: columna y estado, nunca un valor."""
+        return {
+            "columna": marca.get("nombre"),
+            "nombre_normalizado": marca.get("nombre_normalizado"),
+            "estado": marca.get("estado"),
+            "origen": marca.get("origen"),
+            "fecha": marca.get("fecha"),
+            "creada_en": marca.get("creada_en"),
+            "corrupta": bool(marca.get("corrupta"))
+            or not _marca_personal_valida(marca),
+            "aviso": (
+                "Esta marca guardada no se entiende: la columna "
+                "se trata como personal y se oculta al exportar "
+                "y compartir hasta que la revises."
+                if marca.get("corrupta")
+                or not _marca_personal_valida(marca) else None),
+        }
+
+    def listar_marcas_personales(self, proyecto_id: str) -> dict:
+        """Marcas confirmadas y propuesta por columna conocida.
+
+        ETLMaster propone (detección por nombre conocido) y la
+        persona confirma: cada columna dice su estado actual,
+        quién manda hoy y qué se propone, sin valores (G1-18).
+        """
+        self._proyecto_o_error(proyecto_id)
+        marcas = self._marcas_personales(proyecto_id)
+        nombres = self._nombres_columnas_conocidas_proyecto(proyecto_id)
+        marcas_efectivas = self._marcas_efectivas(proyecto_id)
+        decisiones = resolver_personales(nombres, marcas_efectivas)
+        propuestas = []
+        for decision in decisiones:
+            # Una propuesta por variante visible (P9): la segunda
+            # variante no queda tapada sin nombrar en el listado.
+            for variante in decision.get("variantes") \
+                    or [decision["columna"]]:
+                decision = {**decision, "columna": variante}
+                propuestas.append({
+                    **decision,
+                    "propuesta": (
+                        "personal"
+                        if decision["detectada"]
+                        and decision["mando"] == "deteccion" else None),
+                    "declaracion": (
+                        f"«{decision['columna']}» se oculta al "
+                        "exportar y compartir porque lo confirmaste."
+                        if decision["personal"]
+                        and decision["mando"] == "marca"
+                        else f"«{decision['columna']}» se oculta al "
+                        "exportar y compartir por detección de nombre "
+                        "conocido, sin confirmar todavía."
+                        if decision["personal"]
+                        and decision["mando"] == "deteccion"
+                        else decision["aviso"]
+                        if decision["mando"] == "marca_corrupta"
+                        else f"«{decision['columna']}» se puede "
+                        "enseñar al exportar y compartir porque lo "
+                        "confirmaste."
+                        if decision["mando"] == "marca"
+                        else f"«{decision['columna']}» se puede "
+                        "enseñar: su nombre no es de los personales "
+                        "conocidos y no tiene marca."),
+                })
+        return {
+            "marcas": [self._payload_marca_personal(marca)
+                       for marca in marcas],
+            "propuestas": propuestas,
+            # Misma verdad que la foto (P11): marcas efectivas,
+            # con las seguidas por renombre declaradas como tales.
+            "marcas_sin_columna": marcas_sin_columna(
+                nombres, marcas_efectivas),
+            "limite": LIMITE_MARCAS_PERSONALES_PROYECTO,
+            "declaracion": (
+                "ETLMaster propone por nombre conocido y tú "
+                "confirmas: la marca confirmada manda sobre la "
+                "detección en los dos sentidos y vale en todo el "
+                "proyecto. Sin marca, un nombre raro puede no "
+                "caer en la detección."),
+        }
+
+    @_con_cerrojo
+    def confirmar_marcas_personales(
+        self, proyecto_id: str, datos: Any,
+    ) -> dict:
+        """Confirma o cambia marcas en lote, todo o nada (G1-7/8).
+
+        Destapar lo que hoy se oculta (falso positivo detectado o
+        marca personal) exige confirmación expresa que nombra qué
+        se va a enseñar (G1-4); sin ella no se guarda nada. Al
+        llegar al límite se rechaza en llano (G1-17). La actividad
+        registra columna y estado, nunca un valor (G1-18); si no
+        se puede registrar, la marca no se da por confirmada.
+        """
+        self._proyecto_o_error(proyecto_id)
+        if not isinstance(datos, dict):
+            raise ValueError(
+                "Las marcas tienen que venir como una lista de "
+                "columnas con su estado. No se ha guardado nada.")
+        crudas = datos.get("marcas")
+        confirmar_ensenar = datos.get("confirmar_ensenar", False)
+        if not isinstance(confirmar_ensenar, bool):
+            raise ValueError(
+                "Confirmar que se puede enseñar tiene que venir "
+                "como sí o no. No se ha guardado nada.")
+        if not isinstance(crudas, list) or not crudas:
+            raise ValueError(
+                "No hay ninguna marca que confirmar: elige al "
+                "menos una columna. No se ha guardado nada.")
+        conocidas = {
+            normalizar_nombre_columna(nombre): nombre
+            for nombre in self._nombres_columnas_conocidas_proyecto(
+                proyecto_id)}
+        existentes = {
+            marca["nombre_normalizado"]: marca
+            for marca in self._marcas_personales(proyecto_id)
+            if isinstance(marca.get("nombre_normalizado"), str)}
+        pedidas: dict[str, dict] = {}
+        for cruda in crudas:
+            if not isinstance(cruda, dict):
+                raise ValueError(
+                    "Cada marca tiene que decir la columna y si "
+                    "es personal o se puede enseñar. No se ha "
+                    "guardado nada.")
+            nombre = cruda.get("columna", cruda.get("nombre"))
+            if not isinstance(nombre, str) or not nombre.strip() \
+                    or len(nombre.strip()) > 200:
+                raise ValueError(
+                    "Cada marca tiene que nombrar su columna. "
+                    "No se ha guardado nada.")
+            nombre = nombre.strip()
+            normalizado = normalizar_nombre_columna(nombre)
+            if not normalizado:
+                raise ValueError(
+                    f"«{nombre}» no encaja como nombre de "
+                    "columna. No se ha guardado nada.")
+            estado = cruda.get("estado")
+            if estado not in ESTADOS_MARCA_PERSONAL:
+                raise ValueError(
+                    f"La marca de «{nombre}» tiene que decir si "
+                    "es personal o se puede enseñar. No se ha "
+                    "guardado nada.")
+            origen = cruda.get("origen", "puesta_a_mano")
+            if origen not in ORIGENES_MARCA_PERSONAL:
+                raise ValueError(
+                    f"La marca de «{nombre}» no dice bien de "
+                    "dónde sale la confirmación. No se ha "
+                    "guardado nada.")
+            if normalizado not in conocidas \
+                    and normalizado not in existentes:
+                raise ValueError(
+                    f"«{nombre}» no es una columna de este "
+                    "proyecto: revisa el nombre tal como sale en "
+                    "tus datos. No se ha guardado ninguna marca.")
+            anterior = pedidas.get(normalizado)
+            if anterior is not None \
+                    and anterior["estado"] != estado:
+                raise ValueError(
+                    f"«{nombre}» viene dos veces con estados "
+                    "distintos en la misma confirmación. No se "
+                    "ha guardado nada.")
+            pedidas[normalizado] = {
+                # Lo que la persona confirmó, tal cual (P9): no la
+                # variante que el dict de conocidas deje última.
+                "nombre": nombre,
+                "nombre_normalizado": normalizado,
+                "estado": estado,
+                "origen": origen,
+            }
+        nuevas = [norm for norm in pedidas if norm not in existentes]
+        if len(existentes) + len(nuevas) \
+                > LIMITE_MARCAS_PERSONALES_PROYECTO:
+            raise ValueError(
+                "Este proyecto ya tiene "
+                f"{len(existentes)} marcas de personales y el "
+                f"límite es {LIMITE_MARCAS_PERSONALES_PROYECTO} "
+                "por proyecto: cambia una marca que ya tienes "
+                "en vez de crear otra. No se ha guardado nada.")
+        decisiones_hoy = {
+            decision["nombre_normalizado"]: decision
+            for decision in resolver_personales(
+                [pedida["nombre"] for pedida in pedidas.values()],
+                list(existentes.values()))}
+        destapan = [
+            pedida["nombre"] for norm, pedida in pedidas.items()
+            if pedida["estado"] == "se_puede_ensenar"
+            and decisiones_hoy.get(norm, {}).get("personal")]
+        if destapan and not confirmar_ensenar:
+            lista = ", ".join(f"«{nombre}»" for nombre in destapan)
+            raise ValueError(
+                f"Antes de guardar: {lista} se va a poder "
+                "enseñar al exportar y compartir, con sus "
+                "valores. Si de verdad no identifica a "
+                "personas, confírmalo expresamente. No se ha "
+                "guardado nada.")
+        ahora = self._ahora()
+        lote = []
+        for norm, pedida in pedidas.items():
+            anterior = existentes.get(norm)
+            lote.append({
+                "id": (anterior or {}).get("id") or _nuevo_id(),
+                **pedida,
+                "fecha": ahora,
+                "creada_en": (
+                    datetime.fromisoformat(anterior["creada_en"])
+                    if anterior and anterior.get("creada_en")
+                    else ahora),
+            })
+        guardadas = self.repo.guardar_marcas_personales_dashboard(
+            proyecto_id, lote)
+        lineas = []
+        for pedida in pedidas.values():
+            if pedida["estado"] == "personal":
+                lineas.append(
+                    f"«{pedida['nombre']}» es personal y se "
+                    "oculta al exportar y compartir")
+            else:
+                lineas.append(
+                    f"«{pedida['nombre']}» se puede enseñar al "
+                    "exportar y compartir, con sus valores")
+        hecho_marca = None
+        try:
+            texto_marca = (
+                "Marca de personales confirmada: "
+                + "; ".join(lineas) + ".")
+            # F7 G2: confirmación firmada en el registro, sin
+            # valores, antes que la línea de actividad. Si no se
+            # puede registrar, la marca no se da por confirmada
+            # (misma compensación de abajo, sin huellas falsas).
+            hecho_marca = self.registrar_hecho_registro(
+                "marca_personal", texto_marca,
+                proyecto_id=proyecto_id, fecha=ahora,
+                detalle={
+                    "columnas": [
+                        pedida["nombre"]
+                        for pedida in pedidas.values()],
+                    "estado_marca": ", ".join(
+                        f"{pedida['nombre']}: {pedida['estado']}"
+                        for pedida in pedidas.values()),
+                })
+            self._registrar_actividad(
+                proyecto_id, texto_marca, ahora)
+        except Exception:
+            if hecho_marca is not None:
+                with contextlib.suppress(Exception):
+                    self.repo.borrar_hecho_registro(
+                        hecho_marca["id"])
+            # Sin registro no se da por hecho (patrón F6 G6):
+            # se restaura lo anterior y se retiran las nuevas.
+            with contextlib.suppress(Exception):
+                restaurar = []
+                for norm in pedidas:
+                    anterior = existentes.get(norm)
+                    if anterior is not None \
+                            and anterior.get("fecha"):
+                        restaurar.append({
+                            "id": anterior["id"],
+                            "nombre": anterior["nombre"],
+                            "nombre_normalizado": norm,
+                            "estado": anterior["estado"],
+                            "origen": anterior["origen"],
+                            "fecha": datetime.fromisoformat(
+                                anterior["fecha"]),
+                            "creada_en": datetime.fromisoformat(
+                                anterior["creada_en"])
+                            if anterior.get("creada_en") else ahora,
+                        })
+                if restaurar:
+                    self.repo.guardar_marcas_personales_dashboard(
+                        proyecto_id, restaurar)
+                if nuevas:
+                    self.repo.retirar_marcas_personales_dashboard(
+                        proyecto_id, nuevas)
+            raise ValueError(
+                "No se ha podido registrar la confirmación, así "
+                "que la marca no se ha dado por guardada. "
+                "Vuelve a intentarlo.") from None
+        por_norm = {marca["nombre_normalizado"]: marca
+                    for marca in guardadas}
+        return {
+            "marcas": [
+                self._payload_marca_personal(
+                    {**por_norm[norm],
+                     "corrupta": False})
+                for norm in pedidas if norm in por_norm],
+            "declaracion": (
+                "Marca guardada para todo el proyecto: manda "
+                "sobre la detección al exportar, compartir y "
+                "avisar."),
+        }
+
+    def cambiar_marca_personal(
+        self, proyecto_id: str, datos: Any,
+    ) -> dict:
+        """Cambia una sola marca; mismo camino que el lote."""
+        if not isinstance(datos, dict):
+            raise ValueError(
+                "La marca tiene que decir la columna y si es "
+                "personal o se puede enseñar. No se ha guardado "
+                "nada.")
+        return self.confirmar_marcas_personales(proyecto_id, {
+            "marcas": [{
+                "columna": datos.get("columna", datos.get("nombre")),
+                "estado": datos.get("estado"),
+                "origen": datos.get("origen", "puesta_a_mano"),
+            }],
+            "confirmar_ensenar": datos.get(
+                "confirmar_ensenar", False),
+        })
+
+    # -- Asistente de protección y tarjetas (F7 G6, D9 A, B+A) -------
+    # El asistente salta la primera vez que se abre el Dashboard de
+    # un proyecto, una sola vez por proyecto (y cuenta, porque en
+    # servidor cada cuenta tiene su base), saltable paso a paso y
+    # repetible desde Ajustes. Aquí solo se compone el estado real
+    # de G1 (marcas/propuestas) y G4 (llaves del proyecto) y se
+    # guarda terminado/saltado con sus pasos saltados declarados:
+    # saltar nunca marca nada como confirmado. Acceso y copia los
+    # componen sus tarjetas desde sus fuentes reales (modo de
+    # servidor y estado de copia G5), sin una segunda verdad.
+
+    PASOS_ASISTENTE_PROTECCION = ("acceso", "personales", "copia")
+
+    # Corrección QA 0.11.197 P5: candidatas a personal más allá del
+    # nombre conocido. Nombre sospechoso (contacto, documento…) o
+    # forma de los valores (teléfono, correo, documento de
+    # identidad, cuenta bancaria) mirados en servidor: el motivo
+    # viaja genérico y ningún valor sale en el payload. Proponer no
+    # oculta: hasta que Carmen confirma, la candidata se puede
+    # enseñar y así se declara; la detección F5 no cambia.
+    _PARTES_CANDIDATA_PERSONAL = frozenset({
+        "contacto", "documento", "identidad", "titular",
+    })
+    _PATRONES_FORMA_PERSONAL = (
+        ("correo", re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")),
+        ("telefono", re.compile(
+            r"(?<!\d)(?:\+34[ .-]?)?[6789]\d{2}[ .-]?\d{3}"
+            r"[ .-]?\d{3}(?!\d)")),
+        ("documento", re.compile(
+            r"(?i)(?<![0-9A-Za-z])(?:\d{8}[A-Za-z]|"
+            r"[XYZ]\d{7}[A-Za-z])(?![0-9A-Za-z])")),
+        ("cuenta", re.compile(
+            r"(?i)(?<![0-9A-Za-z])ES\d{2}(?:[ .-]?\d{4}){5}"
+            r"(?![0-9A-Za-z])")),
+    )
+    _MOTIVO_FORMA_PERSONAL = {
+        "correo": "los valores tienen forma de correo",
+        "telefono": "los valores tienen forma de teléfono",
+        "documento": (
+            "los valores tienen forma de documento de identidad"),
+        "cuenta": "los valores tienen forma de cuenta bancaria",
+    }
+
+    def _candidatas_personales_proyecto(
+        self, proyecto_id: str,
+    ) -> dict[str, str]:
+        """Motivo de candidata por nombre normalizado, sin valores.
+
+        Mira una muestra acotada de las filas ya guardadas (salidas
+        finales y última carga de cada fuente), sin ejecutar nada.
+        Solo devuelve el motivo genérico; el valor que casó nunca
+        sale de aquí (P15).
+        """
+        valores: dict[str, list[str]] = {}
+        normas: dict[str, str] = {}
+
+        def anadir_filas(filas: Any) -> None:
+            for fila in filas or []:
+                if not isinstance(fila, dict):
+                    continue
+                for nombre, valor in fila.items():
+                    if not isinstance(nombre, str) or not nombre:
+                        continue
+                    norm = normas.get(nombre)
+                    if norm is None:
+                        norm = normalizar_nombre_columna(nombre)
+                        normas[nombre] = norm
+                    if not norm:
+                        continue
+                    muestra = valores.setdefault(norm, [])
+                    if len(muestra) < 200 and valor is not None \
+                            and str(valor).strip():
+                        muestra.append(str(valor).strip())
+
+        # F8 G2 (cuello de fondo /proteccion): la muestra se lee
+        # como muestra. Antes se cargaban TODAS las filas de las
+        # salidas finales y de la última carga (100.000) para
+        # quedarse con 200 valores por columna, compitiendo en CPU
+        # con la primera pintura del dashboard. Ahora: metadatos
+        # para localizar el último resultado completado de cada
+        # salida y página acotada de filas buenas; última carga en
+        # página acotada. El motivo sigue genérico y ningún valor
+        # sale de aquí; proponer no oculta.
+        limite_muestra = 2_000
+        nodos_salida = {
+            salida.nodo_id
+            for salida in self.repo.listar_salidas(proyecto_id)}
+        vistos: set[str] = set()
+        for resultado in self.repo.listar_resultados_paso(
+                proyecto_id):
+            if resultado.nodo_id not in nodos_salida \
+                    or resultado.nodo_id in vistos \
+                    or resultado.estado != "completado":
+                continue
+            vistos.add(resultado.nodo_id)
+            anadir_filas(self.repo.filas_de_resultado_pagina(
+                resultado.id, limite_muestra))
+        for fuente in self.repo.listar_fuentes(proyecto_id):
+            ultima = self.repo.ultima_carga(fuente.id)
+            if ultima is not None:
+                anadir_filas(self.repo.filas_de_carga_pagina(
+                    ultima.id, limite_muestra, 0))
+        motivos: dict[str, str] = {}
+        for norm, muestra in valores.items():
+            if not muestra:
+                continue
+            for forma, patron in self._PATRONES_FORMA_PERSONAL:
+                casan = [v for v in muestra if patron.search(v)]
+                # Forma clara: casa en la mayoría de los valores,
+                # o algún texto libre lo lleva dentro.
+                if casan and (len(casan) * 2 >= len(muestra)
+                              or any(len(v) > 30 for v in casan)):
+                    motivos[norm] = self._MOTIVO_FORMA_PERSONAL[
+                        forma]
+                    break
+        return motivos
+
+    def estado_proteccion_proyecto(self, proyecto_id: str) -> dict:
+        """Estado real para el asistente y la tarjeta Protección.
+
+        Personales: candidatas detectadas y marcas ya confirmadas
+        con su estado propuesto/confirmado, sin ningún valor (el
+        ejemplo viaja tapado genérico, nunca un dato sembrado).
+        Llaves: solo las fuentes con llave de este proyecto.
+        Pasos aplicables: acceso y copia siempre; personales solo
+        si hay candidatas o marcas, y si no, el asistente se
+        acorta y lo declara en llano (G6-7).
+        """
+        proyecto = self._proyecto_o_error(proyecto_id)
+        guardado = self.repo.obtener_proteccion_proyecto_dashboard(
+            proyecto_id)
+        listado = self.listar_marcas_personales(proyecto_id)
+        # P5: candidatas por forma de valores o nombre sospechoso
+        # (contacto_principal con teléfonos, documento) y falsos
+        # positivos con «nombre» de negocio (nombre_producto, a
+        # desmarcar/confirmar que se puede enseñar) también se
+        # proponen; sin ellas la tarjeta decía «ninguna sin
+        # confirmar» con los teléfonos sin marcar y sin camino.
+        motivos_forma = self._candidatas_personales_proyecto(
+            proyecto_id)
+        columnas = []
+        sin_confirmar = 0
+        candidatas_sin_confirmar = 0
+        confirmadas = 0
+        for propuesta in listado["propuestas"]:
+            mando = propuesta.get("mando")
+            norm = propuesta.get("nombre_normalizado") or \
+                normalizar_nombre_columna(propuesta["columna"])
+            partes = set(norm.split("_"))
+            motivo_forma = motivos_forma.get(norm)
+            # «cliente» a secas puede traer particulares o
+            # empresas (G5 T11/T12): candidata para marcar, sin
+            # ocultarla por defecto; cliente_id no identifica.
+            es_cliente = norm in ("cliente", "clientes")
+            candidata = bool(
+                motivo_forma or es_cliente
+                or partes & self._PARTES_CANDIDATA_PERSONAL)
+            nombre_negocio = bool(
+                partes & {"nombre", "nombres", "apellidos",
+                          "apellido"}
+                and not propuesta.get("detectada"))
+            if not (propuesta.get("detectada") or candidata
+                    or nombre_negocio
+                    or mando in ("marca", "marca_corrupta")):
+                continue
+            confirmado = mando == "marca"
+            estado_actual = (
+                "personal" if propuesta.get("personal")
+                else "se_puede_ensenar")
+            if confirmado:
+                confirmadas += 1
+                estado_propuesto = estado_actual
+                declaracion = propuesta.get("declaracion")
+            elif propuesta.get("detectada") or candidata:
+                sin_confirmar += 1
+                if candidata and not propuesta.get("detectada"):
+                    candidatas_sin_confirmar += 1
+                    motivo = motivo_forma or (
+                        "puede traer particulares con nombre y "
+                        "apellidos, o empresas"
+                        if es_cliente else
+                        "su nombre puede ser de una persona")
+                    declaracion = (
+                        f"«{propuesta['columna']}» es candidata a "
+                        f"personal: {motivo}. Todavía se puede "
+                        "enseñar al exportar y compartir porque "
+                        "nadie lo ha confirmado; si lo confirmas "
+                        "como personal, se ocultará.")
+                else:
+                    declaracion = propuesta.get("declaracion")
+                estado_propuesto = "personal"
+            else:
+                # Falso positivo posible: se propone enseñar y
+                # Carmen lo confirma o lo marca personal.
+                estado_propuesto = "se_puede_ensenar"
+                declaracion = (
+                    f"«{propuesta['columna']}» lleva «nombre» "
+                    "pero parece de negocio, no de una persona: "
+                    "se propone que se pueda enseñar. Si en "
+                    "realidad identifica a personas, márcala "
+                    "como personal.")
+            columnas.append({
+                "columna": propuesta["columna"],
+                "estado_actual": estado_actual,
+                "estado_propuesto": estado_propuesto,
+                "confirmado": confirmado,
+                "candidata": bool(
+                    candidata and not confirmado
+                    and not propuesta.get("detectada")),
+                "propuesta": estado_propuesto,
+                "declaracion": declaracion,
+                "ejemplo_tapado": "••••••••",
+            })
+        llaves = [
+            fuente for fuente in
+            self.estado_llaves_fuentes()["fuentes"]
+            if fuente.get("proyecto") == proyecto.nombre]
+        hay_personales = bool(columnas)
+        pasos = ["acceso"]
+        if hay_personales:
+            pasos.append("personales")
+        pasos.append("copia")
+        corto = not hay_personales and not llaves
+        pasos_saltados = [
+            paso for paso in (guardado or {}).get(
+                "pasos_saltados") or []
+            if paso in self.PASOS_ASISTENTE_PROTECCION]
+        # P2/P10: personales ya confirmadas sin candidatas
+        # pendientes no quedan «sin revisar» aunque una pasada
+        # anterior las saltara; el estado real manda.
+        if not sin_confirmar and "personales" in pasos_saltados:
+            pasos_saltados.remove("personales")
+        asistente = {
+            "visto": guardado is not None,
+            "resultado": (guardado or {}).get("resultado"),
+            "pasos_saltados": pasos_saltados,
+            "fecha": (guardado or {}).get("fecha"),
+        }
+        try:
+            fecha_madrid = datetime.fromisoformat(
+                str(asistente["fecha"])).astimezone(
+                    ZoneInfo("Europe/Madrid")).strftime("%d/%m/%Y")
+        except (TypeError, ValueError):
+            fecha_madrid = str(asistente["fecha"])[:10]
+        asistente["declaracion"] = (
+            "Todavía no has revisado la protección de este "
+            "proyecto: el asistente salta la primera vez que "
+            "abres su Dashboard y puedes saltarlo sin castigo."
+            if not asistente["visto"] else
+            "Asistente terminado el "
+            f"{fecha_madrid}"
+            + (", con estos pasos saltados en aquella pasada: "
+               + ", ".join(
+                   {"acceso": "Acceso",
+                    "personales": "Datos personales",
+                    "copia": "Copia de seguridad"}.get(paso, paso)
+                   for paso in asistente["pasos_saltados"]) + "."
+               if asistente["pasos_saltados"] else ".")
+            if asistente["resultado"] == "completado" else
+            "Saltaste el asistente el "
+            f"{fecha_madrid}: saltarlo no confirmó nada nuevo"
+            + (f" (ya hay {confirmadas} columna(s) personal(es) "
+               "confirmada(s) de antes)"
+               if confirmadas else "")
+            + (" y quedaron sin revisar en aquella pasada: "
+               + ", ".join(
+                   {"acceso": "Acceso",
+                    "personales": "Datos personales",
+                    "copia": "Copia de seguridad"}.get(paso, paso)
+                   for paso in asistente["pasos_saltados"]) + "."
+               if asistente["pasos_saltados"] else "."))
+        return {
+            "proyecto_id": proyecto_id,
+            "proyecto": proyecto.nombre,
+            "asistente": asistente,
+            "pasos_aplicables": pasos,
+            "asistente_corto": corto,
+            "declaracion_corto": (
+                "Este proyecto no tiene columnas personales "
+                "detectadas ni fuentes con llave, así que el "
+                "asistente es corto: solo acceso y copia, sin "
+                "preguntas sin objeto."
+                if corto else
+                "Este proyecto no tiene columnas personales "
+                "detectadas, así que ese paso no aparece: el "
+                "asistente va a lo que aplica."
+                if not hay_personales else None),
+            "personales": {
+                "columnas": columnas,
+                "sin_confirmar": sin_confirmar,
+                "candidatas_sin_confirmar":
+                    candidatas_sin_confirmar,
+                "confirmadas": confirmadas,
+                "declaracion": listado["declaracion"],
+                "pendiente": (
+                    f"{sin_confirmar} columna(s) personal(es) "
+                    "sin confirmar"
+                    + (f", {candidatas_sin_confirmar} de ellas "
+                       "candidatas que todavía se pueden enseñar "
+                       "al compartir hasta que las confirmes"
+                       if candidatas_sin_confirmar else
+                       ": se ocultan al compartir por detección, "
+                       "pero nadie lo ha confirmado todavía")
+                    + ". Siguiente paso: «Revisar la protección» "
+                    "y confirmarlas."
+                    if sin_confirmar else None),
+            },
+            "llaves": {
+                "fuentes": llaves,
+                "hay_llaves": bool(llaves),
+            },
+        }
+
+    @_con_cerrojo
+    def guardar_asistente_proteccion(
+        self, proyecto_id: str, datos: Any,
+    ) -> dict:
+        """Guarda terminado/saltado del asistente (G6-1/2/3).
+
+        Solo resultado cerrado y pasos saltados cerrados; si el
+        registro no se puede apuntar, no se da por guardado y el
+        asistente seguirá pendiente en vez de fingir revisión.
+        Repetirlo actualiza la misma fila sin duplicar marcas ni
+        copias (esas viven en G1/G5).
+        """
+        self._proyecto_o_error(proyecto_id)
+        if not isinstance(datos, dict):
+            raise ValueError(
+                "El asistente tiene que decir si se terminó o se "
+                "saltó. No se ha guardado nada.")
+        resultado = datos.get("resultado")
+        if resultado not in ("completado", "saltado"):
+            raise ValueError(
+                "El asistente solo puede quedar terminado o "
+                "saltado. No se ha guardado nada.")
+        crudos = datos.get("pasos_saltados") or []
+        if not isinstance(crudos, list) or any(
+                paso not in self.PASOS_ASISTENTE_PROTECCION
+                for paso in crudos):
+            raise ValueError(
+                "Los pasos saltados solo pueden ser acceso, "
+                "personales o copia. No se ha guardado nada.")
+        pasos = [paso for paso in self.PASOS_ASISTENTE_PROTECCION
+                 if paso in crudos]
+        revisados_crudos = datos.get("pasos_revisados") or []
+        if not isinstance(revisados_crudos, list) or any(
+                paso not in self.PASOS_ASISTENTE_PROTECCION
+                for paso in revisados_crudos):
+            raise ValueError(
+                "Los pasos revisados solo pueden ser acceso, "
+                "personales o copia. No se ha guardado nada.")
+        revisados = [
+            paso for paso in self.PASOS_ASISTENTE_PROTECCION
+            if paso in revisados_crudos]
+        resultado_pasada = resultado
+        ahora = self._ahora()
+        anterior = self.repo.obtener_proteccion_proyecto_dashboard(
+            proyecto_id)
+        if anterior is None and resultado == "saltado" \
+                and not pasos:
+            pasos = list(self.PASOS_ASISTENTE_PROTECCION)
+        if anterior is not None:
+            # Corrección QA 0.11.197 P2/P10: repetir y saltar no
+            # degrada lo ya revisado. Un «saltado» posterior no
+            # borra un completado ni resucita pasos ya revisados;
+            # lo revisado en esta pasada sale de saltados y lo
+            # saltado nuevo solo se añade si no estaba revisado.
+            pasos_anteriores = [
+                paso for paso in anterior.get("pasos_saltados")
+                or [] if paso in self.PASOS_ASISTENTE_PROTECCION]
+            if resultado == "saltado":
+                resultado = anterior["resultado"]
+                pasos = [
+                    paso for paso in self.PASOS_ASISTENTE_PROTECCION
+                    if (paso in pasos_anteriores
+                        or paso in pasos)
+                    and paso not in revisados
+                    and not (
+                        anterior["resultado"] == "completado"
+                        and paso not in pasos_anteriores)]
+            else:
+                pasos = [
+                    paso for paso in pasos
+                    if paso not in revisados]
+        # Personales ya confirmadas sin candidatas pendientes no
+        # quedan «sin revisar» por saltar el paso (P2).
+        if "personales" in pasos:
+            estado = self.estado_proteccion_proyecto(proyecto_id)
+            if not estado["personales"]["sin_confirmar"]:
+                pasos.remove("personales")
+        guardado = self.repo.guardar_proteccion_proyecto_dashboard(
+            proyecto_id, resultado, pasos, ahora)
+        texto = (
+            "Asistente de protección terminado"
+            if resultado_pasada == "completado" else
+            "Asistente de protección saltado sin castigo, sin "
+            "borrar lo ya revisado antes")
+        texto += (
+            ", con pasos sin revisar: " + ", ".join(
+                {"acceso": "Acceso",
+                 "personales": "Datos personales",
+                 "copia": "Copia de seguridad"}.get(paso, paso)
+                for paso in pasos) + "."
+            if pasos else ", sin pasos saltados.")
+        try:
+            self.registrar_hecho_registro(
+                "proteccion_revisada", texto,
+                proyecto_id=proyecto_id, fecha=ahora,
+                detalle={
+                    "resultado_asistente": resultado,
+                    "pasos_saltados": ", ".join(pasos),
+                })
+        except Exception:
+            # Sin registro no se da por revisado: se restaura lo
+            # anterior o se retira la fila nueva (patrón G1).
+            with contextlib.suppress(Exception):
+                if anterior is not None:
+                    self.repo.guardar_proteccion_proyecto_dashboard(
+                        proyecto_id, anterior["resultado"],
+                        anterior.get("pasos_saltados") or [],
+                        datetime.fromisoformat(anterior["fecha"]))
+                else:
+                    with self.repo.motor.begin() as conexion:
+                        from sqlalchemy import delete as _delete
+
+                        from etlmaster.persistencia import (
+                            tabla_dashboard_proteccion_proyecto,
+                        )
+                        conexion.execute(_delete(
+                            tabla_dashboard_proteccion_proyecto
+                        ).where(
+                            tabla_dashboard_proteccion_proyecto.c
+                            .proyecto_id == proyecto_id))
+            raise ValueError(
+                "No se ha podido registrar la revisión, así que "
+                "el asistente no se ha dado por terminado ni "
+                "saltado. Vuelve a intentarlo.") from None
+        return {
+            "asistente": {
+                "visto": True,
+                "resultado": guardado["resultado"],
+                "pasos_saltados": guardado["pasos_saltados"],
+                "fecha": guardado["fecha"],
+            },
+            "declaracion": texto,
+        }
+
+    # -- Visita guiada por proyecto (F8 G5 correccion 2, P4) ----------
+    RESULTADOS_GUIA_PROYECTO = ("minimizada", "terminada")
+
+    def estado_guia_proyecto(
+        self, proyecto_id: str, paneles: list[dict] | None = None,
+    ) -> dict:
+        """Si la visita guiada ya se vio en este proyecto.
+
+        Manda la fila por proyecto; sin fila vale la bandera
+        ``primera_visita_hecha`` de cualquier panel (quien la
+        termino antes de esta version no la recibe en panel nuevo).
+        Repetirla a peticion no consulta esta memoria.
+        """
+        guardado = self.repo.obtener_guia_proyecto_dashboard(
+            proyecto_id)
+        if guardado is not None:
+            return {"hecha": True,
+                    "resultado": guardado["resultado"]}
+        for panel in paneles or []:
+            arranque = (panel.get("definicion") or {}).get(
+                "arranque") or {}
+            if arranque.get("primera_visita_hecha"):
+                return {"hecha": True, "resultado": "terminada"}
+        return {"hecha": False, "resultado": None}
+
+    def registrar_guia_proyecto(
+        self, proyecto_id: str, datos: Any,
+    ) -> dict:
+        """Recuerda minimizar/terminar la guia en este proyecto.
+
+        Solo resultado cerrado; sin registro de actividad: es
+        memoria silenciosa de primera visita, como la bandera del
+        panel. Una fila por proyecto, actualizable al repetirla.
+        """
+        self._proyecto_o_error(proyecto_id)
+        if not isinstance(datos, dict):
+            raise ValueError(
+                "La visita guiada tiene que decir si se minimizo "
+                "o se termino. No se ha guardado nada.")
+        resultado = datos.get("resultado")
+        if resultado not in self.RESULTADOS_GUIA_PROYECTO:
+            raise ValueError(
+                "La visita guiada solo puede quedar minimizada o "
+                "terminada. No se ha guardado nada.")
+        guardado = self.repo.guardar_guia_proyecto_dashboard(
+            proyecto_id, resultado, self._ahora())
+        return {"hecha": True,
+                "resultado": guardado["resultado"]}
+
+    # -- Reglas de aviso del Dashboard (F6 G1) -------------------------
+    # La regla guardada y su frase llana, sin evaluar aún (episodios
+    # en G2, editor en G3, centro en G4). D1 solo fijo: el recorte se
+    # congela al crear y mirar el panel de otra forma no lo cambia.
+    # D2 cuatro familias: umbral, variación, fuente con cadencia y
+    # entidad/ausencia. La cifra de propuesta y vista previa sale del
+    # mismo productor que pinta el panel (serie_cifra_receta), nunca
+    # de otra cuenta. Sin tocar Programar ni la alerta generada.
+
+    def _salida_para_aviso(
+        self, proyecto_id: str, salida_id: str
+    ) -> tuple[dict, dict, set[str]]:
+        """(salida con filas guardadas, perfil, columnas personales)."""
+        finales = self._salidas_finales_para_arranque(proyecto_id)
+        salida = next((s for s in finales if s["id"] == salida_id), None)
+        if salida is None:
+            raise ValueError("Esa salida no existe en este proyecto.")
+        perfil = self._perfil_de_salida(salida)
+        # La marca confirmada manda tambien en la frase del aviso
+        # (F7 G1): nombre raro marcado tapa, falso positivo
+        # desmarcado con confirmación se puede nombrar.
+        personales = self._columnas_personales_efectivas(
+            proyecto_id,
+            [str(c["nombre"]) for c in salida.get("columnas") or []])
+        return salida, perfil, personales
+
+    @staticmethod
+    def _restaurar_personales_enmascarados(
+        datos: dict, anterior: dict | None
+    ) -> dict:
+        """Editar desde el payload enmascarado no pierde el recorte.
+
+        El payload nunca lleva el valor personal (D9); si al editar
+        vuelve el marcador, se conserva el valor guardado de ese
+        filtro o entidad en vez de guardar el marcador como dato.
+        """
+        if not anterior or not isinstance(datos, dict):
+            return datos
+        datos = deepcopy(datos)
+        filtros_ant = {
+            f.get("columna"): f
+            for f in (anterior.get("recorte") or {}).get("filtros") or []
+            if isinstance(f, dict)}
+        for filtro in (datos.get("recorte") or {}).get("filtros") or []:
+            if isinstance(filtro, dict) and filtro.get("valores") == [
+                    VALOR_PERSONAL_OCULTO]:
+                guardado = filtros_ant.get(filtro.get("columna"))
+                if guardado and guardado.get("valores") is not None:
+                    filtro["valores"] = deepcopy(guardado["valores"])
+        cruce = (datos.get("recorte") or {}).get("cruce")
+        cruce_ant = (anterior.get("recorte") or {}).get("cruce") or {}
+        if isinstance(cruce, dict) and cruce_ant.get("valores") is not None \
+                and cruce.get("columna") == cruce_ant.get("columna") \
+                and (cruce.get("valores") == [VALOR_PERSONAL_OCULTO]
+                     or cruce.get("valor") == VALOR_PERSONAL_OCULTO):
+            cruce["valores"] = deepcopy(cruce_ant["valores"])
+            cruce.pop("valor", None)
+        condicion = datos.get("condicion") or {}
+        condicion_ant = anterior.get("condicion") or {}
+        if isinstance(condicion, dict) and condicion.get(
+                "entidad_valor") == VALOR_PERSONAL_OCULTO and condicion_ant.get(
+                "entidad_valor") is not None:
+            condicion["entidad_valor"] = condicion_ant["entidad_valor"]
+        return datos
+
+    def _preparar_regla_aviso(
+        self, proyecto_id: str, datos: Any,
+        anterior: dict | None = None, mirar: bool = False,
+        origen_anterior: dict | None = None,
+    ) -> tuple[dict, dict, dict, set[str]]:
+        """Valida la regla contra la salida real y congela su recorte.
+
+        El origen (panel/pieza) es procedencia, no la vigilancia
+        (D1): mirar la previa o la propuesta no exige que siga vivo,
+        y guardar una regla huérfana que ya traía ese origen lo
+        normaliza a sin panel/sin pieza en vez de bloquearla
+        (matriz G1-14). Un origen inventado nuevo al crear o al
+        editar sí se rechaza en llano.
+        """
+        if isinstance(datos, dict):
+            datos = self._restaurar_personales_enmascarados(datos, anterior)
+        regla = validar_regla(datos)
+        origen_anterior = origen_anterior or {}
+        if regla["panel_id"] == "por-defecto" or str(
+                regla["panel_id"] or "").startswith(
+                "blanco-sin-guardar-"):
+            # Panel de arranque o en blanco aún sin guardar (matriz
+            # G3-11): es origen conocido de esta casa, no inventado.
+            # El editor guarda antes el panel y manda su id real;
+            # si llega el virtual, la regla nace sin panel en vez de
+            # fallar el primer aviso de quien acaba de entrar.
+            regla["panel_id"] = None
+            regla["pieza_id"] = None
+        if regla["panel_id"]:
+            panel = self.repo.obtener_panel_dashboard(regla["panel_id"])
+            if panel is None or panel["proyecto_id"] != proyecto_id:
+                if mirar or origen_anterior.get("panel_id") == regla["panel_id"]:
+                    regla["panel_id"] = None
+                    regla["pieza_id"] = None
+                else:
+                    raise ValueError(
+                        "Ese panel no existe en este proyecto.")
+            elif regla["pieza_id"]:
+                definicion = validar_definicion(panel["definicion"])
+                ids = {p["id"] for p in definicion["piezas"]}
+                ids |= {f["id"] for f in definicion.get("filtros") or []}
+                if regla["pieza_id"] not in ids:
+                    if mirar or origen_anterior.get(
+                            "pieza_id") == regla["pieza_id"]:
+                        regla["pieza_id"] = None
+                    else:
+                        raise ValueError(
+                            "Esa pieza ya no está en el panel de origen: "
+                            "elige la cifra desde una pieza que exista o "
+                            "crea el aviso sin pieza de origen.")
+        if not regla["panel_id"]:
+            # Sin panel no hay pieza de origen que declarar.
+            regla["pieza_id"] = None
+        salida, perfil, personales = self._salida_para_aviso(
+            proyecto_id, regla["salida_id"])
+        if regla.get("titulo_cifra") and personales:
+            # El título es texto libre: si nombra a una persona de
+            # la salida, se tapa antes de guardar o enseñar la
+            # frase, también en la vista previa (matriz G1-16).
+            valores = {
+                str(fila[columna])
+                for fila in salida.get("filas") or []
+                for columna in personales
+                if fila.get(columna) is not None}
+            regla["titulo_cifra"] = tapar_valores_personales_en_texto(
+                str(regla["titulo_cifra"]), sorted(personales), valores)
+        columnas = {str(c["nombre"]): str(c["tipo"])
+                    for c in salida.get("columnas") or []}
+        receta = regla.get("receta") or {}
+        medida = receta.get("medida")
+        if medida and medida not in columnas:
+            raise ValueError(
+                f"La medida «{medida}» no está en la salida "
+                f"«{salida['nombre']}»: elige una cifra que exista.")
+        if receta.get("columna") and receta["columna"] not in columnas:
+            raise ValueError(
+                f"La columna «{receta['columna']}» no está en la "
+                f"salida «{salida['nombre']}»: elige una que exista.")
+        if medida and columnas.get(medida) not in (
+                "numero", "entero", "porcentaje", "duracion",
+                "horas_decimales", "minutos"):
+            raise ValueError(
+                f"«{medida}» no es una cifra que se pueda sumar o "
+                "promediar en esta salida: elige una medida numérica "
+                "para el aviso.")
+        for filtro in filtros_efectivos_recorte(regla):
+            if filtro["columna"] not in columnas:
+                raise ValueError(
+                    f"El recorte filtra por «{filtro['columna']}», que "
+                    f"no está en la salida «{salida['nombre']}».")
+            if filtro.get("desde") is not None or filtro.get("hasta") is not None:
+                if columnas[filtro["columna"]] not in (
+                        "numero", "entero", "porcentaje", "duracion",
+                        "horas_decimales", "minutos"):
+                    raise ValueError(
+                        f"El recorte por rango necesita una columna "
+                        f"numérica y «{filtro['columna']}» no lo es.")
+        granularidad = regla["ventana"]["granularidad"]
+        hay_temporal = bool(
+            perfil.get("temporal") or perfil.get("temporal_rota")
+            or any(tipo in ("fecha", "fecha_hora")
+                   for tipo in columnas.values()))
+        if granularidad != "total" and not hay_temporal:
+            raise ValueError(
+                "Esta salida no tiene columna de fecha: solo se puede "
+                "vigilar la cifra total, sin periodos ni seguidos. Se "
+                "declara así y no se inventa un periodo.")
+        condicion = regla["condicion"]
+        if condicion["tipo"] == "ausencia" and condicion[
+                "columna_entidad"] not in columnas:
+            raise ValueError(
+                f"La columna de entidad «{condicion['columna_entidad']}» "
+                f"no está en la salida «{salida['nombre']}».")
+        if condicion["tipo"] == "fuente":
+            con_cadencia = [
+                f for f in salida.get("fuentes_alimentadoras") or []
+                if f.get("cadencia_dias")]
+            if not con_cadencia:
+                raise ValueError(
+                    "Ninguna fuente de esta salida tiene cadencia "
+                    "declarada: sin cadencia no se inventa que va "
+                    "tarde. Declara primero cada cuánto esperas datos "
+                    "nuevos en el detalle de fuentes.")
+            pedidas = condicion.get("fuentes") or []
+            nombres = [str(f["nombre"]) for f in con_cadencia]
+            if pedidas and not set(pedidas) <= set(nombres):
+                raise ValueError(
+                    "Alguna fuente pedida no alimenta esta salida con "
+                    "cadencia declarada: elige entre las que sí.")
+            condicion["fuentes"] = pedidas or nombres
+        if receta:
+            # Agregación y formato efectivos congelados: la frase dice
+            # la cifra tal como el panel la calcula y la enseña.
+            medida_efectiva = medida or perfil.get("medida_principal") \
+                or perfil.get("medida_media")
+            if receta["rol"] in (
+                    "indicador_medida", "indicador_media",
+                    "indicador_maximo") and not medida and medida_efectiva:
+                receta["medida"] = medida_efectiva
+                medida = medida_efectiva
+            agregacion = agregacion_efectiva_receta(perfil, medida, receta)
+            if receta["rol"] == "indicador_registros":
+                agregacion = "conteo"
+            receta["agregacion"] = agregacion
+            receta["formato"] = formato_efectivo_receta(
+                perfil, medida, receta, agregacion)
+            regla = validar_regla(regla)
+        return regla, salida, perfil, personales
+
+    @staticmethod
+    def _frase_regla_segura(
+        regla: dict, personales: set[str] | None = None,
+        nombre_salida: str | None = None,
+    ) -> str:
+        """Frase llana sin filtrar valores personales (G1-16/24).
+
+        Única vía para enseñar la frase fuera del payload: error de
+        duplicada, vista previa y frase anterior al editar dicen lo
+        mismo que la lista, con el recorte personal oculto y el
+        título tapado si nombraba a la persona del recorte.
+        """
+        personales = personales or set()
+        valores: list = []
+        recortes = list((regla.get("recorte") or {}).get("filtros") or [])
+        if (regla.get("recorte") or {}).get("cruce"):
+            recortes.append(regla["recorte"]["cruce"])
+        for filtro in recortes:
+            if filtro.get("columna") in personales and filtro.get("valores"):
+                valores.extend(filtro["valores"])
+        condicion = regla.get("condicion") or {}
+        if condicion.get("tipo") == "ausencia" and condicion.get(
+                "entidad_valor") is not None and condicion.get(
+                "columna_entidad") in personales:
+            valores.append(condicion["entidad_valor"])
+        frase = frase_regla(regla, personales, nombre_salida)
+        if valores:
+            frase = tapar_valores_personales_en_texto(
+                frase, sorted(personales), valores)
+        return frase
+
+    @staticmethod
+    def _regla_guardada_validada(fila: dict, mensaje: str) -> dict:
+        """Regla guardada entera: documento y columnas mandan juntos.
+
+        Estado, urgencia, panel y versión viven en columna; si una
+        columna dice algo que no se entiende («rota»), la regla es
+        corrupta en todas las vías —previa, editar, pausar,
+        duplicada—, no solo en el listado: no se mira ni se revive
+        como si estuviera bien (matriz G1-18).
+        """
+        if fila.get("corrupta") or not isinstance(fila.get("regla"), dict) \
+                or fila.get("version_esquema") not in (None, VERSION_REGLA):
+            raise ValueError(mensaje)
+        regla = deepcopy(fila["regla"])
+        regla["panel_id"] = fila.get("panel_id")
+        regla["estado"] = fila.get("estado") or regla.get("estado")
+        regla["urgencia"] = fila.get("urgencia") or regla.get("urgencia")
+        try:
+            return validar_regla(regla)
+        except ValueError:
+            raise ValueError(mensaje) from None
+
+    def _payload_regla_aviso(
+        self, fila: dict, personales: set[str] | None = None,
+        nombre_salida: str | None = None,
+        motivo_no_vigilable: str | None = None,
+    ) -> dict:
+        """Regla lista para enseñar: frase llana y personales fuera."""
+        if fila.get("corrupta") or not isinstance(fila.get("regla"), dict) \
+                or fila.get("version_esquema") not in (None, VERSION_REGLA):
+            return {
+                "id": fila["id"],
+                "proyecto_id": fila["proyecto_id"],
+                "corrupta": True,
+                "estado": fila.get("estado"),
+                # La urgencia de columna se conserva aunque la
+                # regla ya no se pueda vigilar: una urgente
+                # huérfana impide decir «nada urgente» (QA G5 P5).
+                "urgencia": (fila.get("urgencia")
+                             if fila.get("urgencia") in (
+                                 "urgente", "menor") else None),
+                "aviso": (
+                    "Esta regla de aviso guardada no se entiende (puede "
+                    "venir de una versión que esta copia no sabe "
+                    "vigilar): no se vigila como si estuviera bien y "
+                    "el resto de reglas y el panel siguen vivos. "
+                    "Puedes borrarla."),
+                "creada_en": fila["creada_en"].isoformat(),
+                "actualizada_en": fila["actualizada_en"].isoformat(),
+            }
+        regla = deepcopy(fila["regla"])
+        # La columna manda en panel/estado/urgencia: borrar el panel
+        # deja panel_id a nulo y la regla se declara sin origen.
+        regla["panel_id"] = fila.get("panel_id")
+        regla["estado"] = fila.get("estado") or regla.get("estado")
+        regla["urgencia"] = fila.get("urgencia") or regla.get("urgencia")
+        try:
+            regla = validar_regla(regla)
+        except ValueError as error:
+            return {
+                "id": fila["id"],
+                "proyecto_id": fila["proyecto_id"],
+                "corrupta": True,
+                "estado": fila.get("estado"),
+                # La urgencia de columna se conserva aunque la
+                # regla ya no se pueda vigilar: una urgente
+                # huérfana impide decir «nada urgente» (QA G5 P5).
+                "urgencia": (fila.get("urgencia")
+                             if fila.get("urgencia") in (
+                                 "urgente", "menor") else None),
+                "aviso": (
+                    "Esta regla de aviso guardada no se entiende: "
+                    f"{error} No se vigila como si estuviera bien y el "
+                    "resto sigue vivo. Puedes borrarla."),
+                "creada_en": fila["creada_en"].isoformat(),
+                "actualizada_en": fila["actualizada_en"].isoformat(),
+            }
+        if motivo_no_vigilable:
+            # Salida o medida que ya no existe: se lista como aviso
+            # en su hueco con el motivo, no como regla sana con su
+            # frase (matriz G1-18).
+            return {
+                "id": fila["id"],
+                "proyecto_id": fila["proyecto_id"],
+                "corrupta": True,
+                "estado": fila.get("estado"),
+                # La urgencia de columna se conserva aunque la
+                # regla ya no se pueda vigilar: una urgente
+                # huérfana impide decir «nada urgente» (QA G5 P5).
+                "urgencia": (fila.get("urgencia")
+                             if fila.get("urgencia") in (
+                                 "urgente", "menor") else None),
+                "aviso": (
+                    motivo_no_vigilable
+                    + " No se vigila como si estuviera bien y el "
+                    "resto de reglas y el panel siguen vivos. "
+                    "Puedes borrarla."),
+                "creada_en": fila["creada_en"].isoformat(),
+                "actualizada_en": fila["actualizada_en"].isoformat(),
+            }
+        # Origen declarado con el panel real: pieza borrada (o
+        # panel que ya no está) se declara sin pieza/sin panel y
+        # la regla sigue vigilando su recorte fijo (G1-14); la
+        # pieza muerta no se enseña como si siguiera ahí.
+        if regla["panel_id"]:
+            panel = self.repo.obtener_panel_dashboard(regla["panel_id"])
+            if panel is None or panel["proyecto_id"] != fila["proyecto_id"]:
+                regla["panel_id"] = None
+                regla["pieza_id"] = None
+            else:
+                try:
+                    definicion = validar_definicion(panel["definicion"])
+                except ValueError:
+                    definicion = {"piezas": [], "filtros": []}
+                ids = {pieza["id"] for pieza in definicion["piezas"]}
+                ids |= {f["id"] for f in definicion.get("filtros") or []}
+                if regla["pieza_id"] and regla["pieza_id"] not in ids:
+                    regla["pieza_id"] = None
+                cruce = regla["recorte"].get("cruce") or {}
+                if cruce.get("pieza_id") and cruce["pieza_id"] not in ids:
+                    cruce.pop("pieza_id", None)
+        else:
+            regla["pieza_id"] = None
+        if personales is None:
+            personales = set()
+        valores_personales: list[Any] = []
+        recortes = list(regla["recorte"]["filtros"])
+        if regla["recorte"].get("cruce"):
+            recortes.append(regla["recorte"]["cruce"])
+        for filtro in recortes:
+            if filtro["columna"] in personales and filtro.get("valores"):
+                valores_personales.extend(filtro["valores"])
+                filtro["valores"] = [VALOR_PERSONAL_OCULTO]
+        condicion = regla["condicion"]
+        if condicion["tipo"] == "ausencia" and condicion.get(
+                "entidad_valor") is not None and condicion[
+                "columna_entidad"] in personales:
+            valores_personales.append(condicion["entidad_valor"])
+            condicion["entidad_valor"] = VALOR_PERSONAL_OCULTO
+        frase = frase_regla(regla, personales, nombre_salida)
+        if valores_personales:
+            frase = tapar_valores_personales_en_texto(
+                frase, sorted(personales), valores_personales)
+            if regla.get("titulo_cifra"):
+                regla["titulo_cifra"] = tapar_valores_personales_en_texto(
+                    str(regla["titulo_cifra"]), sorted(personales),
+                    valores_personales)
+        sin_panel = not regla["panel_id"]
+        sin_pieza = not regla["pieza_id"]
+        return {
+            "id": fila["id"],
+            "proyecto_id": fila["proyecto_id"],
+            "corrupta": False,
+            "regla": regla,
+            "frase": frase,
+            "estado": regla["estado"],
+            "urgencia": regla["urgencia"],
+            "silencio": regla.get("silencio"),
+            # G5-8: el silencio que ordena el chip es del proyecto
+            # y es la misma verdad en editor y centro, también en
+            # la fila de la regla: declarar aquí el guardado en la
+            # regla al crearla dejaba dos verdades en la misma
+            # pantalla tras cambiar el del proyecto (QA G5 P8).
+            # El guardado en la regla (G3-10) sigue en "silencio".
+            "silencio_declarado": texto_silencio(
+                self._silencio_proyecto(fila["proyecto_id"])["silencio"]),
+            **self._silencio_proyecto_payload(fila["proyecto_id"]),
+            "urgencia_declarada": (
+                "Urgente: subirá al aviso aunque sea hora de silencio."
+                if regla["urgencia"] == "urgente" else
+                "Menor: irá al resumen de lo menor."
+                + ("" if regla.get("urgencia_elegida") else
+                   " Es la propuesta por defecto; puedes marcarla urgente.")),
+            "origen": {
+                "panel_id": regla["panel_id"],
+                "pieza_id": regla["pieza_id"],
+                "sin_panel_de_origen": sin_panel,
+                "sin_pieza_de_origen": sin_pieza,
+                "declaracion": (
+                    "Sin panel de origen: sigue vigilando su cifra con "
+                    "el recorte fijo que se declaró al crearla."
+                    if sin_panel else
+                    "Sin pieza de origen: sigue vigilando su cifra con "
+                    "el recorte fijo que se declaró al crearla."
+                    if sin_pieza else
+                    "Nació de una pieza de un panel; su recorte quedó "
+                    "fijo al crearla y mirar el panel de otra forma no "
+                    "lo cambia."),
+            },
+            "creada_en": fila["creada_en"].isoformat(),
+            "actualizada_en": fila["actualizada_en"].isoformat(),
+        }
+
+    @staticmethod
+    def _motivo_no_vigilable(fila: dict, salidas: dict) -> str | None:
+        """Por qué una regla guardada ya no se puede vigilar (G1-18).
+
+        La salida que vigilaba ya no existe en el proyecto, o la
+        medida/columna de su cifra, de su recorte o de su entidad
+        ya no está en esa salida: listarla sana con su frase sería
+        fingir una vigilancia que no puede ocurrir.
+        """
+        documento = fila.get("regla")
+        if not isinstance(documento, dict):
+            return None  # corrupta por documento: ya se lista así
+        salida = salidas.get(fila.get("salida_id"))
+        if salida is None:
+            return (
+                "Esta regla de aviso vigilaba una salida que ya no "
+                "existe en este proyecto: no se puede vigilar su "
+                "cifra.")
+        if documento.get("salida_id") != fila.get("salida_id"):
+            return (
+                "Esta regla de aviso guardada no se entiende: la "
+                "salida que dice vigilar no es la que tiene guardada.")
+        columnas = {c.nombre for c in salida.esquema}
+        receta = documento.get("receta")
+        if isinstance(receta, dict):
+            for clave, que in (("medida", "La medida"),
+                               ("columna", "La columna de la cifra")):
+                nombre = receta.get(clave)
+                if isinstance(nombre, str) and nombre not in columnas:
+                    return (
+                        f"{que} «{nombre}» que vigilaba este aviso ya "
+                        f"no está en la salida «{salida.nombre}»: no "
+                        "se puede vigilar su cifra.")
+        recorte = documento.get("recorte")
+        if isinstance(recorte, dict):
+            filtros = list(recorte.get("filtros") or [])
+            if isinstance(recorte.get("cruce"), dict):
+                filtros.append(recorte["cruce"])
+            for filtro in filtros:
+                if isinstance(filtro, dict) and isinstance(
+                        filtro.get("columna"), str) and filtro[
+                        "columna"] not in columnas:
+                    return (
+                        "El recorte de este aviso filtra por "
+                        f"«{filtro['columna']}», que ya no está en la "
+                        f"salida «{salida.nombre}»: no se puede "
+                        "vigilar su cifra.")
+        condicion = documento.get("condicion")
+        if isinstance(condicion, dict) and isinstance(
+                condicion.get("columna_entidad"), str) and condicion[
+                "columna_entidad"] not in columnas:
+            return (
+                "La columna de entidad "
+                f"«{condicion['columna_entidad']}» de este aviso ya "
+                f"no está en la salida «{salida.nombre}»: no se "
+                "puede vigilar su cifra.")
+        return None
+
+    def _comprobar_regla_vigilable(
+        self, proyecto_id: str, fila: dict,
+    ) -> None:
+        """Editar o pausar/reactivar no revive una no vigilable."""
+        salidas = {
+            s.id: s for s in self.repo.listar_salidas(proyecto_id)}
+        motivo = self._motivo_no_vigilable(fila, salidas)
+        if motivo:
+            raise ValueError(motivo + " Bórrala y crea una nueva.")
+
+    def _contexto_personales_reglas(
+        self, proyecto_id: str, filas: list[dict]
+    ) -> dict[str, tuple[set[str], str | None, str | None]]:
+        """Personales y motivo de no vigilable por regla guardada."""
+        contexto: dict[str, tuple[set[str], str | None, str | None]] = {}
+        salidas = {
+            s.id: s for s in self.repo.listar_salidas(proyecto_id)}
+        for fila in filas:
+            salida = salidas.get(fila.get("salida_id"))
+            if salida is None:
+                personales: set[str] = set()
+            else:
+                nombres = [c.nombre for c in salida.esquema]
+                personales = self._columnas_personales_efectivas(
+                    proyecto_id, nombres)
+            contexto[fila["id"]] = (
+                personales, None,
+                self._motivo_no_vigilable(fila, salidas))
+        return contexto
+
+    def listar_reglas_aviso(self, proyecto_id: str) -> list[dict]:
+        """Reglas de aviso del proyecto con su frase; corrupta en su hueco."""
+        self._proyecto_o_error(proyecto_id)
+        filas = self.repo.listar_reglas_aviso_dashboard(proyecto_id)
+        contexto = self._contexto_personales_reglas(proyecto_id, filas)
+        comprobaciones = {
+            c["regla_id"]: self._payload_comprobacion_aviso(c)
+            for c in self.repo.listar_comprobaciones_aviso_dashboard(
+                proyecto_id)}
+        abiertos = {
+            e["regla_id"]
+            for e in self.repo.listar_episodios_aviso_dashboard(proyecto_id)
+            if e["estado"] == "abierto"}
+        payloads = []
+        for fila in filas:
+            payload = self._payload_regla_aviso(
+                fila, *contexto.get(fila["id"], (set(), None, None)))
+            payload["ultima_comprobacion"] = comprobaciones.get(fila["id"])
+            # «Pasando ahora» es el episodio abierto (G2), no una
+            # cuenta nueva del editor (matriz G3-13).
+            payload["pasando_ahora"] = fila["id"] in abiertos
+            payloads.append(payload)
+        return payloads
+
+    def _regla_aviso_o_error(self, proyecto_id: str, regla_id: str) -> dict:
+        self._proyecto_o_error(proyecto_id)
+        fila = self.repo.obtener_regla_aviso_dashboard(regla_id)
+        if fila is None or fila["proyecto_id"] != proyecto_id:
+            raise ValueError("Esa regla de aviso no existe en este proyecto.")
+        return fila
+
+    def obtener_regla_aviso(self, proyecto_id: str, regla_id: str) -> dict:
+        """Una regla de aviso con su frase, sin valores personales."""
+        fila = self._regla_aviso_o_error(proyecto_id, regla_id)
+        contexto = self._contexto_personales_reglas(proyecto_id, [fila])
+        payload = self._payload_regla_aviso(
+            fila, *contexto.get(fila["id"], (set(), None, None)))
+        comprobaciones = {
+            c["regla_id"]: self._payload_comprobacion_aviso(c)
+            for c in self.repo.listar_comprobaciones_aviso_dashboard(
+                proyecto_id)}
+        payload["ultima_comprobacion"] = comprobaciones.get(regla_id)
+        payload["pasando_ahora"] = any(
+            e["estado"] == "abierto"
+            for e in self.repo.listar_episodios_aviso_dashboard(
+                proyecto_id, regla_id))
+        return payload
+
+    def _comprobar_duplicada_y_limite(
+        self, proyecto_id: str, regla: dict,
+        confirmar_duplicada: bool, excluir_id: str | None = None,
+        personales: set[str] | None = None,
+    ) -> None:
+        filas = self.repo.listar_reglas_aviso_dashboard(proyecto_id)
+        nucleo = nucleo_regla(regla)
+        for fila in filas:
+            if fila["id"] == excluir_id:
+                continue
+            try:
+                existente = self._regla_guardada_validada(
+                    fila, "corrupta")
+            except ValueError:
+                continue
+            if nucleo_regla(existente) == nucleo and not confirmar_duplicada:
+                raise ValueError(
+                    "Ya existe un aviso igual: «"
+                    + self._frase_regla_segura(existente, personales)
+                    + "» No se ha creado una gemela. Cambia la cifra o "
+                    "abre el aviso que ya existe para ajustarlo.")
+        if regla["estado"] == "activa":
+            activas = sum(
+                1 for fila in filas
+                if fila.get("estado") == "activa"
+                and fila["id"] != excluir_id)
+            if activas >= MAX_REGLAS_ACTIVAS_PROYECTO:
+                raise ValueError(
+                    f"Este proyecto ya tiene {MAX_REGLAS_ACTIVAS_PROYECTO} "
+                    "avisos activos, el máximo declarado: pausa o borra "
+                    "alguno antes de activar otro. No se ha guardado nada.")
+
+    def crear_regla_aviso(
+        self, proyecto_id: str, datos: dict,
+        confirmar_duplicada: bool = False,
+    ) -> dict:
+        """Crea la regla con su recorte fijo y la comprueba al crear.
+
+        Momento perezoso D3: si con los datos de hoy ya está
+        pasando, el episodio se abre ahora con su fecha real; si
+        no, la comprobación queda fechada como «mirado, no pasa».
+        """
+        self._proyecto_o_error(proyecto_id)
+        regla, salida, _perfil, personales = self._preparar_regla_aviso(
+            proyecto_id, datos)
+        self._comprobar_duplicada_y_limite(
+            proyecto_id, regla, confirmar_duplicada, personales=personales)
+        ahora = self._ahora()
+        fila = {
+            "id": uuid.uuid4().hex,
+            "proyecto_id": proyecto_id,
+            "panel_id": regla["panel_id"],
+            "salida_id": regla["salida_id"],
+            "estado": regla["estado"],
+            "urgencia": regla["urgencia"],
+            "regla": regla,
+            "version_esquema": VERSION_REGLA,
+            "creada_en": ahora,
+            "actualizada_en": ahora,
+            "orden": 0,
+        }
+        self.repo.guardar_regla_aviso_dashboard(fila)
+        try:
+            self._registrar_evento_aviso(
+                proyecto_id, "regla_creada",
+                "Aviso creado: «"
+                + self._frase_regla_segura(
+                    regla, personales, salida["nombre"])
+                + "» Se comprobará cuando lleguen datos nuevos "
+                "o al entrar; con ETLMaster cerrado no avisa.",
+                fecha=ahora, regla_id=fila["id"],
+                detalle={
+                    "frase": self._frase_regla_segura(
+                        regla, personales, salida["nombre"]),
+                    "urgencia": regla["urgencia"],
+                    "estado": regla["estado"],
+                })
+        except _ErrorRegistroAviso:
+            # Sin registro no se finge creada (G6-13): se retira
+            # la regla recién guardada y se dice en llano.
+            with contextlib.suppress(Exception):
+                self.repo.borrar_regla_aviso_dashboard(fila["id"])
+            raise
+        if isinstance(datos, dict) and "silencio" in datos:
+            # El editor recoge el silencio del proyecto (G5-8):
+            # guardarlo con la regla lo deja como verdad única
+            # para editor y centro. Sin decirlo, no se toca.
+            self.repo.guardar_preferencia_aviso_dashboard(
+                proyecto_id, regla.get("silencio"), ahora)
+        guardada = self.repo.obtener_regla_aviso_dashboard(fila["id"])
+        payload = self._payload_regla_aviso(
+            guardada, personales, salida["nombre"])
+        evaluacion = self.evaluar_avisos_dashboard(
+            proyecto_id, "al crear el aviso", regla_id=fila["id"])
+        payload["evaluacion"] = evaluacion
+        comprobacion = (evaluacion["comprobaciones"] or [{}])[0]
+        resultado = comprobacion.get("resultado")
+        if resultado == "pasa":
+            veredicto = "creado: con los datos de hoy ya está pasando"
+        elif resultado == "no_pasa":
+            veredicto = "creado: hoy no pasa"
+        elif resultado == "pausada":
+            veredicto = "creado pausado: no se comprueba hasta reactivarlo"
+        else:
+            veredicto = (
+                "creado, pero hoy no se ha podido comprobar: "
+                + str(comprobacion.get("motivo") or ""))
+        payload["declaracion"] = (
+            f"Aviso {veredicto}. Recorte fijo declarado en su frase. "
+            "Se comprobará cuando lleguen datos nuevos o al entrar; "
+            "con ETLMaster cerrado no avisa.")
+        payload["ultima_comprobacion"] = comprobacion or None
+        payload["pasando_ahora"] = resultado == "pasa"
+        return payload
+
+    def editar_regla_aviso(
+        self, proyecto_id: str, regla_id: str, datos: dict,
+        confirmar_duplicada: bool = False,
+    ) -> dict:
+        """Edita conservando el identificador y declarando el cambio."""
+        fila = self._regla_aviso_o_error(proyecto_id, regla_id)
+        anterior = self._regla_guardada_validada(
+            fila,
+            "Esa regla de aviso guardada no se entiende y no se "
+            "puede editar: bórrala y crea una nueva.")
+        self._comprobar_regla_vigilable(proyecto_id, fila)
+        documento = fila["regla"] if isinstance(fila.get("regla"), dict) else {}
+        regla, salida, _perfil, personales = self._preparar_regla_aviso(
+            proyecto_id, datos, anterior=anterior,
+            origen_anterior={
+                "panel_id": documento.get("panel_id"),
+                "pieza_id": documento.get("pieza_id")})
+        if not (isinstance(datos, dict) and datos.get("estado") is not None):
+            # Editar sin decir estado conserva el que la regla ya
+            # tenía: ajustar una pausada no la reactiva en silencio
+            # (matriz G1-12). Estado dicho expresamente se respeta
+            # y se declara abajo.
+            regla["estado"] = anterior["estado"]
+        self._comprobar_duplicada_y_limite(
+            proyecto_id, regla, confirmar_duplicada, excluir_id=regla_id,
+            personales=personales)
+        frase_anterior = self._frase_regla_segura(
+            anterior, personales, salida["nombre"])
+        fila_actualizada = {
+            **fila,
+            "panel_id": regla["panel_id"],
+            "salida_id": regla["salida_id"],
+            "estado": regla["estado"],
+            "urgencia": regla["urgencia"],
+            "regla": regla,
+            "actualizada_en": self._ahora(),
+        }
+        self.repo.guardar_regla_aviso_dashboard(fila_actualizada)
+        try:
+            self._registrar_evento_aviso(
+                proyecto_id, "regla_ajustada",
+                "Aviso ajustado: antes «" + frase_anterior
+                + "» ahora «"
+                + self._frase_regla_segura(
+                    regla, personales, salida["nombre"])
+                + "» La frase de los episodios pasados no se "
+                "reescribe.",
+                regla_id=regla_id,
+                detalle={
+                    "frase_antes": frase_anterior,
+                    "frase_despues": self._frase_regla_segura(
+                        regla, personales, salida["nombre"]),
+                    "umbral_antes": (
+                        anterior["condicion"].get("umbral")
+                        if isinstance(anterior.get("condicion"), dict)
+                        else None),
+                    "umbral_despues": regla["condicion"].get("umbral"),
+                    "estado_antes": anterior["estado"],
+                    "estado_despues": regla["estado"],
+                })
+        except _ErrorRegistroAviso:
+            with contextlib.suppress(Exception):
+                self.repo.guardar_regla_aviso_dashboard(fila)
+            raise
+        if isinstance(datos, dict) and "silencio" in datos:
+            self.repo.guardar_preferencia_aviso_dashboard(
+                proyecto_id, regla.get("silencio"), self._ahora())
+        guardada = self.repo.obtener_regla_aviso_dashboard(regla_id)
+        payload = self._payload_regla_aviso(
+            guardada, personales, salida["nombre"])
+        payload["frase_anterior"] = frase_anterior
+        cambio = (
+            "Sin cambio en la frase del aviso."
+            if frase_anterior == payload["frase"] else
+            f"Antes: «{frase_anterior}» Ahora: «{payload['frase']}»")
+        if anterior["estado"] == "pausada" and regla["estado"] == "activa":
+            cambio += (
+                " Estaba pausada y queda reactivada: se comprobará "
+                "cuando lleguen datos nuevos o al entrar.")
+        elif anterior["estado"] == "activa" and regla["estado"] == "pausada":
+            cambio += (
+                " Queda pausada: no se comprobará hasta reactivarla.")
+        elif regla["estado"] == "pausada":
+            cambio += (
+                " Sigue pausada: editarla no la reactiva y no se "
+                "comprobará hasta reactivarla.")
+        evaluacion = self.evaluar_avisos_dashboard(
+            proyecto_id, "al ajustar el aviso", regla_id=regla_id,
+            sin_histeresis=nucleo_regla(anterior) != nucleo_regla(regla))
+        payload["evaluacion"] = evaluacion
+        comprobacion = (evaluacion["comprobaciones"] or [{}])[0]
+        payload["ultima_comprobacion"] = comprobacion or None
+        if regla["estado"] == "activa":
+            cambio += " Comprobado al ajustar: " + str(
+                comprobacion.get("motivo") or "")
+        payload["cambio_declarado"] = cambio
+        payload["pasando_ahora"] = any(
+            e["estado"] == "abierto"
+            for e in self.repo.listar_episodios_aviso_dashboard(
+                proyecto_id, regla_id))
+        return payload
+
+    def cambiar_estado_regla_aviso(
+        self, proyecto_id: str, regla_id: str, estado: str
+    ) -> dict:
+        """Pausa o reactiva; reactivar comprueba al momento (D3)."""
+        if estado not in ("activa", "pausada"):
+            raise ValueError("El estado del aviso tiene que ser activa o pausada.")
+        fila = self._regla_aviso_o_error(proyecto_id, regla_id)
+        regla = self._regla_guardada_validada(
+            fila,
+            "Esa regla de aviso guardada no se entiende: bórrala "
+            "y crea una nueva.")
+        self._comprobar_regla_vigilable(proyecto_id, fila)
+        if not regla["panel_id"]:
+            regla["pieza_id"] = None
+        regla["estado"] = estado
+        if estado == "activa":
+            self._comprobar_duplicada_y_limite(
+                proyecto_id, regla, True, excluir_id=regla_id)
+        estado_anterior = fila.get("estado") or regla["estado"]
+        fila_anterior = deepcopy(fila)
+        fila = {**fila, "estado": estado, "regla": regla,
+                "actualizada_en": self._ahora()}
+        self.repo.guardar_regla_aviso_dashboard(fila)
+        if estado != estado_anterior:
+            personales_estado = self._contexto_personales_reglas(
+                proyecto_id, [fila]).get(
+                    regla_id, (set(), None, None))[0]
+            frase_estado = self._frase_regla_segura(
+                regla, personales_estado)
+            try:
+                self._registrar_evento_aviso(
+                    proyecto_id,
+                    "regla_pausada" if estado == "pausada"
+                    else "regla_reactivada",
+                    ("Aviso pausado: «" if estado == "pausada"
+                     else "Aviso reactivado: «")
+                    + frase_estado
+                    + ("» No se comprobará hasta reactivarlo."
+                       if estado == "pausada" else
+                       "» Se comprueba al momento."),
+                    regla_id=regla_id,
+                    detalle={"estado_antes": estado_anterior,
+                             "estado_despues": estado,
+                             "frase": frase_estado})
+            except _ErrorRegistroAviso:
+                with contextlib.suppress(Exception):
+                    self.repo.guardar_regla_aviso_dashboard(
+                        fila_anterior)
+                raise
+        if estado == "pausada":
+            abiertos = [
+                e for e in self.repo.listar_episodios_aviso_dashboard(
+                    proyecto_id, regla_id)
+                if e["estado"] == "abierto"]
+            payload = self.obtener_regla_aviso(proyecto_id, regla_id)
+            payload["declaracion"] = (
+                "Aviso pausado: no se comprobará hasta reactivarlo."
+                + (" El aviso abierto queda declarado pausado, sin "
+                   "resolverse en silencio."
+                   if abiertos else ""))
+            return payload
+        evaluacion = self.evaluar_avisos_dashboard(
+            proyecto_id, "al reactivar el aviso", regla_id=regla_id)
+        payload = self.obtener_regla_aviso(proyecto_id, regla_id)
+        payload["evaluacion"] = evaluacion
+        comprobacion = (evaluacion["comprobaciones"] or [{}])[0]
+        payload["declaracion"] = (
+            "Aviso reactivado y comprobado al momento: "
+            + str(comprobacion.get("motivo") or "")
+            + " Se seguirá comprobando cuando lleguen datos nuevos "
+            "o al entrar; con ETLMaster cerrado no avisa.")
+        return payload
+
+    def borrar_regla_aviso(
+        self, proyecto_id: str, regla_id: str, confirmar: bool = False
+    ) -> dict:
+        """Borra solo con confirmación; no borra reglas vecinas."""
+        fila = self._regla_aviso_o_error(proyecto_id, regla_id)
+        if not confirmar:
+            raise ValueError(
+                "Borrar un aviso pide confirmación expresa: confirma "
+                "para borrar solo esta regla; las demás no se tocan.")
+        payload = self.obtener_regla_aviso(proyecto_id, regla_id)
+        episodios = self.repo.listar_episodios_aviso_dashboard(
+            proyecto_id, regla_id)
+        comprobaciones = [
+            c for c in self.repo.listar_comprobaciones_aviso_dashboard(
+                proyecto_id) if c["regla_id"] == regla_id]
+        # Deshacer inmediato (matriz G3-14/G4-14): la regla entera
+        # con sus episodios y su última comprobación queda en
+        # memoria del servicio, sin viajar al cliente (su recorte
+        # puede ser personal, D9), para que deshacer deje chip,
+        # centro y episodio como estaban: mismo episodio visto o
+        # pospuesto y mismo «desde cuándo», no uno nuevo sin ver.
+        # Solo se guarda el último borrado de cada proyecto.
+        token = uuid.uuid4().hex
+        self._avisos_borrados_deshacer = {
+            clave: valor
+            for clave, valor in self._avisos_borrados_deshacer.items()
+            if valor["proyecto_id"] != proyecto_id}
+        self._avisos_borrados_deshacer[token] = {
+            "proyecto_id": proyecto_id,
+            "fila": deepcopy(fila),
+            "episodios": deepcopy(episodios),
+            "comprobaciones": deepcopy(comprobaciones),
+            "frase": payload.get("frase"),
+        }
+        self.repo.borrar_regla_aviso_dashboard(regla_id)
+        # La historia queda declarada como de regla borrada
+        # (G6-11): los episodios se van con la regla, pero sus
+        # eventos con la frase y la cifra de entonces quedan en
+        # el histórico hasta la purga de retención. Si el registro
+        # falla, el borrado no se da por hecho (G6-13): la regla
+        # vuelve entera desde la foto de deshacer.
+        try:
+            self._registrar_evento_aviso(
+                proyecto_id, "regla_borrada",
+                "Aviso borrado: «"
+                + str(payload.get("frase") or "un aviso vigilado")
+                + f"» Se borró con sus {len(episodios)} episodios; "
+                "su historia queda en el histórico declarada como "
+                "de regla borrada hasta la purga de "
+                f"{RETENCION_HISTORICO_MESES} meses. Las demás "
+                "reglas no se han tocado.",
+                regla_id=regla_id,
+                detalle={"frase": payload.get("frase"),
+                         "episodios_borrados": len(episodios)})
+        except _ErrorRegistroAviso:
+            self._avisos_borrados_deshacer.pop(token, None)
+            with contextlib.suppress(Exception):
+                self.repo.guardar_regla_aviso_dashboard(
+                    deepcopy(fila))
+                for episodio in episodios:
+                    self.repo.guardar_episodio_aviso_dashboard(
+                        deepcopy(episodio))
+                for comprobacion in comprobaciones:
+                    self.repo.guardar_comprobacion_aviso_dashboard(
+                        deepcopy(comprobacion))
+            raise
+        return {
+            "borrada": True,
+            "id": regla_id,
+            "frase": payload.get("frase"),
+            "deshacer_token": token,
+            "declaracion": (
+                "Aviso borrado"
+                + (f" con sus {len(episodios)} episodios"
+                   if episodios else "")
+                + ". Las demás reglas del proyecto no se han tocado. "
+                "Puedes deshacerlo ahora mismo y volverá tal cual "
+                "estaba, con sus episodios (visto o pospuesto y "
+                "«desde cuándo» incluidos); si no lo deshaces, "
+                "los episodios se borran con el aviso y su "
+                "historia queda en el histórico declarada como "
+                "de regla borrada."),
+        }
+
+    def deshacer_borrado_regla_aviso(
+        self, proyecto_id: str, token: str
+    ) -> dict:
+        """Restaura el aviso recién borrado tal cual estaba (G4-14).
+
+        Misma regla, mismos episodios (visto/pospuesto y «desde
+        cuándo» incluidos) y misma última comprobación: deshacer
+        deja chip, centro y episodio como estaban, sin recrear un
+        episodio nuevo sin ver ni reevaluar en silencio. Se
+        comprobará en el próximo momento declarado (al entrar,
+        con datos nuevos o al abrir el centro).
+        """
+        self._proyecto_o_error(proyecto_id)
+        # El deshacer es de su proyecto (QA G4 P14): pedirlo desde
+        # otro no lo ofrece ni lo consume; queda para volver al
+        # proyecto donde se borró.
+        guardado = self._avisos_borrados_deshacer.get(token)
+        if guardado is None or guardado["proyecto_id"] != proyecto_id \
+                or not isinstance(guardado.get("fila"), dict):
+            raise ValueError(
+                "Ya no se puede deshacer ese borrado: vuelve a crear "
+                "el aviso desde su indicador.")
+        self._avisos_borrados_deshacer.pop(token, None)
+        fila = guardado["fila"]
+        if self.repo.obtener_regla_aviso_dashboard(fila["id"]) is not None:
+            raise ValueError(
+                "Ese aviso ya existe otra vez: no se ha restaurado "
+                "nada encima de él.")
+        self.repo.guardar_regla_aviso_dashboard(deepcopy(fila))
+        for episodio in guardado.get("episodios") or []:
+            self.repo.guardar_episodio_aviso_dashboard(
+                deepcopy(episodio))
+        for comprobacion in guardado.get("comprobaciones") or []:
+            self.repo.guardar_comprobacion_aviso_dashboard(
+                deepcopy(comprobacion))
+        try:
+            self._registrar_evento_aviso(
+                proyecto_id, "borrado_deshacho",
+                "Borrado de aviso deshecho: «"
+                + str(guardado.get("frase") or "un aviso vigilado")
+                + "» vuelve tal cual estaba, con sus episodios; el "
+                "borrado y su deshacer quedan en el histórico sin "
+                "reescribir el pasado.",
+                regla_id=fila["id"],
+                detalle={"frase": guardado.get("frase")})
+        except _ErrorRegistroAviso:
+            # Sin registro no se finge deshecho (G6-13): la regla
+            # restaurada se vuelve a borrar y el token vuelve a
+            # su sitio para reintentar el deshacer.
+            with contextlib.suppress(Exception):
+                self.repo.borrar_regla_aviso_dashboard(fila["id"])
+            self._avisos_borrados_deshacer[token] = guardado
+            raise
+        vuelta = self.obtener_regla_aviso(proyecto_id, fila["id"])
+        vuelta["declaracion"] = (
+            "Borrado deshecho: el aviso vuelve tal cual estaba, con "
+            "sus episodios y su «desde cuándo»; si estaba visto o "
+            "pospuesto, sigue visto o pospuesto y la cuenta de la "
+            "barra queda como estaba. Se comprobará al entrar, con "
+            "datos nuevos o al abrir el centro de avisos.")
+        return vuelta
+
+    def contexto_editor_aviso(self, proyecto_id: str, datos: dict) -> dict:
+        """Lo que el editor A necesita sin calcular en el cliente.
+
+        Columnas de entidad candidatas (con su marca personal, sin
+        valores), fuentes alimentadoras con su cadencia declarada y
+        las reglas ya creadas sobre esta misma cifra y recorte fijo
+        (matriz G3-13), para listarlas y avisar de duplicada
+        (G3-15) sin mezclar otras cifras ni proyectos. Pedirlo no
+        crea ni modifica reglas ni episodios.
+        """
+        self._proyecto_o_error(proyecto_id)
+        if not isinstance(datos, dict):
+            raise ValueError(
+                "El editor tiene que decir qué cifra se quiere vigilar.")
+        if datos.get("regla_id"):
+            # Ajustar desde el centro: emparejar con el recorte
+            # real guardado, no con el tapado que viaja (G4-17);
+            # lo devuelto sigue tapado.
+            fila = self._regla_aviso_o_error(
+                proyecto_id, str(datos["regla_id"]))
+            anterior = self._regla_guardada_validada(
+                fila,
+                "Esa regla de aviso guardada no se entiende: no se "
+                "puede abrir su editor.")
+            datos = {**datos,
+                     "salida_id": anterior["salida_id"],
+                     "receta": anterior.get("receta"),
+                     "recorte": deepcopy(anterior.get("recorte")
+                                         or {"filtros": []})}
+        salida, _perfil, personales = self._salida_para_aviso(
+            proyecto_id, datos.get("salida_id"))
+        columnas = [
+            {"nombre": str(c["nombre"]), "tipo": str(c["tipo"]),
+             "personal": str(c["nombre"]) in personales}
+            for c in salida.get("columnas") or []
+            if str(c["tipo"]) in (
+                "texto", "email", "telefono", "si_no", "entero", "url")]
+        fuentes = [
+            {"nombre": str(f.get("nombre") or "Fuente"),
+             "cadencia_dias": f.get("cadencia_dias")}
+            for f in salida.get("fuentes_alimentadoras") or []]
+        # Reglas de esta cifra: misma salida y, si hay receta, mismo
+        # núcleo de cifra+recorte que la regla de trabajo (la
+        # condición y la ventana pueden variar: son los avisos de
+        # esta cifra, no solo el idéntico). Sin receta (fuente) se
+        # listan los avisos de fuente de esta salida.
+        trabajo = None
+        if datos.get("receta"):
+            trabajo = {
+                "salida_id": datos.get("salida_id"),
+                "panel_id": datos.get("panel_id"),
+                "pieza_id": datos.get("pieza_id"),
+                "titulo_cifra": datos.get("titulo_cifra"),
+                "receta": datos.get("receta"),
+                "recorte": datos.get("recorte") or {"filtros": []},
+                "ventana": {"granularidad": "dia"},
+                "condicion": {"tipo": "umbral", "comparador": "menor",
+                              "umbral": 1, "persistencia": 1},
+            }
+            regla_trabajo, _s, _p, _pers = self._preparar_regla_aviso(
+                proyecto_id, trabajo, mirar=True)
+            nucleo_trabajo = nucleo_regla(regla_trabajo)
+        # Emparejar con la regla guardada entera, no con el payload
+        # enmascarado: con recorte personal el payload dice «(dato
+        # personal oculto)» y nunca cuadraría con el recorte real de
+        # trabajo, así que la lista salía vacía aunque la regla
+        # existiera y pasara (matriz G3-13). Lo que se devuelve sigue
+        # siendo el payload tapado de siempre (G3-19).
+        reales = {}
+        for fila in self.repo.listar_reglas_aviso_dashboard(
+                proyecto_id):
+            try:
+                reales[fila["id"]] = self._regla_guardada_validada(
+                    fila, "corrupta")
+            except ValueError:
+                continue
+        reglas = []
+        for payload in self.listar_reglas_aviso(proyecto_id):
+            if payload.get("corrupta"):
+                continue
+            regla = reales.get(payload["id"])
+            if regla is None:
+                continue
+            if regla["salida_id"] != datos.get("salida_id"):
+                continue
+            if trabajo is None:
+                if regla["condicion"]["tipo"] != "fuente":
+                    continue
+            elif regla["condicion"]["tipo"] == "fuente":
+                continue
+            else:
+                nucleo = nucleo_regla(regla)
+                # Misma cifra = mismo rol y misma medida/columna; el
+                # formato o la agregación por defecto no crean otra
+                # cifra distinta a ojos de quien mira el indicador.
+                clave = lambda r: (r.get("rol"), r.get("medida"),
+                                   r.get("columna"))
+                if (clave(nucleo["receta"]) != clave(nucleo_trabajo["receta"])
+                        or nucleo["recorte"] != nucleo_trabajo["recorte"]):
+                    continue
+            reglas.append(payload)
+        return {
+            "salida_id": datos.get("salida_id"),
+            "salida_nombre": salida["nombre"],
+            **self._silencio_proyecto_payload(proyecto_id),
+            "columnas_entidad": columnas,
+            "columnas_personales": sorted(personales),
+            "fuentes": fuentes,
+            "reglas_de_esta_cifra": reglas,
+            "declaracion": (
+                "Avisos ya creados sobre esta cifra con este recorte "
+                "fijo; los de otras cifras o proyectos no se mezclan."),
+        }
+
+    @staticmethod
+    def _texto_sin_cadencia(nombres: list[str]) -> str:
+        """Lo que no se puede saber sin cadencia, en llano (G2-11).
+
+        Sin cadencia declarada no se inventa «tarde», pero tampoco
+        se dice «datos al día»: se declara que no se puede saber
+        si la fuente va tarde ni si los datos van viejos por ella.
+        """
+        if not nombres:
+            return ""
+        fuentes = ", ".join(f"«{n}»" for n in nombres)
+        if len(nombres) == 1:
+            return (
+                f" Sin cadencia declarada para la fuente {fuentes} "
+                "no se puede saber si va tarde ni si los datos van "
+                "viejos por ella; no se inventa «tarde».")
+        return (
+            f" Sin cadencia declarada para las fuentes {fuentes} "
+            "no se puede saber si van tarde ni si los datos van "
+            "viejos por ellas; no se inventa «tarde».")
+
+    def _frescura_para_aviso(self, salida: dict) -> dict:
+        """Frescura declarada de la cifra: estado y fuente tarde F4."""
+        estado = salida.get("estado_datos") or {}
+        ahora = self._ahora()
+        tardes = []
+        sin_cadencia = [
+            str(fuente.get("nombre") or "Fuente")
+            for fuente in salida.get("fuentes_alimentadoras") or []
+            if not fuente.get("cadencia_dias")]
+        for fuente in salida.get("fuentes_alimentadoras") or []:
+            cadencia = fuente.get("cadencia_dias")
+            llegada = fuente.get("llegada_en")
+            if not cadencia or not llegada:
+                continue
+            try:
+                momento = datetime.fromisoformat(
+                    str(llegada).replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if momento.tzinfo is None:
+                momento = momento.replace(tzinfo=UTC)
+            if ahora > momento + timedelta(days=int(cadencia)):
+                tardes.append(str(fuente.get("nombre")))
+        codigo = estado.get("codigo") or "sin_ejecutar"
+        viejos = codigo != "actual" or bool(tardes)
+        if tardes and codigo == "actual":
+            # Ejecutada y al día no es lo mismo que datos al día:
+            # con la fuente tarde el estado no puede decir «actual»
+            # a la vez que datos_viejos (matriz G1-10).
+            codigo = "datos_viejos"
+        if codigo == "sin_ejecutar":
+            declaracion = (
+                "La salida aún no se ha ejecutado: no hay cifra de hoy "
+                "que mirar.")
+        elif codigo == "cambios_sin_ejecutar":
+            declaracion = (
+                "Hay cambios sin ejecutar: la cifra es de la última "
+                "ejecución guardada, no de los datos de hoy.")
+        elif tardes:
+            declaracion = (
+                "Datos viejos: la fuente "
+                + ", ".join(f"«{n}»" for n in tardes)
+                + " va tarde según su cadencia declarada; no se avisa "
+                "de cifras calculadas con datos viejos.")
+        elif sin_cadencia:
+            # Ejecutada no es «al día» si no se puede saber si la
+            # fuente va tarde (G2-11): se declara, sin inventarlo.
+            declaracion = (
+                "Datos según la última ejecución guardada.")
+        else:
+            declaracion = "Datos al día según la última ejecución guardada."
+        declaracion += self._texto_sin_cadencia(sin_cadencia)
+        return {
+            "estado_datos": codigo,
+            "datos_viejos": viejos,
+            "fuentes_tarde": tardes,
+            "fuentes_sin_cadencia": sin_cadencia,
+            "declaracion": declaracion,
+        }
+
+    @staticmethod
+    def _declarar_vejez_en_previa(previa: dict, frescura: dict) -> dict:
+        """La previa no dice «saltaría» a secas con datos viejos.
+
+        La cuenta sigue cuadrando con los datos guardados, pero la
+        declaración principal menciona la vejez antes del veredicto
+        y que no se avisaría de cifras con datos viejos (G1-10).
+        """
+        texto_sin_cadencia = Servicio._texto_sin_cadencia(
+            frescura.get("fuentes_sin_cadencia") or [])
+        if not frescura.get("datos_viejos"):
+            if not texto_sin_cadencia:
+                return previa
+            # Sin cadencia no es «al día» (G2-11): la declaración
+            # principal también dice que no se puede saber.
+            return {**previa, "declaracion": (
+                str(previa.get("declaracion") or "")
+                + texto_sin_cadencia)}
+        declaracion = str(previa.get("declaracion") or "")
+        declaracion = declaracion.replace(
+            "Con los datos de hoy:",
+            "Con los datos de hoy, que van viejos:", 1).replace(
+            "Con los datos de hoy no se puede decir",
+            "Con los datos de hoy, que van viejos, no se puede decir", 1)
+        if "viejos" not in declaracion:
+            declaracion = (
+                "Ojo, los datos van viejos. " + declaracion)
+        declaracion += (
+            " No se avisaría de cifras calculadas con datos viejos "
+            "hasta que lleguen datos al día.")
+        declaracion += texto_sin_cadencia
+        return {**previa, "declaracion": declaracion}
+
+    def _propuesta_sin_temporal(
+        self, proyecto_id: str, datos: dict, granularidad: Any,
+    ) -> dict | None:
+        """Sin columna de fecha no hay histórico que proponer (G1-8).
+
+        La respuesta es la de propuesta sin histórico
+        (``hay_propuesta: false`` con motivo), no un error genérico:
+        no se inventa un periodo ni un umbral.
+        """
+        if granularidad in (None, "total"):
+            return None
+        try:
+            salida, perfil, _personales = self._salida_para_aviso(
+                proyecto_id, datos.get("salida_id"))
+        except ValueError:
+            return None  # que el error llano lo dé la preparación
+        columnas = {str(c["nombre"]): str(c["tipo"])
+                    for c in salida.get("columnas") or []}
+        hay_temporal = bool(
+            perfil.get("temporal") or perfil.get("temporal_rota")
+            or any(tipo in ("fecha", "fecha_hora")
+                   for tipo in columnas.values()))
+        if hay_temporal:
+            return None
+        return {
+            "hay_propuesta": False,
+            "ventanas_cerradas": 0,
+            "minimo_ventanas": MIN_VENTANAS_PROPUESTA,
+            "cifras_entidad_ventana": 0,
+            "minimo": MIN_VENTANAS_PROPUESTA,
+            "motivo": (
+                "No hay histórico para proponer: esta salida no tiene "
+                "columna de fecha, así que no hay periodos ya cerrados "
+                "que mirar ni se inventa un periodo. Solo se puede "
+                "vigilar la cifra total; pon tú la cifra a partir de "
+                "la que quieres que avise."),
+            "frescura": self._frescura_para_aviso(salida),
+            "declaracion": (
+                "Propuesta calculada, no guardada: solo guardar "
+                "explícito crea el aviso, con la cifra que dejes puesta."),
+        }
+
+    def propuesta_umbral_aviso(self, proyecto_id: str, datos: dict) -> dict:
+        """Propuesta desde el histórico con cuentas; no guarda nada."""
+        self._proyecto_o_error(proyecto_id)
+        if not isinstance(datos, dict):
+            raise ValueError("La propuesta tiene que decir qué cifra mirar.")
+        # Ajustar desde el centro (G4): el recorte personal viaja
+        # tapado y se restaura desde la regla guardada, sin que el
+        # valor salga en ningún payload.
+        anterior = None
+        if datos.get("regla_id"):
+            fila = self._regla_aviso_o_error(
+                proyecto_id, str(datos["regla_id"]))
+            anterior = self._regla_guardada_validada(
+                fila,
+                "Esa regla de aviso guardada no se entiende: no se "
+                "puede proponer sobre ella.")
+        condicion = datos.get("condicion") or {}
+        if isinstance(condicion, dict) and condicion.get("tipo") == "ausencia":
+            sin_temporal = self._propuesta_sin_temporal(
+                proyecto_id, datos,
+                (datos.get("ventana") or {}).get("granularidad", "mes"))
+            if sin_temporal is not None:
+                return sin_temporal
+            regla, salida, perfil, _personales = self._preparar_regla_aviso(
+                proyecto_id, datos, anterior=anterior, mirar=True)
+            serie = serie_entidades_receta(
+                salida, perfil, regla["receta"],
+                filtros_efectivos_recorte(regla),
+                regla["ventana"]["granularidad"], self._ahora(),
+                regla["condicion"]["columna_entidad"])
+            propuesta = propuesta_importancia_desde_serie(
+                serie["serie"],
+                int(regla["condicion"]["periodos_ausencia"]),
+                formato_cifra(regla))
+            propuesta["frescura"] = self._frescura_para_aviso(salida)
+            propuesta["declaracion"] = (
+                "Propuesta calculada, no guardada: solo guardar "
+                "explícito crea el aviso, con la cifra que dejes puesta.")
+            return propuesta
+        direccion = datos.get("direccion")
+        if direccion not in ("baja", "sube"):
+            raise ValueError(
+                "La propuesta tiene que decir si avisa de bajada o de subida.")
+        sin_temporal = self._propuesta_sin_temporal(
+            proyecto_id, datos,
+            (datos.get("ventana") or {}).get("granularidad", "mes"))
+        if sin_temporal is not None:
+            return sin_temporal
+        # Regla de trabajo solo para validar receta/recorte/ventana:
+        # umbral provisional que no se guarda ni se enseña como tuyo.
+        trabajo = {
+            "salida_id": datos.get("salida_id"),
+            "panel_id": datos.get("panel_id"),
+            "pieza_id": datos.get("pieza_id"),
+            "titulo_cifra": datos.get("titulo_cifra"),
+            "receta": datos.get("receta"),
+            "recorte": datos.get("recorte") or {"filtros": []},
+            "ventana": datos.get("ventana") or {"granularidad": "mes"},
+            "condicion": {
+                "tipo": "umbral",
+                "comparador": "menor" if direccion == "baja" else "mayor",
+                "umbral": 1,
+                "persistencia": datos.get("persistencia") or 1,
+            },
+        }
+        regla, salida, perfil, _personales = self._preparar_regla_aviso(
+            proyecto_id, trabajo, anterior=anterior, mirar=True)
+        if regla["ventana"]["granularidad"] == "total":
+            return {
+                "hay_propuesta": False,
+                "ventanas_cerradas": 0,
+                "minimo_ventanas": MIN_VENTANAS_PROPUESTA,
+                "motivo": (
+                    "Mirando la cifra total no hay histórico por "
+                    "periodos que mirar: elige cada día, semana, mes "
+                    "o año para que te proponga una cifra, o pon tú "
+                    "la cifra."),
+                "frescura": self._frescura_para_aviso(salida),
+            }
+        serie = serie_cifra_receta(
+            salida, perfil, regla["receta"], filtros_efectivos_recorte(regla),
+            regla["ventana"]["granularidad"], self._ahora())
+        valores = [
+            v["valor"] for v in serie["ventanas"]
+            if v["cerrada"] and v["valor"] is not None]
+        propuesta = propuesta_desde_serie(
+            valores, direccion, formato_cifra(regla),
+            int(regla["condicion"]["persistencia"]),
+            regla["ventana"]["granularidad"])
+        if serie.get("motivo_sin_serie") and not propuesta["hay_propuesta"]:
+            propuesta["motivo"] = (
+                f"No hay histórico para proponer: {serie['motivo_sin_serie']}.")
+        propuesta["frescura"] = self._frescura_para_aviso(salida)
+        propuesta["declaracion"] = (
+            "Propuesta calculada, no guardada: solo guardar explícito "
+            "crea el aviso, con la cifra que dejes puesta.")
+        return propuesta
+
+    def vista_previa_regla_aviso(
+        self, proyecto_id: str, datos: dict | None = None,
+        regla_id: str | None = None,
+    ) -> dict:
+        """«Con los datos de hoy: saltaría / no saltaría», sin episodio."""
+        self._proyecto_o_error(proyecto_id)
+        anterior = None
+        if regla_id:
+            fila = self._regla_aviso_o_error(proyecto_id, regla_id)
+            anterior = self._regla_guardada_validada(
+                fila,
+                "Esa regla de aviso guardada no se entiende: no "
+                "hay vista previa que enseñar.")
+            datos = datos or anterior
+        if not isinstance(datos, dict):
+            raise ValueError(
+                "La vista previa necesita la regla o su identificador.")
+        regla, salida, perfil, personales = self._preparar_regla_aviso(
+            proyecto_id, datos, anterior=anterior, mirar=True)
+        frescura = self._frescura_para_aviso(salida)
+        condicion = regla["condicion"]
+        base = {
+            "frase": self._frase_regla_segura(
+                regla, personales, salida["nombre"]),
+            "frescura": frescura,
+            "declaracion_sin_episodio": (
+                "Vista previa solamente: no se ha creado ningún aviso "
+                "ni se ha marcado nada como visto."),
+        }
+        if not salida.get("filas"):
+            return {**base, "saltaria": None, "cifra_actual": None,
+                    "periodo": None,
+                    "declaracion": (
+                        "Con los datos de hoy no se puede decir: la "
+                        "salida no tiene filas guardadas. Ejecuta la "
+                        "transformación para mirar la cifra."
+                        + self._texto_sin_cadencia(
+                            frescura["fuentes_sin_cadencia"]))}
+        if not salida.get("completo", True):
+            return {**base, "saltaria": None, "cifra_actual": None,
+                    "periodo": None,
+                    "declaracion": (
+                        "Con los datos de hoy no se puede decir con "
+                        "fiabilidad: solo se guarda una muestra de las "
+                        "filas y un agregado de la muestra no es el total."
+                        + self._texto_sin_cadencia(
+                            frescura["fuentes_sin_cadencia"]))}
+        if condicion["tipo"] == "fuente":
+            tardes = [
+                nombre for nombre in frescura["fuentes_tarde"]
+                if nombre in (condicion.get("fuentes") or [])]
+            saltaria = bool(tardes)
+            sin_cadencia_pedidas = [
+                nombre for nombre in frescura["fuentes_sin_cadencia"]
+                if nombre in (condicion.get("fuentes") or [])]
+            return {**base, "saltaria": saltaria, "cifra_actual": None,
+                    "periodo": None, "fuentes_tarde": tardes,
+                    "declaracion": (
+                        "Con los datos de hoy: saltaría (la fuente "
+                        + ", ".join(f"«{n}»" for n in tardes)
+                        + " va tarde según su cadencia declarada)."
+                        if saltaria else
+                        "Con los datos de hoy: no saltaría (ninguna "
+                        "fuente vigilada va tarde según su cadencia).")
+                    + self._texto_sin_cadencia(sin_cadencia_pedidas)}
+        if condicion["tipo"] == "ausencia":
+            serie_e = serie_entidades_receta(
+                salida, perfil, regla["receta"],
+                filtros_efectivos_recorte(regla),
+                regla["ventana"]["granularidad"], self._ahora(),
+                condicion["columna_entidad"])
+            previa = vista_previa_ausencia(
+                regla, serie_e["serie"], serie_e["etiquetas"],
+                condicion["columna_entidad"] in personales,
+                set(serie_e.get("activas_en_curso") or []))
+            if serie_e.get("motivo_sin_serie") \
+                    and previa["saltaria"] is not True \
+                    and not previa.get("activa_en_curso"):
+                previa = {**previa, "saltaria": None,
+                          "declaracion": (
+                              "Con los datos de hoy no se puede decir: "
+                              f"{serie_e['motivo_sin_serie']}.")}
+            return {**base,
+                    **self._declarar_vejez_en_previa(previa, frescura)}
+        serie = serie_cifra_receta(
+            salida, perfil, regla["receta"], filtros_efectivos_recorte(regla),
+            regla["ventana"]["granularidad"], self._ahora())
+        previa = vista_previa_desde_serie(
+            regla, serie["ventanas"], serie["cifra_total"])
+        if serie.get("motivo_sin_serie") and previa["saltaria"] is None:
+            previa["declaracion"] = (
+                "Con los datos de hoy no se puede decir: "
+                f"{serie['motivo_sin_serie']}.")
+        if serie.get("acotada"):
+            previa["declaracion"] += (
+                " Lo mirado está acotado a los periodos recientes "
+                "declarados.")
+        return {**base, **self._declarar_vejez_en_previa(previa, frescura)}
+
+    # -- Evaluación sin ruido: episodios (F6 G2, D3/D4) ----------------
+    # Momentos perezosos declarados: al abrir el Dashboard, tras
+    # ejecutar completo, tras «Actualizar ahora» y al crear, ajustar
+    # o reactivar una regla (al abrir el centro, G4, llamará a esta
+    # misma pasada). Sin hilo de fondo, sin evaluar con la app
+    # cerrada y sin tocar Programar: su ejecución no dispara esta
+    # pasada, igual que no dispara la foto de cierre. Un episodio
+    # por problema: abre una vez, se actualiza sin reavisar y se
+    # resuelve con histéresis. Datos viejos no disparan cifra: con
+    # cadencia declarada vencida se abre episodio de fuente (ámbar)
+    # en vez de episodio de cifra.
+
+    def _cerrojo_avisos(self, proyecto_id: str) -> threading.RLock:
+        with self._cerrojo_cerrojos_avisos:
+            return self._cerrojos_avisos.setdefault(
+                proyecto_id, threading.RLock())
+
+    def _frescura_detallada_aviso(self, salida: dict) -> dict:
+        """Frescura de la salida para evaluar, fuente a fuente (F4)."""
+        ahora = self._ahora()
+        estado = salida.get("estado_datos") or {}
+        codigo = estado.get("codigo") or "sin_ejecutar"
+        solo_identica = bool(estado.get("solo_recarga_identica"))
+        fuentes = []
+        for fuente in salida.get("fuentes_alimentadoras") or []:
+            cadencia = fuente.get("cadencia_dias")
+            llegada_cruda = fuente.get("llegada_en")
+            llegada = None
+            if llegada_cruda:
+                try:
+                    llegada = datetime.fromisoformat(
+                        str(llegada_cruda).replace("Z", "+00:00"))
+                except ValueError:
+                    llegada = None
+                if llegada is not None and llegada.tzinfo is None:
+                    llegada = llegada.replace(tzinfo=UTC)
+            tarde = bool(
+                cadencia and llegada
+                and ahora > llegada + timedelta(days=int(cadencia)))
+            fuentes.append({
+                "nombre": str(fuente.get("nombre") or "Fuente"),
+                "cadencia_dias": int(cadencia) if cadencia else None,
+                "llegada_en": llegada.isoformat() if llegada else None,
+                "llegada_texto": (
+                    self._momento_madrid_texto(llegada) if llegada else None),
+                "sin_cargar": llegada is None,
+                "tarde": tarde,
+                "llegada_futura": bool(llegada and llegada > ahora),
+                "dias_sin_actualizar": (
+                    max(0, int((ahora - llegada).total_seconds() // 86400))
+                    if llegada else None),
+            })
+        tardes = [f for f in fuentes if f["tarde"]]
+        futuras = [f for f in fuentes if f["llegada_futura"]]
+        sin_cadencia = [f["nombre"] for f in fuentes
+                        if not f["cadencia_dias"]]
+        completo = bool(salida.get("completo", True))
+        con_filas = bool(salida.get("filas"))
+        viejos = bool(tardes) or bool(futuras) or not completo or (
+            codigo != "actual" and not solo_identica)
+        if futuras:
+            motivo = (
+                "La llegada de la fuente "
+                + ", ".join(f"«{f['nombre']}»" for f in futuras)
+                + " tiene fecha futura: revisa el reloj del equipo; "
+                "no se avisa de cifras con una llegada que aún no "
+                "puede ser de hoy.")
+        elif tardes:
+            motivo = (
+                "Datos viejos: la fuente "
+                + ", ".join(f"«{f['nombre']}»" for f in tardes)
+                + " va tarde según su cadencia declarada; no se avisa "
+                "de cifras calculadas con datos viejos, se avisa de "
+                "la fuente.")
+        elif not completo:
+            motivo = (
+                "Solo se guarda una muestra de las filas: un agregado "
+                "de la muestra no es el total y no se avisa de él.")
+        elif codigo == "sin_ejecutar":
+            motivo = (
+                "La salida aún no se ha ejecutado: no hay cifra de hoy "
+                "que vigilar.")
+        elif codigo == "cambios_sin_ejecutar" and not solo_identica:
+            motivo = (
+                "Hay cambios sin ejecutar: la cifra guardada es de la "
+                "ejecución anterior, no de los datos de hoy; no se "
+                "avisa de cifras calculadas con datos viejos.")
+        elif codigo != "actual" and not solo_identica:
+            motivo = (
+                f"La salida no está al día ({estado.get('etiqueta') or codigo}): "
+                "no se avisa de cifras calculadas con datos viejos.")
+        elif solo_identica and codigo != "actual":
+            motivo = (
+                "La última recarga era idéntica a la anterior: los "
+                "datos ejecutados son los mismos y se comprueban tal "
+                "cual, sin fingir un cambio.")
+        elif sin_cadencia:
+            # Sin cadencia no se dice «al día» (G2-11): no se
+            # puede saber si la fuente va tarde.
+            motivo = "Datos según la última ejecución guardada."
+        else:
+            motivo = "Datos al día según la última ejecución guardada."
+        motivo += self._texto_sin_cadencia(sin_cadencia)
+        return {
+            "estado_datos": codigo,
+            "solo_recarga_identica": solo_identica,
+            "completo": completo,
+            "con_filas": con_filas,
+            "datos_viejos": viejos,
+            "fuentes": fuentes,
+            "fuentes_tarde": [f["nombre"] for f in tardes],
+            "fuentes_futuras": [f["nombre"] for f in futuras],
+            "fuentes_sin_cadencia": sin_cadencia,
+            "declaracion": motivo,
+        }
+
+    @staticmethod
+    def _clave_entidad_aviso(entidad: str, personal: bool) -> str:
+        """Clave de episodio de ausencia sin guardar personales (D9)."""
+        if personal:
+            huella = hashlib.sha256(entidad.encode("utf-8")).hexdigest()
+            return f"ausencia:{huella}"
+        return f"ausencia:{entidad}"
+
+    def _payload_episodio_aviso(
+        self, episodio: dict, regla_pausada: bool = False,
+    ) -> dict:
+        """Episodio listo para enseñar: qué, cuánto, desde cuándo."""
+        detalle = episodio.get("detalle") or {}
+        declaracion = str(detalle.get("declaracion") or "")
+        if episodio["estado"] == "abierto" and regla_pausada:
+            declaracion = (
+                declaracion
+                + " La regla está pausada: el aviso queda declarado "
+                "pausado, sin resolverse en silencio, y no se "
+                "comprobará hasta reactivarla.").strip()
+        return {
+            "id": episodio["id"],
+            "proyecto_id": episodio["proyecto_id"],
+            "regla_id": episodio["regla_id"],
+            "tipo": episodio["tipo"],
+            "estado": episodio["estado"],
+            "nivel": episodio["nivel"],
+            "urgencia": episodio["urgencia"],
+            "frase": detalle.get("frase"),
+            "cifra": episodio.get("cifra"),
+            "cifra_texto": detalle.get("cifra_texto"),
+            "umbral": episodio.get("umbral"),
+            "umbral_texto": detalle.get("umbral_texto"),
+            "periodo": episodio.get("periodo_etiqueta"),
+            "periodo_clave": episodio.get("periodo_clave"),
+            "desde_cuando": episodio.get("desde_etiqueta"),
+            "desde_clave": episodio.get("desde_clave"),
+            "abierta_en": episodio["abierta_en"].isoformat(),
+            "abierta_texto": self._momento_madrid_texto(
+                episodio["abierta_en"]),
+            "ultima_comprobacion_en": episodio[
+                "ultima_comprobacion_en"].isoformat(),
+            "ultima_comprobacion_texto": self._momento_madrid_texto(
+                episodio["ultima_comprobacion_en"]),
+            "resuelta_en": (
+                episodio["resuelta_en"].isoformat()
+                if episodio.get("resuelta_en") else None),
+            "resuelta_texto": (
+                self._momento_madrid_texto(episodio["resuelta_en"])
+                if episodio.get("resuelta_en") else None),
+            "cifra_resolucion": episodio.get("cifra_resolucion"),
+            "anterior_episodio_id": episodio.get("anterior_id"),
+            "empeorado_para_reavisar": bool(
+                detalle.get("empeorado_para_reavisar")),
+            "motivo_reaviso": detalle.get("motivo_reaviso"),
+            # Estado del aviso, no de la regla (G4 D7): visto y
+            # pospuesto viven en el episodio y no cierran nada.
+            "visto_en": detalle.get("visto_en"),
+            "visto_texto": self._momento_madrid_desde_iso(
+                detalle.get("visto_en")),
+            "pospuesto_hasta": detalle.get("pospuesto_hasta"),
+            "pospuesto_texto": self._momento_madrid_desde_iso(
+                detalle.get("pospuesto_hasta")),
+            "pospuesto_en": detalle.get("pospuesto_en"),
+            "frescura": detalle.get("frescura"),
+            "recorte_texto": detalle.get("recorte"),
+            "regla_pausada": regla_pausada,
+            "declaracion": declaracion,
+            "detalle": detalle,
+        }
+
+    def listar_episodios_aviso(
+        self, proyecto_id: str, incluir_resueltos: bool = True,
+        regla_id: str | None = None,
+    ) -> list[dict]:
+        """Episodios del proyecto; los de otro proyecto no aparecen."""
+        self._proyecto_o_error(proyecto_id)
+        episodios = self.repo.listar_episodios_aviso_dashboard(
+            proyecto_id, regla_id)
+        pausadas = {
+            fila["id"] for fila in
+            self.repo.listar_reglas_aviso_dashboard(proyecto_id)
+            if fila.get("estado") == "pausada"}
+        return [
+            self._payload_episodio_aviso(
+                episodio, episodio["regla_id"] in pausadas)
+            for episodio in episodios
+            if incluir_resueltos or episodio["estado"] == "abierto"
+        ]
+
+
+    # -- Registro, histórico y retención (F6 G6, D9/D10) --------------
+    # La memoria de la fase: un evento por hecho con su fecha real
+    # y quién sin inventar personas, histórico consultable desde el
+    # centro (abiertos, resueltos y de fuente), línea en la
+    # actividad del proyecto sin valores personales y retención de
+    # 13 meses con purga honesta. La frase de entonces vive en el
+    # episodio (snapshot de apertura) y en el evento: ajustar hoy
+    # no reescribe el pasado. Borrar la regla se lleva sus
+    # episodios, pero su historia queda declarada como de regla
+    # borrada; borrar el proyecto se lleva todo en cascada. La
+    # identidad y la auditoría completa son F7. Sin correo, sin
+    # exportar el histórico y sin tocar Programar.
+
+    def _quien_registro_aviso(self) -> str:
+        """Quién, sin inventar personas (G6-3, canónica B7/B8).
+
+        En local no hay cuentas: «en este equipo». En servidor cada
+        cuenta tiene su base aislada: «la cuenta dueña de este
+        proyecto». Ningún nombre de persona se inventa y otra
+        cuenta no lee este registro porque vive en su base.
+        """
+        actor = self._actor_registro()
+        if actor.tipo == ACTOR_CUENTA and actor.correo:
+            return actor.correo
+        return ("la cuenta dueña de este proyecto"
+                if self.modo_servidor else "en este equipo")
+
+    def _registrar_evento_aviso(
+        self, proyecto_id: str, tipo: str, texto: str,
+        fecha: datetime | None = None, regla_id: str | None = None,
+        episodio_id: str | None = None, detalle: dict | None = None,
+        actividad: bool = True,
+    ) -> dict:
+        """Apunta un hecho en el registro y en la actividad (G6-2/6).
+
+        Una línea por hecho, sin valores personales (el texto y el
+        detalle llegan ya tapados por quien llama, D9), sin rutas
+        ni enlaces. Si guardar el registro falla, se levanta un
+        error llano y la acción no se presenta como hecha en
+        silencio (G6-13): quien llama deshace lo suyo si puede y
+        al reintentar el estado queda coherente. Evento y línea de
+        actividad son las dos huellas del mismo hecho: si la línea
+        falla tras guardar el evento, el evento recién guardado se
+        retira antes de avisar, para que el histórico no afirme un
+        hecho que no ocurrió ni se duplique al reintentar.
+        """
+        fecha = fecha or self._ahora()
+        texto = str(sin_enlaces_ni_rutas(texto))
+        evento = None
+        hecho_registro = None
+        try:
+            evento = self.repo.guardar_registro_aviso_dashboard({
+                "proyecto_id": proyecto_id,
+                "regla_id": regla_id,
+                "episodio_id": episodio_id,
+                "tipo": tipo,
+                "fecha": fecha,
+                "quien": self._quien_registro_aviso(),
+                "texto": texto,
+                "detalle": detalle or {},
+            })
+            # F7 G2: visto/pospuesto también en el registro
+            # general, firmado por la sesión que lo hizo (G2-4).
+            # Antes que la línea de actividad y dentro del mismo
+            # try: si algo no se guarda, evento y hecho se
+            # retiran y la acción no se da por hecha (G6-13), sin
+            # dejar ninguna huella afirmando lo que no ocurrió.
+            tipo_registro = {
+                "episodio_visto": "aviso_visto",
+                "resumen_visto": "aviso_visto",
+                "episodio_pospuesto": "aviso_pospuesto",
+            }.get(tipo)
+            if tipo_registro is not None:
+                hecho_registro = self.registrar_hecho_registro(
+                    tipo_registro, texto, proyecto_id=proyecto_id,
+                    fecha=fecha,
+                    detalle={
+                        "episodio_id": episodio_id,
+                        "regla_id": regla_id,
+                        "resumen_id": (detalle or {}).get(
+                            "resumen_id"),
+                    })
+            if actividad:
+                self._registrar_actividad(
+                    proyecto_id, texto, fecha)
+        except Exception as error:
+            if hecho_registro is not None:
+                with contextlib.suppress(Exception):
+                    self.repo.borrar_hecho_registro(
+                        hecho_registro["id"])
+            if evento is not None:
+                with contextlib.suppress(Exception):
+                    self.repo.borrar_registro_aviso_dashboard(
+                        proyecto_id, evento["id"])
+            raise _ErrorRegistroAviso(
+                "No se ha podido guardar el registro de este "
+                "aviso, así que la acción no se da por hecha en "
+                "silencio: revisa el espacio en disco y vuelve a "
+                "intentarlo; el centro y el histórico enseñan el "
+                "estado real al reintentar. "
+                f"Detalle para soporte: {type(error).__name__}."
+            ) from None
+        return evento
+
+    @staticmethod
+    def _conserva_hasta(fecha: datetime) -> datetime:
+        """Hasta cuándo se conserva lo resuelto o el evento (D10)."""
+        return _sumar_meses(fecha, RETENCION_HISTORICO_MESES)
+
+    def _purgar_historico_avisos(
+        self, proyecto_id: str, ahora: datetime | None = None,
+    ) -> dict:
+        """Purga solo lo caducado de 13 meses (G6-8/9, D10 A).
+
+        Resueltos, eventos y resúmenes pasados de 13 meses se
+        borran al listar el histórico y al evaluar; lo abierto,
+        pospuesto o no evaluable no se purga nunca aunque sea
+        viejo, y los eventos de un episodio abierto se quedan con
+        él. Las líneas de aviso de la actividad del proyecto se
+        purgan con la misma regla (G6-8): una línea caducada solo
+        se conserva si casa cuenta a cuenta con un evento vivo que
+        dejó línea (lo abierto, o lo resuelto hace poco aunque se
+        abriera hace mucho); la actividad que no es de avisos no
+        se toca. La purga se declara con sus cuentas, nunca en
+        silencio, y no toca fotos F4 ni datos.
+        """
+        ahora = ahora or self._ahora()
+        episodios = self.repo.listar_episodios_aviso_dashboard(
+            proyecto_id)
+        por_id = {e["id"]: e for e in episodios}
+        episodio_ids = [
+            e["id"] for e in episodios
+            if e["estado"] == "resuelto" and e.get("resuelta_en")
+            and self._conserva_hasta(e["resuelta_en"]) <= ahora]
+        caducados = set(episodio_ids)
+        registro_ids = []
+        eventos = self.repo.listar_registro_aviso_dashboard(
+            proyecto_id)
+        for evento in eventos:
+            episodio = por_id.get(evento.get("episodio_id") or "")
+            if episodio is not None and episodio["estado"] == "abierto":
+                continue  # lo abierto nunca se purga (G6-9)
+            if episodio is not None and episodio["id"] in caducados:
+                registro_ids.append(evento["id"])
+            elif episodio is not None and episodio.get("resuelta_en"):
+                if self._conserva_hasta(
+                        episodio["resuelta_en"]) <= ahora:
+                    registro_ids.append(evento["id"])
+            elif self._conserva_hasta(evento["fecha"]) <= ahora:
+                registro_ids.append(evento["id"])
+        resumen_ids = [
+            r["id"] for r in
+            self.repo.listar_resumenes_aviso_dashboard(proyecto_id)
+            if self._conserva_hasta(r["compuesto_en"]) <= ahora]
+        # Líneas de actividad de aviso caducadas (G6-8): también
+        # las huérfanas cuyo evento ya se purgó en una pasada
+        # anterior. Un evento vivo que dejó línea protege una
+        # línea de su misma fecha y texto; el reconstruido no
+        # dejó línea y no protege ninguna.
+        purgados = set(registro_ids)
+        protegidas: dict[tuple, int] = {}
+        for evento in eventos:
+            if evento["id"] in purgados:
+                continue
+            if (evento.get("detalle") or {}).get("reconstruido"):
+                continue
+            clave = (evento["fecha"], evento["texto"])
+            protegidas[clave] = protegidas.get(clave, 0) + 1
+        actividad_ids = []
+        for linea in self.repo.listar_actividad_con_id(proyecto_id):
+            if self._conserva_hasta(linea["fecha"]) > ahora:
+                continue
+            if not linea["texto"].startswith(
+                    _ARRANQUES_ACTIVIDAD_AVISO):
+                continue  # actividad ajena a los avisos: no se toca
+            clave = (linea["fecha"], linea["texto"])
+            if protegidas.get(clave):
+                protegidas[clave] -= 1
+                continue  # su evento sigue vivo: la línea también
+            actividad_ids.append(linea["id"])
+        cuentas = {"episodios": 0, "eventos": 0, "resumenes": 0,
+                   "actividad": 0}
+        if episodio_ids or registro_ids or resumen_ids \
+                or actividad_ids:
+            cuentas = self.repo.purgar_historico_aviso_dashboard(
+                proyecto_id, episodio_ids, registro_ids, resumen_ids,
+                actividad_ids)
+        total = sum(cuentas.values())
+        return {
+            **cuentas,
+            "declaracion": (
+                f"Purga de retención al mirar: {cuentas['episodios']} "
+                f"episodios resueltos, {cuentas['eventos']} eventos, "
+                f"{cuentas['resumenes']} resúmenes y "
+                f"{cuentas['actividad']} líneas de aviso de la "
+                "actividad del proyecto de más de "
+                f"{RETENCION_HISTORICO_MESES} meses borrados; lo "
+                "abierto no se ha tocado."
+                if total else
+                "Sin purga: nada del histórico ha pasado de "
+                f"{RETENCION_HISTORICO_MESES} meses."),
+        }
+
+    def _completar_registro_avisos(
+        self, proyecto_id: str,
+    ) -> None:
+        """Episodios y resúmenes sin evento lo ganan fechado (G6-13).
+
+        Lo anterior a G6 y lo que quedó sin registrar por un fallo
+        al guardar no se inventa: el evento se fecha en la apertura,
+        resolución o composición reales guardadas, se marca
+        reconstruido y no deja línea nueva en la actividad. Al
+        reintentar tras un fallo, centro, chip e histórico quedan
+        coherentes sin duplicar el hecho.
+        """
+        eventos = self.repo.listar_registro_aviso_dashboard(
+            proyecto_id)
+        con_evento = {
+            (e["tipo"], e.get("episodio_id")) for e in eventos}
+        resumenes_con_evento = {
+            (e.get("detalle") or {}).get("resumen_id")
+            for e in eventos if e["tipo"] == "resumen_compuesto"}
+        for episodio in self.repo.listar_episodios_aviso_dashboard(
+                proyecto_id):
+            detalle = episodio.get("detalle") or {}
+            frase = (detalle.get("frase_apertura")
+                     or detalle.get("frase") or "un aviso vigilado")
+            if ("episodio_abierto", episodio["id"]) not in con_evento:
+                self._registrar_evento_aviso(
+                    proyecto_id, "episodio_abierto",
+                    f"Aviso abierto: «{frase}»"
+                    + (f" Valía {detalle['cifra_texto']}."
+                       if detalle.get("cifra_texto") else ""),
+                    fecha=episodio["abierta_en"],
+                    regla_id=episodio["regla_id"],
+                    episodio_id=episodio["id"],
+                    detalle=self._detalle_snapshot_episodio(episodio),
+                    actividad=False)
+            if episodio["estado"] == "resuelto" and (
+                    "episodio_resuelto", episodio["id"]
+            ) not in con_evento:
+                self._registrar_evento_aviso(
+                    proyecto_id, "episodio_resuelto",
+                    f"Aviso resuelto: «{frase}»",
+                    fecha=episodio.get("resuelta_en")
+                    or episodio["ultima_comprobacion_en"],
+                    regla_id=episodio["regla_id"],
+                    episodio_id=episodio["id"],
+                    detalle=self._detalle_snapshot_episodio(episodio),
+                    actividad=False)
+        for resumen in self.repo.listar_resumenes_aviso_dashboard(
+                proyecto_id):
+            if resumen["id"] not in resumenes_con_evento:
+                payload = self._payload_resumen(
+                    resumen, resumen["compuesto_en"])
+                self._registrar_evento_aviso(
+                    proyecto_id, "resumen_compuesto",
+                    f"{payload['titulo']} compuesto el "
+                    f"{payload['compuesto_texto']}: "
+                    f"{payload['declaracion']}",
+                    fecha=resumen["compuesto_en"],
+                    detalle={"resumen_id": resumen["id"],
+                             "dia": resumen["dia"],
+                             "cuentas": payload["cuentas"],
+                             "reconstruido": True},
+                    actividad=False)
+
+    @staticmethod
+    def _detalle_snapshot_episodio(episodio: dict) -> dict:
+        """Lo que avisó entonces, sin personales (G6-1/5/7)."""
+        detalle = episodio.get("detalle") or {}
+        return {
+            "reconstruido": True,
+            "tipo_episodio": episodio.get("tipo"),
+            "estado": episodio.get("estado"),
+            "nivel": episodio.get("nivel"),
+            "urgencia": episodio.get("urgencia"),
+            "frase": detalle.get("frase_apertura")
+            or detalle.get("frase"),
+            "cifra": episodio.get("cifra"),
+            "cifra_texto": detalle.get("cifra_texto_apertura")
+            or detalle.get("cifra_texto"),
+            "umbral": episodio.get("umbral"),
+            "umbral_texto": detalle.get("umbral_texto_apertura")
+            or detalle.get("umbral_texto"),
+            "recorte": detalle.get("recorte_apertura")
+            or detalle.get("recorte"),
+            "desde_cuando": episodio.get("desde_etiqueta"),
+            "periodo": episodio.get("periodo_etiqueta"),
+            "abierta_en": episodio["abierta_en"].isoformat(),
+            "resuelta_en": (
+                episodio["resuelta_en"].isoformat()
+                if episodio.get("resuelta_en") else None),
+            "cifra_resolucion": episodio.get("cifra_resolucion"),
+        }
+
+    def _payload_historico_episodio(
+        self, episodio: dict, reglas_vivas: set[str],
+        ahora: datetime,
+    ) -> dict:
+        """Episodio del histórico con su verdad fechada (G6-1/5)."""
+        detalle = episodio.get("detalle") or {}
+        regla_borrada = episodio["regla_id"] not in reglas_vivas
+        abierto = episodio["estado"] == "abierto"
+        antiguedad_dias = max(
+            0, (ahora - episodio["abierta_en"]).days) if abierto else None
+        conserva_hasta = (
+            self._conserva_hasta(episodio["resuelta_en"])
+            if episodio.get("resuelta_en") else None)
+        presentacion = self._presentacion_episodio(episodio, ahora)
+        frase = detalle.get("frase_apertura") or detalle.get("frase")
+        estado_texto = (
+            "Abierto" if abierto else "Resuelto")
+        if episodio["tipo"] == "fuente":
+            estado_texto += " · de fuente"
+        if regla_borrada:
+            estado_texto += " · de regla borrada"
+        lectura = (
+            f"{estado_texto}. {frase or 'Aviso vigilado'}. "
+            f"Abierto el "
+            f"{self._momento_madrid_texto(episodio['abierta_en'])}"
+            + (f", desde {episodio['desde_etiqueta']}"
+               if episodio.get("desde_etiqueta") else "")
+            + (f". Resuelto el "
+               f"{self._momento_madrid_texto(episodio['resuelta_en'])}"
+               if episodio.get("resuelta_en") else
+               f". Sigue abierto; última comprobación el "
+               f"{self._momento_madrid_texto(episodio['ultima_comprobacion_en'])}")
+            + ".")
+        return {
+            "id": episodio["id"],
+            "regla_id": episodio["regla_id"],
+            "regla_borrada": regla_borrada,
+            "tipo": episodio["tipo"],
+            "estado": episodio["estado"],
+            "estado_texto": estado_texto,
+            "nivel": episodio["nivel"],
+            "urgencia": episodio["urgencia"],
+            "frase_entonces": frase,
+            "cifra": episodio.get("cifra"),
+            "cifra_texto": detalle.get("cifra_texto_apertura")
+            or detalle.get("cifra_texto"),
+            "cifra_actual_texto": detalle.get("cifra_texto"),
+            "umbral": episodio.get("umbral"),
+            "umbral_texto": detalle.get("umbral_texto_apertura")
+            or detalle.get("umbral_texto"),
+            "recorte_texto": detalle.get("recorte_apertura")
+            or detalle.get("recorte"),
+            "desde_cuando": episodio.get("desde_etiqueta"),
+            "periodo": episodio.get("periodo_etiqueta"),
+            "abierta_en": episodio["abierta_en"].isoformat(),
+            "abierta_texto": self._momento_madrid_texto(
+                episodio["abierta_en"]),
+            "ultima_comprobacion_en": episodio[
+                "ultima_comprobacion_en"].isoformat(),
+            "ultima_comprobacion_texto": self._momento_madrid_texto(
+                episodio["ultima_comprobacion_en"]),
+            "resuelta_en": (
+                episodio["resuelta_en"].isoformat()
+                if episodio.get("resuelta_en") else None),
+            "resuelta_texto": (
+                self._momento_madrid_texto(episodio["resuelta_en"])
+                if episodio.get("resuelta_en") else None),
+            "cifra_resolucion": episodio.get("cifra_resolucion"),
+            "visto_texto": presentacion["visto_texto"],
+            "pospuesto_texto": presentacion["pospuesto_texto"],
+            "estado_presentacion": presentacion[
+                "estado_presentacion"],
+            "antiguedad_dias": antiguedad_dias,
+            "antiguedad_texto": (
+                f"Abierto desde hace {antiguedad_dias} "
+                f"{'día' if antiguedad_dias == 1 else 'días'}: lo "
+                "abierto no se purga por retención, se declara."
+                if abierto and antiguedad_dias is not None
+                and antiguedad_dias >= 30 else None),
+            "conserva_hasta": (
+                conserva_hasta.isoformat() if conserva_hasta else None),
+            "conserva_hasta_texto": (
+                "Se conserva hasta el "
+                + self._momento_madrid_texto(conserva_hasta)
+                + f" ({RETENCION_HISTORICO_MESES} meses desde su "
+                "resolución) y luego se purga al listar o evaluar."
+                if conserva_hasta else
+                "Abierto: no se purga por retención."),
+            "declaracion": detalle.get("declaracion"),
+            "lectura_lector": lectura,
+        }
+
+    def historico_avisos(
+        self, proyecto_id: str, filtro: str = "todos",
+    ) -> dict:
+        """Histórico consultable desde el centro (G6-4/8/10/15).
+
+        Abiertos, resueltos y de fuente con filtros llanos y orden
+        declarado (apertura más reciente primero); eventos del
+        registro por fecha real con desempate de hecho y resúmenes
+        releídos tal como se compusieron. Al listar se purga lo
+        caducado de 13 meses y se declara; lo abierto va siempre
+        entero y resueltos, eventos y resúmenes se acotan a los
+        más recientes declarando la cuenta total, sin corte en
+        silencio. Sin histórico de otro proyecto ni de otra
+        cuenta: vive en la base de este proyecto.
+        """
+        self._proyecto_o_error(proyecto_id)
+        if filtro not in ("todos", "abiertos", "resueltos", "fuente"):
+            raise ValueError(
+                "El filtro del histórico tiene que ser «todos», "
+                "«abiertos», «resueltos» o «de fuente».")
+        ahora = self._ahora()
+        with self._cerrojo_avisos(proyecto_id):
+            purga = self._purgar_historico_avisos(proyecto_id, ahora)
+            self._completar_registro_avisos(proyecto_id)
+            reglas = self.repo.listar_reglas_aviso_dashboard(
+                proyecto_id)
+            reglas_vivas = {r["id"] for r in reglas}
+            episodios = self.repo.listar_episodios_aviso_dashboard(
+                proyecto_id)
+            eventos = self.repo.listar_registro_aviso_dashboard(
+                proyecto_id)
+            resumenes = self.repo.listar_resumenes_aviso_dashboard(
+                proyecto_id)
+        payloads = [
+            self._payload_historico_episodio(e, reglas_vivas, ahora)
+            for e in episodios]
+        # Episodios de reglas ya borradas: el episodio se fue con
+        # la regla, pero su evento de apertura guarda lo que avisó
+        # entonces y el histórico lo enseña declarado como de
+        # regla borrada, nunca huérfano sin explicación (G6-11).
+        vivos = {e["id"] for e in episodios}
+        resueltos_evento = {
+            e.get("episodio_id") for e in eventos
+            if e["tipo"] == "episodio_resuelto"}
+        for evento in eventos:
+            if evento["tipo"] != "episodio_abierto" \
+                    or not evento.get("episodio_id") \
+                    or evento["episodio_id"] in vivos:
+                continue
+            detalle = evento.get("detalle") or {}
+            resuelta = self._instante_detalle(
+                detalle.get("resuelta_en"))
+            estado = (
+                "resuelto" if evento["episodio_id"]
+                in resueltos_evento or resuelta else "abierto_al_borrar")
+            conserva_hasta = (
+                self._conserva_hasta(resuelta) if resuelta else None)
+            payloads.append({
+                "id": evento["episodio_id"],
+                "regla_id": evento.get("regla_id"),
+                "regla_borrada": True,
+                "tipo": detalle.get("tipo_episodio") or "umbral",
+                "estado": estado,
+                "estado_texto": (
+                    "Resuelto · de regla borrada"
+                    if estado == "resuelto" else
+                    "Estaba abierto al borrar la regla · de regla "
+                    "borrada"),
+                "nivel": detalle.get("nivel") or "ambar",
+                "urgencia": detalle.get("urgencia") or "menor",
+                "frase_entonces": detalle.get("frase"),
+                "cifra": detalle.get("cifra"),
+                "cifra_texto": detalle.get("cifra_texto"),
+                "cifra_actual_texto": None,
+                "umbral": detalle.get("umbral"),
+                "umbral_texto": detalle.get("umbral_texto"),
+                "recorte_texto": detalle.get("recorte"),
+                "desde_cuando": detalle.get("desde_cuando"),
+                "periodo": detalle.get("periodo"),
+                "abierta_en": evento["fecha"].isoformat(),
+                "abierta_texto": self._momento_madrid_texto(
+                    evento["fecha"]),
+                "ultima_comprobacion_en": None,
+                "ultima_comprobacion_texto": None,
+                "resuelta_en": (
+                    resuelta.isoformat() if resuelta else None),
+                "resuelta_texto": (
+                    self._momento_madrid_texto(resuelta)
+                    if resuelta else None),
+                "cifra_resolucion": detalle.get("cifra_resolucion"),
+                "visto_texto": None,
+                "pospuesto_texto": None,
+                "estado_presentacion": "regla_borrada",
+                "antiguedad_dias": None,
+                "antiguedad_texto": None,
+                "conserva_hasta": (
+                    conserva_hasta.isoformat()
+                    if conserva_hasta else None),
+                "conserva_hasta_texto": (
+                    "Su historia se conserva hasta el "
+                    + self._momento_madrid_texto(conserva_hasta)
+                    + f" ({RETENCION_HISTORICO_MESES} meses) y luego "
+                    "se purga al listar o evaluar."
+                    if conserva_hasta else
+                    "Su historia queda en el registro hasta la "
+                    f"purga de {RETENCION_HISTORICO_MESES} meses."),
+                "declaracion": (
+                    "La regla de este aviso se borró: el episodio "
+                    "se borró con ella y aquí queda su historia "
+                    "declarada, con la frase y la cifra de "
+                    "entonces."),
+                "lectura_lector": (
+                    "Episodio de regla borrada. "
+                    + str(detalle.get("frase") or "Aviso vigilado")
+                    + ". Abierto el "
+                    + self._momento_madrid_texto(evento["fecha"])
+                    + "."),
+            })
+        payloads.sort(
+            key=lambda p: (p["abierta_en"], p["id"]), reverse=True)
+        cuentas = {
+            "abiertos": sum(
+                1 for p in payloads if p["estado"] == "abierto"),
+            "resueltos": sum(
+                1 for p in payloads if p["estado"] == "resuelto"),
+            "fuente": sum(
+                1 for p in payloads if p["tipo"] == "fuente"),
+            "de_regla_borrada": sum(
+                1 for p in payloads if p["regla_borrada"]),
+            "eventos": len(eventos),
+            "resumenes": len(resumenes),
+            "reglas_activas": sum(
+                1 for r in reglas if r.get("estado") == "activa"),
+        }
+        if filtro == "abiertos":
+            elegidos = [
+                p for p in payloads if p["estado"] == "abierto"]
+        elif filtro == "resueltos":
+            elegidos = [
+                p for p in payloads if p["estado"] == "resuelto"]
+        elif filtro == "fuente":
+            elegidos = [p for p in payloads if p["tipo"] == "fuente"]
+        else:
+            elegidos = payloads
+        # Límite declarado (G6-10): lo abierto siempre entero; el
+        # resto se acota a los más recientes diciendo cuántos hay.
+        abiertos_elegidos = [
+            p for p in elegidos if p["estado"] == "abierto"]
+        resto = [p for p in elegidos if p["estado"] != "abierto"]
+        resto_mostrado = resto[:MAX_HISTORICO_MOSTRADO]
+        mostrados = sorted(
+            abiertos_elegidos + resto_mostrado,
+            key=lambda p: (p["abierta_en"], p["id"]), reverse=True)
+        eventos_ordenados = sorted(
+            eventos, key=lambda e: (e["fecha"], e["id"]),
+            reverse=True)
+        eventos_mostrados = eventos_ordenados[:MAX_HISTORICO_MOSTRADO]
+        resumenes_ordenados = sorted(
+            resumenes, key=lambda r: r["dia"], reverse=True)
+        resumenes_mostrados = resumenes_ordenados[
+            :MAX_HISTORICO_MOSTRADO]
+        limite_alcanzado = bool(
+            len(resto) > MAX_HISTORICO_MOSTRADO
+            or len(eventos) > MAX_HISTORICO_MOSTRADO
+            or len(resumenes) > MAX_HISTORICO_MOSTRADO)
+        es_vacio = not payloads and not eventos and not resumenes
+        return {
+            "proyecto_id": proyecto_id,
+            "filtro": filtro,
+            "filtros": [
+                {"clave": "todos", "texto": "Todos"},
+                {"clave": "abiertos", "texto": "Abiertos"},
+                {"clave": "resueltos", "texto": "Resueltos"},
+                {"clave": "fuente", "texto": "De fuente"},
+            ],
+            "orden_declarado": (
+                "Episodios por apertura más reciente primero; "
+                "eventos por fecha real más reciente primero y, en "
+                "el mismo instante, el último hecho primero; "
+                "resúmenes por día más reciente primero. Las "
+                "fechas visibles van en hora de Madrid y lo "
+                "guardado en UTC."),
+            "quien": self._quien_registro_aviso(),
+            "cuentas": cuentas,
+            "episodios": mostrados,
+            "episodios_total_filtro": len(elegidos),
+            "eventos": [
+                {
+                    "id": e["id"],
+                    "tipo": e["tipo"],
+                    "fecha": e["fecha"].isoformat(),
+                    "fecha_texto": self._momento_madrid_texto(
+                        e["fecha"]),
+                    "quien": e["quien"],
+                    "texto": e["texto"],
+                    "regla_id": e.get("regla_id"),
+                    "episodio_id": e.get("episodio_id"),
+                    "regla_borrada": bool(
+                        e.get("regla_id")
+                        and e["regla_id"] not in reglas_vivas),
+                    "detalle": e.get("detalle") or {},
+                    "lectura_lector": (
+                        self._momento_madrid_texto(e["fecha"])
+                        + f", {e['quien']}: {e['texto']}"),
+                }
+                for e in eventos_mostrados],
+            "resumenes": [
+                self._payload_resumen(r, ahora)
+                for r in resumenes_mostrados],
+            "retencion": {
+                "meses": RETENCION_HISTORICO_MESES,
+                "declaracion": (
+                    "Los episodios resueltos, los eventos del "
+                    "registro, los resúmenes y las líneas de aviso "
+                    "de la actividad del proyecto se conservan "
+                    f"{RETENCION_HISTORICO_MESES} meses desde su "
+                    "resolución o su fecha y se purgan al listar "
+                    "el histórico o al evaluar; cada resuelto "
+                    "declara «se conserva hasta el…». Lo abierto, "
+                    "pospuesto o sin poder comprobar no se purga "
+                    "nunca: su antigüedad se declara."),
+                "purga": purga,
+            },
+            "limite": {
+                "maximo_mostrado": MAX_HISTORICO_MOSTRADO,
+                "alcanzado": limite_alcanzado,
+                "declaracion": (
+                    f"El histórico enseña lo abierto entero y "
+                    f"como mucho los {MAX_HISTORICO_MOSTRADO} "
+                    "resueltos, eventos y resúmenes más recientes "
+                    f"de cada lista (hay {len(resto)} resueltos o "
+                    f"de regla borrada en este filtro, "
+                    f"{len(eventos)} eventos y {len(resumenes)} "
+                    "resúmenes): nada se corta en silencio y la "
+                    f"purga de {RETENCION_HISTORICO_MESES} meses "
+                    "libera lo caducado. Exportar el panel no es "
+                    "salida del histórico: no lo incluye."
+                    if limite_alcanzado else
+                    f"Sin límite alcanzado: se enseña todo (lo "
+                    f"abierto entero y hasta "
+                    f"{MAX_HISTORICO_MOSTRADO} resueltos, eventos "
+                    "y resúmenes más recientes por lista)."),
+                "reglas_activas": cuentas["reglas_activas"],
+                "reglas_activas_maximo": MAX_REGLAS_ACTIVAS_PROYECTO,
+                "reglas_declaracion": (
+                    f"Este proyecto tiene "
+                    f"{cuentas['reglas_activas']} avisos activos "
+                    f"de {MAX_REGLAS_ACTIVAS_PROYECTO} como máximo "
+                    "declarado: al llegar al límite se dice en "
+                    "llano y la salida es pausar o borrar alguno "
+                    "antes de activar otro."),
+            },
+            "vacio": {
+                "es_vacio": es_vacio,
+                "declaracion": (
+                    "El histórico está vacío: todavía no ha "
+                    "pasado ningún aviso ni se ha hecho nada con "
+                    "uno en este proyecto. Cuando crees el primer "
+                    "aviso, aquí quedará qué avisó, cuándo y qué "
+                    "se hizo con él."
+                    if es_vacio else
+                    "Sin episodios en este filtro."
+                    if not elegidos else ""),
+            },
+            "declaracion": (
+                "Registro de qué avisó, cuándo, con qué cifra y "
+                "umbral, cuándo se vio, se pospuso, se ajustó y "
+                "cuándo se resolvió, "
+                + ("por la cuenta dueña de este proyecto"
+                   if self.modo_servidor else "en este equipo")
+                + ", sin valores personales. Exportar el panel "
+                "no exporta este histórico."),
+        }
+
+    def _resumen_historico_centro(self, proyecto_id: str) -> dict:
+        """Cuentas del histórico para el centro, sin purgar (G6-4)."""
+        episodios = self.repo.listar_episodios_aviso_dashboard(
+            proyecto_id)
+        eventos = self.repo.listar_registro_aviso_dashboard(
+            proyecto_id)
+        resumenes = self.repo.listar_resumenes_aviso_dashboard(
+            proyecto_id)
+        return {
+            "cuentas": {
+                "abiertos": sum(
+                    1 for e in episodios
+                    if e["estado"] == "abierto"),
+                "resueltos": sum(
+                    1 for e in episodios
+                    if e["estado"] == "resuelto"),
+                "fuente": sum(
+                    1 for e in episodios if e["tipo"] == "fuente"),
+                "eventos": len(eventos),
+                "resumenes": len(resumenes),
+            },
+            "retencion_declaracion": (
+                "Lo resuelto, los eventos, los resúmenes y las "
+                "líneas de aviso de la actividad del proyecto se "
+                f"conservan {RETENCION_HISTORICO_MESES} meses y "
+                "se purgan al listar el histórico o al evaluar; "
+                "lo abierto no se purga nunca."),
+        }
+
+    # -- Centro de avisos B + chip (F6 G4, D6/D7) ---------------------
+    # La casa de recibir: chip con cuenta verdadera y tarjetas
+    # semáforo desde los episodios de G2, sin recalcular cifras por
+    # otro camino. Visto/posponer es estado del episodio, no de la
+    # regla: no cierra ni reavisa por reevaluar lo mismo; solo
+    # vuelve al chip si empeora de forma declarada (D4) o es
+    # episodio nuevo. Sin resumen/silencio aplicado (G5), sin
+    # histórico de resueltos (G6), sin correo y sin Programar.
+
+    @staticmethod
+    def _instante_detalle(valor: Any) -> datetime | None:
+        if not isinstance(valor, str) or not valor.strip():
+            return None
+        try:
+            fecha = datetime.fromisoformat(
+                valor.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        if fecha.tzinfo is None:
+            fecha = fecha.replace(tzinfo=UTC)
+        return fecha.astimezone(UTC)
+
+    def _presentacion_episodio(
+        self, episodio: dict, ahora: datetime,
+        regla_estado: str | None = None,
+    ) -> dict:
+        """Cómo se presenta un episodio abierto en chip y centro.
+
+        En el chip cuentan los abiertos sin ver ni pospuestos
+        vigentes; visto/pospuesto sigue en el centro marcado, y
+        vuelve al chip al vencer el posponer o si empeoró de forma
+        declarada después de verlo/posponerlo (D7 A).
+        """
+        detalle = episodio.get("detalle") or {}
+        visto_en = self._instante_detalle(detalle.get("visto_en"))
+        pospuesto_hasta = self._instante_detalle(
+            detalle.get("pospuesto_hasta"))
+        pospuesto_en = self._instante_detalle(
+            detalle.get("pospuesto_en"))
+        empeorado_desde = self._instante_detalle(
+            detalle.get("empeorado_desde"))
+        marca = bool(detalle.get("empeorado_para_reavisar"))
+        # La referencia es cuándo se vio o se pospuso, nunca hasta
+        # cuándo dura el posponer: esa fecha es futura y el
+        # empeoramiento de hoy jamás sería «después» de ella, así
+        # que el pospuesto que empeora no reaparecía (QA G4 P5).
+        # Episodio pospuesto antes de guardar pospuesto_en: la
+        # marca solo nace tras posponer (posponer la limpia), así
+        # que si está, el empeoramiento es posterior al posponer.
+        referencia = max(
+            [f for f in (visto_en, pospuesto_en) if f is not None],
+            default=None)
+        empeorado_tras_ver = bool(
+            marca and (referencia is None or empeorado_desde is None
+                       or empeorado_desde >= referencia))
+        pospuesto_vigente = bool(
+            pospuesto_hasta and pospuesto_hasta > ahora
+            and not empeorado_tras_ver)
+        visto_vigente = bool(visto_en and not empeorado_tras_ver
+                             and not pospuesto_vigente)
+        en_chip = bool(
+            episodio["estado"] == "abierto"
+            and not pospuesto_vigente and not visto_vigente)
+        if pospuesto_vigente:
+            estado = "pospuesto"
+            texto = (
+                "Pospuesto hasta el "
+                + self._momento_madrid_texto(pospuesto_hasta)
+                + ": no cuenta en el aviso de la barra y sigue "
+                "visible aquí; reaparecerá al vencer si sigue "
+                "pasando, o antes si empeora de forma declarada.")
+        elif visto_vigente:
+            estado = "visto"
+            texto = (
+                "Visto el " + self._momento_madrid_texto(visto_en)
+                + ", sigue pasando: no vuelve al aviso de la barra "
+                "por comprobar lo mismo; solo si empeora de forma "
+                "declarada o es un aviso nuevo.")
+        elif empeorado_tras_ver and referencia is not None:
+            estado = "empeorado"
+            texto = (
+                "Ha empeorado de forma declarada desde que lo viste "
+                "o pospusiste: vuelve al aviso de la barra antes de "
+                "tiempo. "
+                + str(detalle.get("motivo_reaviso") or ""))
+        elif pospuesto_hasta and pospuesto_hasta <= ahora:
+            estado = "sin_ver"
+            texto = (
+                "Pospuesto hasta el "
+                + self._momento_madrid_texto(pospuesto_hasta)
+                + " y sigue pasando: vuelve al aviso de la barra.")
+        else:
+            estado = "sin_ver"
+            texto = "Sin ver: cuenta en el aviso de la barra."
+        if regla_estado == "pausada":
+            texto += (
+                " La regla está pausada: el aviso queda declarado "
+                "pausado, sin resolverse en silencio.")
+        return {
+            "estado_presentacion": estado,
+            "en_chip": en_chip,
+            "presentacion_texto": texto.strip(),
+            "visto_en": visto_en.isoformat() if visto_en else None,
+            "visto_texto": (
+                self._momento_madrid_texto(visto_en) if visto_en else None),
+            "pospuesto_hasta": (
+                pospuesto_hasta.isoformat() if pospuesto_hasta else None),
+            "pospuesto_texto": (
+                self._momento_madrid_texto(pospuesto_hasta)
+                if pospuesto_hasta else None),
+            "pospuesto_en": (
+                pospuesto_en.isoformat() if pospuesto_en else None),
+        }
+
+    @staticmethod
+    def _titulo_corto_aviso(
+        episodio: dict, payload_regla: dict | None,
+    ) -> str:
+        """De qué es el aviso, en corto y sin personales (G4-1/17)."""
+        detalle = episodio.get("detalle") or {}
+        if episodio["tipo"] == "fuente":
+            fuente = (detalle.get("fuente") or {}).get("nombre")
+            return (f"fuente «{fuente}» sin actualizar" if fuente
+                    else "fuente sin actualizar")
+        if episodio["tipo"] == "ausencia":
+            entidad = (detalle.get("ausencia") or {}).get("entidad")
+            return (f"{entidad} sin actividad" if entidad
+                    else "entidad sin actividad")
+        regla = (payload_regla or {}).get("regla") or {}
+        if regla.get("titulo_cifra"):
+            return str(regla["titulo_cifra"])
+        if regla:
+            return nombre_cifra(regla)
+        return "una cifra vigilada"
+
+    def _ver_en_panel_declarado(
+        self, episodio: dict, payload_regla: dict | None,
+    ) -> dict | None:
+        """Recorte a reaplicar, declarado y sin personales (G4-3/17).
+
+        El payload del centro nunca lleva el valor personal, y
+        el de «Ver en el panel» tampoco (G4-17): el recorte
+        personal se resuelve por dentro contra la regla guardada
+        y en el panel solo queda la referencia al episodio, sin
+        guardarlo como si lo hubiera puesto ella.
+        """
+        if episodio["tipo"] == "fuente" or not payload_regla \
+                or payload_regla.get("corrupta"):
+            return None
+        regla = payload_regla["regla"]
+        detalle = episodio.get("detalle") or {}
+        return {
+            "panel_id": regla.get("panel_id"),
+            "pieza_id": regla.get("pieza_id"),
+            "salida_id": regla.get("salida_id"),
+            "recorte_texto": detalle.get("recorte") or "sin recorte",
+            "periodo": episodio.get("periodo_etiqueta"),
+            "declaracion": (
+                "Ver en el panel reaplica el recorte fijo de la "
+                "regla (" + str(detalle.get("recorte") or "sin recorte")
+                + ") y el periodo del aviso, declarado en llano, "
+                "con deshacer para volver a como estabas mirando. "
+                "No se guarda como si lo hubieras puesto tú."),
+        }
+
+    # -- Resumen diario y silencio (F6 G5, D8 A) ---------------------
+    # Lo menor se agrupa en el resumen del día en vez de gotear al
+    # chip y el silencio ordena qué sube al chip, salvo lo urgente,
+    # que siempre se ve. El resumen se compone perezosamente al
+    # primer acceso del día (Europe/Madrid) hablando de los días
+    # completos desde el resumen anterior, con su fecha real de
+    # composición declarada: sin app abierta no hay resumen
+    # «enviado», hay resumen al volver. Silenciar nunca esconde el
+    # centro a quien viene a mirar. Sin correo y sin Programar.
+
+    def _silencio_proyecto(
+        self, proyecto_id: str, ahora: datetime | None = None,
+    ) -> dict:
+        """Silencio efectivo del proyecto y si ahora rige (G5-6/8/9).
+
+        Sin preferencia guardada manda la propuesta de la muestra
+        A (22:00-08:00); «sin silencio» elegido se guarda como tal
+        y se respeta. Una preferencia que no se entiende se declara
+        y no se aplica a ciegas: el centro sigue enseñando todo.
+        """
+        ahora = ahora or self._ahora()
+        preferencia = self.repo.obtener_preferencia_aviso_dashboard(
+            proyecto_id)
+        origen = "propuesta"
+        silencio: dict | None = dict(SILENCIO_DEFECTO)
+        aviso = None
+        if preferencia is not None:
+            origen = "elegido"
+            if preferencia.get("corrupta"):
+                silencio = None
+                aviso = (
+                    "El silencio guardado de este proyecto no se "
+                    "entiende: no se aplica ninguno hasta que lo "
+                    "vuelvas a elegir en el centro de avisos. Lo "
+                    "urgente y lo menor se ven al entrar.")
+            else:
+                try:
+                    silencio = validar_silencio(
+                        preferencia.get("silencio"))
+                except ValueError:
+                    silencio = None
+                    aviso = (
+                        "El silencio guardado de este proyecto no "
+                        "se entiende: no se aplica ninguno hasta "
+                        "que lo vuelvas a elegir en el centro de "
+                        "avisos. Lo urgente y lo menor se ven al "
+                        "entrar.")
+        madrid = ahora.astimezone(ZoneInfo("Europe/Madrid"))
+        vigente = en_silencio(silencio, madrid.strftime("%H:%M"))
+        fin_texto = None
+        if vigente and silencio:
+            fin_texto = silencio["hasta"]
+        declaracion = texto_silencio(silencio)
+        if origen == "propuesta" and silencio:
+            declaracion += (
+                " Es la propuesta de partida: puedes cambiar las "
+                "horas o quitar el silencio en el centro de avisos "
+                "o al crear un aviso.")
+        if vigente and silencio:
+            declaracion += (
+                f" Ahora mismo es hora de silencio (hasta las "
+                f"{silencio['hasta']}, hora de Madrid): lo menor no "
+                "sube al aviso de la barra ni se anuncia; lo "
+                "urgente sí, y este centro enseña todo.")
+        return {
+            "silencio": silencio,
+            "silencio_origen": origen,
+            "silencio_vigente": vigente,
+            "silencio_fin": fin_texto,
+            "silencio_declarado": declaracion,
+            "silencio_aviso": aviso,
+        }
+
+    def _silencio_proyecto_payload(self, proyecto_id: str) -> dict:
+        """Silencio del proyecto para editor y filas de regla."""
+        info = self._silencio_proyecto(proyecto_id)
+        return {
+            "silencio_proyecto": info["silencio"],
+            "silencio_proyecto_declarado": info["silencio_declarado"],
+            "silencio_vigente": info["silencio_vigente"],
+        }
+
+    def guardar_silencio_aviso(
+        self, proyecto_id: str, silencio: Any,
+    ) -> dict:
+        """Guarda el silencio del proyecto y declara su efecto (G5-18).
+
+        Cambiarlo a mitad de día no reavisa lo ya resumido ni
+        esconde un urgente abierto: solo ordena qué menor sube al
+        chip desde ahora, y se dice así al guardar.
+        """
+        self._proyecto_o_error(proyecto_id)
+        limpio = validar_silencio(silencio)
+        ahora = self._ahora()
+        anterior = self.repo.obtener_preferencia_aviso_dashboard(
+            proyecto_id)
+        self.repo.guardar_preferencia_aviso_dashboard(
+            proyecto_id, limpio, ahora)
+        try:
+            self._registrar_evento_aviso(
+                proyecto_id, "silencio_guardado",
+                "Silencio de avisos guardado: "
+                + texto_silencio(limpio)
+                + " Lo urgente se verá siempre y el centro "
+                "enseñará todo al abrirlo.",
+                fecha=ahora,
+                detalle={"silencio": limpio})
+        except _ErrorRegistroAviso:
+            with contextlib.suppress(Exception):
+                if anterior is None:
+                    # Sin preferencia previa no hay fila que
+                    # restaurar: se deja «sin silencio» expreso
+                    # declarado, no el silencio que no se pudo
+                    # registrar.
+                    self.repo.guardar_preferencia_aviso_dashboard(
+                        proyecto_id, None, ahora)
+                else:
+                    self.repo.guardar_preferencia_aviso_dashboard(
+                        proyecto_id, anterior.get("silencio"), ahora)
+            raise
+        centro = self.centro_avisos(proyecto_id)
+        if limpio:
+            declaracion = (
+                f"Guardado: desde hoy, silencio de {limpio['desde']} "
+                f"a {limpio['hasta']} (hora de Madrid) en este "
+                "proyecto. En esas horas lo menor no subirá al aviso "
+                "de la barra ni se anunciará al entrar, salvo lo "
+                "urgente, que se verá siempre; el centro seguirá "
+                "enseñando todo al abrirlo. Lo ya resumido no se "
+                "reavisa y ningún urgente abierto se esconde.")
+        else:
+            declaracion = (
+                "Guardado: desde hoy, sin silencio en este proyecto. "
+                "Lo menor agrupado y lo urgente se verán al entrar a "
+                "cualquier hora. Lo ya resumido no se reavisa.")
+        return {
+            "proyecto_id": proyecto_id,
+            "silencio": limpio,
+            "silencio_declarado": texto_silencio(limpio),
+            "declaracion": declaracion,
+            "chip": centro["chip"],
+            "centro": centro,
+        }
+
+    def marcar_visto_resumen_aviso(
+        self, proyecto_id: str, resumen_id: str,
+    ) -> dict:
+        """Resumen leído: sale del chip y no reavisa (G5-11)."""
+        self._proyecto_o_error(proyecto_id)
+        ya_visto = any(
+            r["id"] == resumen_id and r.get("visto_en")
+            for r in self.repo.listar_resumenes_aviso_dashboard(
+                proyecto_id))
+        resumen = self.repo.marcar_visto_resumen_aviso_dashboard(
+            proyecto_id, resumen_id, self._ahora())
+        if resumen is None:
+            raise ValueError(
+                "Ese resumen no existe en este proyecto.")
+        if not ya_visto:
+            payload = self._payload_resumen(resumen, self._ahora())
+            try:
+                self._registrar_evento_aviso(
+                    proyecto_id, "resumen_visto",
+                    f"{payload['titulo']} marcado como visto: sale "
+                    "del aviso de la barra y no reavisa por comprobar "
+                    "lo mismo; los avisos siguen en el centro.",
+                    detalle={"resumen_id": resumen_id,
+                             "dia": resumen["dia"]})
+            except _ErrorRegistroAviso:
+                # Sin registro no se finge visto (G6-13): se
+                # desmarca y al reintentar se marca y se registra
+                # una sola vez.
+                with contextlib.suppress(Exception):
+                    self.repo.desmarcar_visto_resumen_aviso_dashboard(
+                        proyecto_id, resumen_id)
+                raise
+        centro = self.centro_avisos(proyecto_id)
+        return {
+            "proyecto_id": proyecto_id,
+            "resumen_id": resumen_id,
+            "visto": True,
+            "declaracion": (
+                "Resumen marcado como visto: sale del aviso de la "
+                "barra y no volverá por comprobar lo mismo. Los "
+                "avisos siguen en el centro hasta que se resuelvan, "
+                "y un urgente nuevo sí subirá aunque el resumen "
+                "esté visto."),
+            "chip": centro["chip"],
+            "centro": centro,
+        }
+
+    @staticmethod
+    def _inicio_dia_madrid(ahora: datetime) -> datetime:
+        """Medianoche de hoy en Madrid, como instante UTC (G5-9).
+
+        En el cambio de hora el día dura 23 o 25 horas: la
+        medianoche local sigue siendo una sola y el resumen ni se
+        duplica ni se come un día.
+        """
+        madrid = ahora.astimezone(ZoneInfo("Europe/Madrid"))
+        inicio = madrid.replace(hour=0, minute=0, second=0,
+                                microsecond=0)
+        return inicio.astimezone(UTC)
+
+    def _item_resumen(
+        self, episodio: dict, por_regla: dict,
+    ) -> dict:
+        """Una línea del resumen, sin personales (G5-16)."""
+        return {
+            "episodio_id": episodio["id"],
+            "regla_id": episodio["regla_id"],
+            "tipo": episodio["tipo"],
+            "titulo_corto": self._titulo_corto_aviso(
+                episodio, por_regla.get(episodio["regla_id"])),
+            "desde_cuando": episodio.get("desde_etiqueta"),
+            "abierta_texto": self._momento_madrid_texto(
+                episodio["abierta_en"]),
+            "resuelta_texto": (
+                self._momento_madrid_texto(episodio["resuelta_en"])
+                if episodio.get("resuelta_en") else None),
+        }
+
+    def _resumen_del_dia(
+        self, proyecto_id: str, ahora: datetime, reglas: list[dict],
+        episodios: list[dict], por_regla: dict,
+        no_evaluables: list[dict],
+    ) -> dict | None:
+        """Resumen de hoy compuesto al primer acceso, o None (G5-14).
+
+        Habla de los días completos desde el resumen anterior
+        hasta ayer (primer resumen: lo acumulado hasta ayer) y
+        queda cerrado al componer: lo menor nuevo de hoy irá al
+        resumen de mañana, agrupado en el chip mientras tanto.
+        Sin reglas activas que vigilen no hay resumen fingido.
+        """
+        # Activa corrupta (salida borrada) también es una regla
+        # que se quiso vigilar: sin resumen se presentaría como
+        # si no hubiera nada que vigilar (QA G5 P14). Sin reglas
+        # activas sigue sin haber resumen fingido.
+        activas = [r for r in reglas if r.get("estado") == "activa"]
+        if not activas:
+            return None
+        madrid = ahora.astimezone(ZoneInfo("Europe/Madrid"))
+        dia = madrid.strftime("%Y-%m-%d")
+        guardados = self.repo.listar_resumenes_aviso_dashboard(
+            proyecto_id)
+        de_hoy = next((r for r in guardados if r["dia"] == dia), None)
+        if de_hoy is not None:
+            return self._payload_resumen(de_hoy, ahora)
+        anteriores = [r for r in guardados if r["dia"] < dia]
+        tramo_hasta = self._inicio_dia_madrid(ahora)
+        tramo_desde = (
+            max(r["tramo_hasta"] for r in anteriores)
+            if anteriores else None)
+        if tramo_desde is not None and tramo_desde >= tramo_hasta:
+            tramo_desde = tramo_hasta - timedelta(days=1)
+
+        def en_tramo(instante: datetime | None) -> bool:
+            return bool(
+                instante is not None and instante < tramo_hasta
+                and (tramo_desde is None or instante >= tramo_desde))
+
+        def presentacion(episodio: dict) -> dict:
+            return self._presentacion_episodio(episodio, tramo_hasta)
+
+        menores: list[dict] = []
+        fuente: list[dict] = []
+        urgentes: list[dict] = []
+        resueltos: list[dict] = []
+        for episodio in episodios:
+            detalle = episodio.get("detalle") or {}
+            visto_en = self._instante_detalle(detalle.get("visto_en"))
+            pospuesto_hasta = self._instante_detalle(
+                detalle.get("pospuesto_hasta"))
+            empeorado_desde = self._instante_detalle(
+                detalle.get("empeorado_desde"))
+            if episodio["estado"] == "resuelto" and en_tramo(
+                    episodio.get("resuelta_en")):
+                resueltos.append(
+                    self._item_resumen(episodio, por_regla))
+            # Novedad del tramo, abierto o ya resuelto: visto o
+            # pospuesto vigente al cerrar el tramo no entra como
+            # novedad (G5-12); si el posponer venció dentro del
+            # tramo o empeoró tras verlo, entra por esa puerta
+            # declarada, una sola vez. Un menor que abre y se
+            # resuelve dentro del tramo cuenta como nuevo y como
+            # resuelto, no solo como resuelto (QA G5 P4); si se
+            # resolvió ya hoy, cuenta como nuevo de ayer y su
+            # resolución irá al resumen de mañana.
+            visto_antes = bool(
+                visto_en and visto_en < tramo_hasta
+                and not (empeorado_desde
+                         and en_tramo(empeorado_desde)
+                         and empeorado_desde >= visto_en))
+            pospuesto_vigente = bool(
+                pospuesto_hasta and pospuesto_hasta >= tramo_hasta
+                and not (empeorado_desde
+                         and en_tramo(empeorado_desde)))
+            vencio_en_tramo = bool(
+                pospuesto_hasta and en_tramo(pospuesto_hasta)
+                and not visto_antes)
+            novedad = bool(
+                en_tramo(episodio["abierta_en"]) or vencio_en_tramo
+                or (empeorado_desde and en_tramo(empeorado_desde)
+                    and (visto_en or pospuesto_hasta)))
+            if visto_antes or pospuesto_vigente:
+                novedad = False
+            es_urgente = (
+                episodio["urgencia"] == "urgente"
+                or episodio["nivel"] == "rojo")
+            if not novedad:
+                continue
+            if episodio["tipo"] == "fuente":
+                # Fuente tarde del tramo: va en el resumen como
+                # menor sin convertirse en urgente por la puerta
+                # de atrás (G5-13). La que nace hoy no entra en el
+                # resumen que habla de ayer y la ya resumida y
+                # vista no se repite cada día (QA G5 P4); si el
+                # resumen que la trajo quedó sin ver, sigue abajo
+                # como pendiente etiquetada.
+                item = self._item_resumen(episodio, por_regla)
+                item["fuente"] = (
+                    (detalle.get("fuente") or {}).get("nombre"))
+                item["declaracion"] = detalle.get("declaracion")
+                fuente.append(item)
+            elif es_urgente:
+                urgentes.append(
+                    self._item_resumen(episodio, por_regla))
+            else:
+                menores.append(self._item_resumen(episodio, por_regla))
+        # Menores de resúmenes anteriores sin ver: no se pierden ni
+        # se cuentan otra vez como nuevos; quedan pendientes del
+        # resumen de hoy hasta verlo (G5-1/11). Si el resumen que
+        # los trajo ya se vio, no vuelven.
+        ids_nuevos = {i["episodio_id"] for i in menores + fuente}
+        pendientes: list[dict] = []
+        if anteriores:
+            ultimo = max(anteriores, key=lambda r: r["dia"])
+            if not ultimo.get("visto_en"):
+                contenido = ultimo.get("contenido") or {}
+                ids_pendientes = {
+                    i.get("episodio_id")
+                    for clave in ("menores", "fuente_tarde",
+                                  "menores_pendientes")
+                    for i in contenido.get(clave) or []}
+                por_id = {e["id"]: e for e in episodios}
+                for episodio_id in sorted(ids_pendientes):
+                    episodio = por_id.get(episodio_id)
+                    if (episodio is None
+                            or episodio["estado"] != "abierto"
+                            or episodio_id in ids_nuevos):
+                        continue
+                    estado = presentacion(episodio)[
+                        "estado_presentacion"]
+                    if estado in ("visto", "pospuesto"):
+                        continue
+                    pendientes.append(
+                        self._item_resumen(episodio, por_regla))
+        # No evaluables del tramo, con su bloqueo declarado: si
+        # una fuente tarde bloquea reglas urgentes se dice sin
+        # convertir la fuente en urgente (G5-13). Solo entra el
+        # que empezó a no poder comprobarse dentro del tramo que
+        # el resumen declara: el de hoy irá al de mañana y el ya
+        # resumido y visto no se repite cada día (QA G5 P4). El
+        # nacimiento se guarda en la comprobación
+        # (``no_evaluable_desde``) para que re-comprobar hoy no lo
+        # mueva; sin ese dato manda la fecha de comprobación.
+        # Aparte se cuentan las urgentes sin comprobar ahora
+        # mismo, nazcan cuando nazcan: con alguna no se puede
+        # decir «nada urgente» (QA G5 P5).
+        no_eval_items = []
+        no_eval_todas = []
+        urgentes_sin_comprobar = 0
+        reglas_no_eval_vistas: set[str] = set()
+        for fila in no_evaluables:
+            if fila["regla_id"] in reglas_no_eval_vistas:
+                continue
+            reglas_no_eval_vistas.add(fila["regla_id"])
+            regla = por_regla.get(fila["regla_id"]) or {}
+            if regla.get("urgencia") == "urgente":
+                urgentes_sin_comprobar += 1
+            # Huérfana corrupta sin frase: manda su aviso, sin
+            # reconstruir la frase (la salida ya no está y no se
+            # podrían tapar personales con seguridad, G5-16).
+            fila = {**fila, "frase": (
+                fila.get("frase") if not regla.get("corrupta")
+                else None) or regla.get("frase") or (
+                "un aviso urgente que ya no se puede vigilar"
+                if regla.get("urgencia") == "urgente" else
+                "un aviso que ya no se puede vigilar"),
+                "urgencia": regla.get("urgencia")}
+            no_eval_todas.append(fila)
+            nacimiento = (
+                self._instante_detalle(fila.get("no_evaluable_desde"))
+                or self._instante_detalle(
+                    fila.get("ultima_comprobacion_en")))
+            if not en_tramo(nacimiento):
+                continue
+            no_eval_items.append({
+                "regla_id": fila["regla_id"],
+                "frase": fila.get("frase"),
+                "motivo": fila.get("motivo"),
+                "urgencia": regla.get("urgencia"),
+                "ultima_comprobacion_texto": fila.get(
+                    "ultima_comprobacion_texto"),
+            })
+        for item in fuente:
+            bloqueadas = []
+            # El bloqueo se declara también si la urgente ciega
+            # nació antes del tramo y la fuente entra ahora en
+            # el resumen (QA G5 P13): mirar solo las del tramo
+            # dejaba el bloqueo sin decir.
+            for fila in no_eval_todas:
+                if fila["urgencia"] != "urgente":
+                    continue
+                comprobacion = (por_regla.get(fila["regla_id"]) or {}
+                                ).get("ultima_comprobacion") or {}
+                abiertas = (comprobacion.get("detalle") or {}).get(
+                    "episodios_fuente_abiertos") or []
+                if (item["episodio_id"] in abiertas
+                        or (item.get("fuente")
+                            and item["fuente"] in str(
+                                fila.get("motivo") or ""))):
+                    bloqueadas.append(fila["frase"])
+            item["bloquea_reglas_urgentes"] = bloqueadas
+            item["bloqueo_texto"] = (
+                "Además bloquea avisos urgentes que no se han "
+                "podido comprobar con datos viejos: "
+                + "; ".join(f"«{f}»" for f in bloqueadas)
+                + ". La fuente sigue siendo un aviso menor en el "
+                "resumen, no un urgente encubierto."
+                if bloqueadas else None)
+        hay_urgente_abierto = any(
+            e["estado"] == "abierto"
+            and (e["urgencia"] == "urgente" or e["nivel"] == "rojo")
+            and e["tipo"] != "fuente"
+            for e in episodios)
+        contenido = {
+            "menores": menores,
+            "menores_pendientes": pendientes,
+            "fuente_tarde": fuente,
+            "resueltos": resueltos,
+            "urgentes": urgentes,
+            "no_evaluables": no_eval_items,
+            "hay_urgente_abierto": hay_urgente_abierto,
+            "urgentes_sin_comprobar": urgentes_sin_comprobar,
+            "cuentas": {
+                "menores_nuevos": len(menores),
+                "menores_pendientes": len(pendientes),
+                "fuente_tarde": len(fuente),
+                "resueltos": len(resueltos),
+                "urgentes_nuevos": len(urgentes),
+                "no_evaluables": len(no_eval_items),
+            },
+        }
+        resumen = self.repo.guardar_resumen_aviso_dashboard({
+            "id": uuid.uuid4().hex,
+            "proyecto_id": proyecto_id,
+            "dia": dia,
+            "tramo_desde": tramo_desde,
+            "tramo_hasta": tramo_hasta,
+            "compuesto_en": ahora,
+            "visto_en": None,
+            "contenido": contenido,
+            "version_esquema": 1,
+        })
+        payload = self._payload_resumen(resumen, ahora)
+        # Fechado una vez y releíble tal cual (G6-15): el evento
+        # guarda el día y las cuentas compuestas; si el registro
+        # falla, el histórico lo completa fechado al componer.
+        self._registrar_evento_aviso(
+            proyecto_id, "resumen_compuesto",
+            f"{payload['titulo']} compuesto el "
+            f"{payload['compuesto_texto']}: "
+            f"{payload['declaracion']}",
+            fecha=ahora,
+            detalle={"resumen_id": resumen["id"], "dia": dia,
+                     "cuentas": payload["cuentas"]})
+        return payload
+
+    def _payload_resumen(self, resumen: dict, ahora: datetime) -> dict:
+        """Resumen listo para la tarjeta, con fechas reales (G5-3/17)."""
+        contenido = resumen.get("contenido") or {}
+        cuentas = contenido.get("cuentas") or {}
+        tramo_desde = resumen.get("tramo_desde")
+        tramo_hasta = resumen["tramo_hasta"]
+        madrid = ZoneInfo("Europe/Madrid")
+        dia_hasta = (tramo_hasta - timedelta(seconds=1)).astimezone(
+            madrid).date()
+        if tramo_desde is None:
+            titulo = "Resumen acumulado hasta ayer"
+            tramo_texto = (
+                "lo acumulado hasta ayer, "
+                + dia_hasta.strftime("%d/%m/%Y")
+                + " (primer resumen de este proyecto)")
+        else:
+            dia_desde = tramo_desde.astimezone(madrid).date()
+            if dia_desde == dia_hasta:
+                ayer = (ahora.astimezone(madrid).date()
+                        - timedelta(days=1))
+                titulo = ("Resumen de ayer" if dia_hasta == ayer
+                          else "Resumen del "
+                          + dia_hasta.strftime("%d/%m/%Y"))
+                tramo_texto = "ayer, " + dia_hasta.strftime("%d/%m/%Y") \
+                    if dia_hasta == ayer else \
+                    "el " + dia_hasta.strftime("%d/%m/%Y")
+            else:
+                titulo = "Resumen de los últimos días"
+                tramo_texto = (
+                    "del " + dia_desde.strftime("%d/%m/%Y")
+                    + " al " + dia_hasta.strftime("%d/%m/%Y"))
+        compuesto = resumen["compuesto_en"]
+        partes = []
+        if cuentas.get("menores_nuevos"):
+            n = cuentas["menores_nuevos"]
+            partes.append(
+                f"{n} aviso{'s' if n != 1 else ''} "
+                f"menor{'es' if n != 1 else ''} "
+                f"nuevo{'s' if n != 1 else ''}")
+        if cuentas.get("menores_pendientes"):
+            n = cuentas["menores_pendientes"]
+            partes.append(
+                f"{n} menor{'es' if n != 1 else ''} pendiente"
+                f"{'s' if n != 1 else ''} del resumen anterior sin ver")
+        if cuentas.get("fuente_tarde"):
+            n = cuentas["fuente_tarde"]
+            partes.append(
+                f"{n} fuente{'s' if n != 1 else ''} tarde conocida"
+                f"{'s' if n != 1 else ''}")
+        if cuentas.get("resueltos"):
+            n = cuentas["resueltos"]
+            partes.append(
+                f"{n} resuelto{'s' if n != 1 else ''}")
+        if cuentas.get("no_evaluables"):
+            n = cuentas["no_evaluables"]
+            partes.append(
+                f"{n} aviso{'s' if n != 1 else ''} que no se "
+                f"{'han' if n != 1 else 'ha'} podido comprobar")
+        if cuentas.get("urgentes_nuevos"):
+            n = cuentas["urgentes_nuevos"]
+            partes.append(
+                f"{n} urgente{'s' if n != 1 else ''} declarado"
+                f"{'s' if n != 1 else ''} aparte")
+        # «Nada urgente» solo si es verdad para lo vigilado
+        # (G5-5): ni urgente abierto ni urgente que no se ha
+        # podido comprobar, porque de esa regla no se sabe
+        # (QA G5 P5).
+        urgentes_sin_comprobar = int(
+            contenido.get("urgentes_sin_comprobar") or 0)
+        hay_urgente_abierto = bool(
+            contenido.get("hay_urgente_abierto"))
+        nada_urgente = (
+            not hay_urgente_abierto and not urgentes_sin_comprobar)
+        if hay_urgente_abierto and urgentes_sin_comprobar:
+            urgencia_texto = (
+                "Hay avisos urgentes abiertos, declarados aparte "
+                "y visibles en su tarjeta, y además "
+                + (f"{urgentes_sin_comprobar} aviso urgente que no "
+                   "se ha podido comprobar"
+                   if urgentes_sin_comprobar == 1 else
+                   f"{urgentes_sin_comprobar} avisos urgentes que "
+                   "no se han podido comprobar")
+                + ": de ese no se sabe si está pasando. ")
+        elif hay_urgente_abierto:
+            urgencia_texto = (
+                "Hay avisos urgentes abiertos, declarados aparte "
+                "y visibles en su tarjeta. ")
+        elif urgentes_sin_comprobar:
+            urgencia_texto = (
+                "No se puede decir que no haya nada urgente: "
+                + (f"{urgentes_sin_comprobar} aviso urgente no se "
+                   "ha podido comprobar"
+                   if urgentes_sin_comprobar == 1 else
+                   f"{urgentes_sin_comprobar} avisos urgentes no "
+                   "se han podido comprobar")
+                + " y de ese no se sabe si está pasando; el centro "
+                "lo declara en su sitio sin convertirlo en urgente "
+                "abierto. ")
+        else:
+            urgencia_texto = "Nada urgente en lo que vigilas. "
+        if partes:
+            cuerpo = "; ".join(partes) + "."
+        else:
+            cuerpo = ("Sin avisos menores nuevos, sin resueltos y "
+                      "sin fuentes tarde en el tramo resumido, para "
+                      "las cifras que vigilas.")
+        declaracion = (
+            f"{titulo}: habla de {tramo_texto}. Compuesto el "
+            + self._momento_madrid_texto(compuesto)
+            + ", al primer acceso del día; con ETLMaster cerrado "
+            "no se envió nada, se compuso al volver con su fecha "
+            "real. "
+            + urgencia_texto
+            + cuerpo
+            + " Lo menor nuevo de hoy irá al resumen de mañana, "
+            "agrupado en el aviso de la barra mientras tanto; "
+            "ningún aviso se pierde del centro.")
+        # La tarjeta del resumen es verde o ámbar (muestra B): lo
+        # urgente ya grita en el chip y en su propia tarjeta roja;
+        # aquí se declara aparte sin teñir todo el resumen.
+        nivel = "ambar" if partes or not nada_urgente else "verde"
+        # El lector oye todas las cuentas del resumen, también
+        # pendientes y no evaluables con su cero: «Menores
+        # nuevos: 0» no debe esconder un pendiente (QA G5 P17).
+        if nada_urgente:
+            urgencia_lector = "Nada urgente."
+        elif hay_urgente_abierto and urgentes_sin_comprobar:
+            urgencia_lector = (
+                "Hay algo urgente abierto y "
+                + (f"{urgentes_sin_comprobar} aviso urgente sin "
+                   "comprobar."
+                   if urgentes_sin_comprobar == 1 else
+                   f"{urgentes_sin_comprobar} avisos urgentes sin "
+                   "comprobar."))
+        elif hay_urgente_abierto:
+            urgencia_lector = "Hay algo urgente abierto."
+        else:
+            urgencia_lector = (
+                "No se sabe si hay algo urgente: "
+                + (f"{urgentes_sin_comprobar} aviso urgente no se "
+                   "ha podido comprobar."
+                   if urgentes_sin_comprobar == 1 else
+                   f"{urgentes_sin_comprobar} avisos urgentes no "
+                   "se han podido comprobar."))
+        lectura = (
+            f"{titulo}, compuesto el "
+            + self._momento_madrid_texto(compuesto)
+            + f". Menores nuevos: {cuentas.get('menores_nuevos', 0)}. "
+            f"Menores pendientes del resumen anterior sin ver: "
+            f"{cuentas.get('menores_pendientes', 0)}. "
+            f"Resueltos: {cuentas.get('resueltos', 0)}. "
+            f"Fuentes tarde: {cuentas.get('fuente_tarde', 0)}. "
+            f"Avisos que no se han podido comprobar: "
+            f"{cuentas.get('no_evaluables', 0)}. "
+            + urgencia_lector)
+        return {
+            "id": resumen["id"],
+            "proyecto_id": resumen["proyecto_id"],
+            "dia": resumen["dia"],
+            "titulo": titulo,
+            "nivel": nivel,
+            "tramo_desde": (
+                tramo_desde.isoformat() if tramo_desde else None),
+            "tramo_hasta": tramo_hasta.isoformat(),
+            "tramo_texto": tramo_texto,
+            "compuesto_en": compuesto.isoformat(),
+            "compuesto_texto": self._momento_madrid_texto(compuesto),
+            "visto": resumen.get("visto_en") is not None,
+            "visto_en": (
+                resumen["visto_en"].isoformat()
+                if resumen.get("visto_en") else None),
+            "visto_texto": (
+                self._momento_madrid_texto(resumen["visto_en"])
+                if resumen.get("visto_en") else None),
+            "nada_urgente": nada_urgente,
+            "hay_urgente_abierto": hay_urgente_abierto,
+            "urgentes_sin_comprobar": urgentes_sin_comprobar,
+            "cuentas": cuentas,
+            "menores": contenido.get("menores") or [],
+            "menores_pendientes": (
+                contenido.get("menores_pendientes") or []),
+            "fuente_tarde": contenido.get("fuente_tarde") or [],
+            "resueltos": contenido.get("resueltos") or [],
+            "urgentes": contenido.get("urgentes") or [],
+            "no_evaluables": contenido.get("no_evaluables") or [],
+            "declaracion": declaracion,
+            "lectura_lector": lectura,
+        }
+
+    def centro_avisos(self, proyecto_id: str) -> dict:
+        """Centro B + chip: una sola verdad para cuenta y tarjetas.
+
+        Lee episodios, reglas y comprobaciones guardadas; la
+        evaluación perezosa D3 ya ocurrió al abrir el Dashboard y
+        al abrir el centro la interfaz pide la pasada declarada.
+        Al primer acceso del día compone y guarda el resumen de
+        lo menor (G5), uno por día, sin crear episodios ni cambiar
+        su estado por resumirlos. Los resueltos no se listan como
+        tarjetas (histórico G6), pero su existencia se declara y
+        los del tramo resumido van en el resumen (G4-11/G5-4).
+        """
+        self._proyecto_o_error(proyecto_id)
+        ahora = self._ahora()
+        reglas = self.listar_reglas_aviso(proyecto_id)
+        # Huérfana declarada sin nacimiento guardado (QA G5 P4):
+        # activa corrupta cuya última comprobación no es
+        # ``no_evaluable`` (salida borrada sin ejecutar antes de
+        # esta corrección, documento no entendido) entraba en el
+        # resumen sin fecha y no contaba en ningún tramo. Al
+        # declararla chip/centro por primera vez se guarda su
+        # nacimiento, antes de componer el resumen del día, y se
+        # releen las reglas para que tarjeta, «Avisos que
+        # vigilas» y resumen digan lo mismo en esta respuesta.
+        candidatas = [
+            (regla["id"], str(
+                regla.get("aviso")
+                or "Esta regla ya no se puede vigilar."))
+            for regla in reglas
+            if regla.get("estado") == "activa"
+            and regla.get("corrupta")
+            and (regla.get("ultima_comprobacion") or {}).get(
+                "resultado") != "no_evaluable"]
+        if self._registrar_nacimiento_huerfanas(
+                proyecto_id, ahora,
+                "al declararla el centro sin poder comprobar",
+                candidatas):
+            reglas = self.listar_reglas_aviso(proyecto_id)
+        por_regla = {r["id"]: r for r in reglas}
+        episodios = self.repo.listar_episodios_aviso_dashboard(
+            proyecto_id)
+        abiertos = [e for e in episodios if e["estado"] == "abierto"]
+        hay_resueltos = any(
+            e["estado"] == "resuelto" for e in episodios)
+        tarjetas = []
+        for episodio in abiertos:
+            payload_regla = por_regla.get(episodio["regla_id"]) or {}
+            detalle = episodio.get("detalle") or {}
+            comprobacion = payload_regla.get(
+                "ultima_comprobacion") or {}
+            pausada = payload_regla.get("estado") == "pausada"
+            tarjeta = self._payload_episodio_aviso(
+                episodio, pausada)
+            tarjeta.update(self._presentacion_episodio(
+                episodio, ahora, payload_regla.get("estado")))
+            tarjeta["titulo_corto"] = self._titulo_corto_aviso(
+                episodio, payload_regla)
+            tarjeta["nivel_texto"] = {
+                "rojo": "Urgente",
+                "ambar": "Aviso",
+                "verde": "Sin problema",
+            }.get(episodio["nivel"], "Aviso")
+            tarjeta["ver_en_panel"] = self._ver_en_panel_declarado(
+                episodio, payload_regla)
+            # No evaluable se dice y no cuenta (G4-7/12/20): si la
+            # última comprobación no pudo decir —datos viejos con
+            # la fuente tarde, salida desaparecida, error— la
+            # tarjeta de cifra anterior no sigue contando en el
+            # chip como aviso de hoy ni negando la cadencia ya
+            # declarada con su frescura vieja guardada. La única
+            # que cuenta con datos viejos es la tarjeta de la
+            # fuente abierta en esa misma pasada: se avisa de la
+            # fuente, no de cifras calculadas con datos viejos.
+            # Pausada sigue contando declarada pausada (G4-15).
+            fuente = detalle.get("fuente") or {}
+            fuente_viva = bool(
+                episodio["tipo"] == "fuente"
+                and (fuente.get("tarde") or fuente.get("sin_cargar"))
+                and episodio["id"] in (
+                    (comprobacion.get("detalle") or {}).get(
+                        "episodios_fuente_abiertos") or []))
+            motivo_no_evaluable = None
+            if not pausada and payload_regla.get("corrupta"):
+                motivo_no_evaluable = str(
+                    payload_regla.get("aviso")
+                    or "Esta regla ya no se puede vigilar.")
+            elif not pausada \
+                    and comprobacion.get("resultado") == "no_evaluable" \
+                    and not fuente_viva:
+                motivo_no_evaluable = str(
+                    comprobacion.get("motivo") or
+                    "No se ha podido comprobar.")
+            tarjeta["regla_corrupta"] = bool(
+                payload_regla.get("corrupta"))
+            tarjeta["no_evaluable"] = motivo_no_evaluable is not None
+            tarjeta["motivo_no_evaluable"] = motivo_no_evaluable
+            if motivo_no_evaluable is not None:
+                tarjeta["en_chip"] = False
+                tarjeta["estado_presentacion"] = "no_evaluable"
+                tarjeta["nivel_texto"] = "No se ha podido comprobar"
+                tarjeta["ver_en_panel"] = None
+                tarjeta["presentacion_texto"] = (
+                    "No se ha podido comprobar ahora: "
+                    + motivo_no_evaluable
+                    + " Este aviso anterior no cuenta en la barra "
+                    "como aviso de hoy ni es un «no pasa nada»: "
+                    "queda declarado hasta que se pueda comprobar "
+                    "con datos de hoy. El resto del centro sigue "
+                    "vivo.")
+                tarjeta["no_evaluable_desde"] = (
+                    comprobacion.get("detalle") or {}).get(
+                        "no_evaluable_desde")
+                if comprobacion.get("comprobada_en"):
+                    tarjeta["ultima_comprobacion_en"] = comprobacion[
+                        "comprobada_en"]
+                    tarjeta["ultima_comprobacion_texto"] = \
+                        self._momento_madrid_desde_iso(
+                            comprobacion["comprobada_en"])
+                tarjeta["frescura_texto"] = (
+                    (comprobacion.get("detalle") or {}).get("frescura")
+                    or motivo_no_evaluable)
+                # La declaración guardada era de cuando sí se pudo
+                # comprobar y puede negar una cadencia ya declarada
+                # después (QA G4 P7): no se repite como verdad de
+                # hoy ni en la tarjeta ni en su detalle.
+                if tarjeta.get("cifra_texto"):
+                    tarjeta["declaracion"] = (
+                        "Último aviso conocido de esta cifra: valía "
+                        + str(tarjeta["cifra_texto"])
+                        + (f" en {tarjeta['periodo']}"
+                           if tarjeta.get("periodo") else "")
+                        + (f", desde {tarjeta['desde_cuando']}"
+                           if tarjeta.get("desde_cuando") else "")
+                        + ". No es una cifra de hoy: hoy no se ha "
+                        "podido comprobar.")
+                else:
+                    tarjeta["declaracion"] = (
+                        "Último aviso conocido de esta regla, de "
+                        "cuando sí se pudo comprobar. Hoy no se ha "
+                        "podido comprobar.")
+                tarjeta["detalle"] = {
+                    **detalle,
+                    "frescura": tarjeta["frescura_texto"],
+                    "declaracion": tarjeta["declaracion"],
+                }
+                tarjeta["frescura"] = tarjeta["frescura_texto"]
+            elif episodio["tipo"] == "fuente":
+                # Frescura de la fuente con su verdad (G4-20):
+                # última llegada, cadencia declarada y días, no un
+                # genérico «no declarada».
+                cadencia = fuente.get("cadencia_dias")
+                cadencia_texto = (
+                    "cada día" if cadencia == 1 else
+                    f"cada {cadencia} días" if cadencia else
+                    "sin cadencia declarada")
+                if fuente.get("sin_cargar"):
+                    tarjeta["frescura_texto"] = (
+                        "La fuente aún no ha cargado datos; "
+                        f"cadencia esperada: {cadencia_texto}.")
+                elif fuente.get("llegada_texto"):
+                    dias = fuente.get("dias_sin_actualizar")
+                    tarjeta["frescura_texto"] = (
+                        "Última llegada el "
+                        + str(fuente["llegada_texto"])
+                        + (f", hace {dias} "
+                           f"{'día' if dias == 1 else 'días'}"
+                           if dias is not None else "")
+                        + f"; cadencia esperada: {cadencia_texto}.")
+                else:
+                    tarjeta["frescura_texto"] = (
+                        detalle.get("frescura")
+                        or "Frescura no declarada en esta comprobación.")
+            else:
+                # La tarjeta dice de cuándo son los datos y cuándo
+                # se comprobó, sin presentarse como aviso de hoy
+                # si van viejos (G4-20).
+                tarjeta["frescura_texto"] = (
+                    detalle.get("frescura")
+                    or "Frescura no declarada en esta comprobación.")
+            tarjetas.append(tarjeta)
+        # Urgente primero y luego desde cuándo pasa (el más
+        # antiguo primero), como la muestra B (G4-2): manda el
+        # «desde cuándo» del episodio, no cuándo se creó la regla
+        # o se detectó (abierta_en solo de respaldo).
+        tarjetas.sort(key=lambda t: (
+            0 if (t["urgencia"] == "urgente" or t["nivel"] == "rojo")
+            else 1,
+            t.get("desde_clave") or t["abierta_en"], t["id"]))
+        # No evaluable se dice, no se esconde (G4-12): regla activa
+        # cuya última comprobación no pudo decir, sin episodio
+        # abierto que ya lo declare en su tarjeta.
+        con_abierto = {e["regla_id"] for e in abiertos}
+        no_evaluables = []
+        vigilas = []
+        for regla in reglas:
+            comprobacion = regla.get("ultima_comprobacion") or {}
+            resultado = comprobacion.get("resultado")
+            if regla.get("corrupta"):
+                estado_texto = (
+                    "No se puede vigilar: "
+                    + str(regla.get("aviso") or "regla no entendida."))
+            elif regla.get("estado") == "pausada":
+                estado_texto = (
+                    "Pausada: no se comprueba hasta reactivarla"
+                    + ("; su aviso abierto sigue declarado pausado."
+                       if regla["id"] in con_abierto else "."))
+            elif resultado == "no_evaluable":
+                # Manda sobre «pasando ahora» (G4-12): con datos
+                # viejos o salida desaparecida no se dice que pasa
+                # hoy; el episodio anterior queda declarado no
+                # evaluable en su tarjeta y no cuenta en el chip.
+                estado_texto = (
+                    "Activa, pero no se ha podido comprobar: "
+                    + str(comprobacion.get("motivo") or ""))
+            elif regla["id"] in con_abierto or resultado == "pasa":
+                estado_texto = "Activa y pasando ahora."
+            elif resultado == "no_pasa":
+                estado_texto = "Activa; en la última comprobación no pasaba."
+            else:
+                estado_texto = (
+                    "Activa; aún sin comprobar. Se comprueba al "
+                    "entrar o cuando llegan datos nuevos.")
+            vigilas.append({
+                **regla, "estado_texto": estado_texto,
+                "ultima_comprobacion_texto":
+                    self._momento_madrid_desde_iso(
+                        comprobacion.get("comprobada_en")),
+            })
+            if (not regla.get("corrupta")
+                    and regla.get("estado") == "activa"
+                    and resultado == "no_evaluable"
+                    and regla["id"] not in con_abierto):
+                no_evaluables.append({
+                    "regla_id": regla["id"],
+                    "frase": regla.get("frase"),
+                    "motivo": comprobacion.get("motivo") or "",
+                    "ultima_comprobacion_en": comprobacion.get(
+                        "comprobada_en"),
+                    "no_evaluable_desde": (
+                        comprobacion.get("detalle") or {}).get(
+                            "no_evaluable_desde"),
+                    "ultima_comprobacion_texto":
+                        self._momento_madrid_desde_iso(
+                            comprobacion.get("comprobada_en")),
+                    "declaracion": (
+                        "No se ha podido comprobar: no es un «no "
+                        "pasa nada». El resto del centro sigue vivo."),
+                })
+        # Resumen y silencio (G5): lo menor se agrupa y no gotea
+        # al chip uno a uno; lo urgente y lo empeorado de forma
+        # declarada suben al momento, también en silencio. El
+        # centro enseña todo siempre: silenciar ordena el chip,
+        # nunca esconde tarjetas a quien viene a mirar (D8 A).
+        silencio_info = self._silencio_proyecto(proyecto_id, ahora)
+        # Para el resumen cuentan todas las reglas activas que no
+        # se han podido comprobar, también la urgente cuyo único
+        # episodio abierto es el de su fuente tarde: su tarjeta
+        # declara la fuente, pero de la cifra urgente no se sabe
+        # y «nada urgente» sería falso (QA G5 P5, flujo real).
+        # También la huérfana corrupta activa (salida borrada),
+        # tenga o no episodio abierto: excluirla dejaba el
+        # resumen verde diciendo «nada urgente» de una urgente
+        # sin comprobar (QA G5 P5 defecto/P4/P14). Su nacimiento
+        # ya consta guardado (al guardar el lienzo sin ejecutar o
+        # al declararla aquí por primera vez, QA G5 P4 corrección
+        # 3), así que entra en el tramo en que nació.
+        no_eval_resumen = []
+        for regla in reglas:
+            comprobacion = regla.get("ultima_comprobacion") or {}
+            no_evaluable = (
+                comprobacion.get("resultado") == "no_evaluable")
+            if (regla.get("estado") == "activa"
+                    and (no_evaluable or regla.get("corrupta"))):
+                no_eval_resumen.append({
+                    "regla_id": regla["id"],
+                    "frase": regla.get("frase") or regla.get("aviso"),
+                    "motivo": (
+                        comprobacion.get("motivo") if no_evaluable
+                        else regla.get("aviso")) or "",
+                    "ultima_comprobacion_en": (
+                        comprobacion.get("comprobada_en")
+                        if no_evaluable else None),
+                    "no_evaluable_desde": (
+                        (comprobacion.get("detalle") or {}).get(
+                            "no_evaluable_desde")
+                        if no_evaluable else None),
+                    "ultima_comprobacion_texto":
+                        self._momento_madrid_desde_iso(
+                            comprobacion.get("comprobada_en"))
+                        if no_evaluable else None,
+                })
+        no_eval_resumen += [
+            {"regla_id": t["regla_id"], "frase": t.get("frase"),
+             "motivo": t.get("motivo_no_evaluable"),
+             "ultima_comprobacion_en": t.get(
+                 "ultima_comprobacion_en"),
+             "no_evaluable_desde": t.get("no_evaluable_desde"),
+             "ultima_comprobacion_texto": t.get(
+                 "ultima_comprobacion_texto")}
+            for t in tarjetas if t.get("no_evaluable")]
+        resumen = self._resumen_del_dia(
+            proyecto_id, ahora, reglas, episodios, por_regla,
+            no_eval_resumen)
+        ids_en_resumen = set()
+        if resumen:
+            ids_en_resumen = {
+                i["episodio_id"]
+                for clave in ("menores", "menores_pendientes",
+                              "fuente_tarde")
+                for i in resumen[clave]}
+        # Menores ya resumidos y vistos en días anteriores no
+        # vuelven al chip por seguir abiertos (G5-11); solo
+        # vuelven si empeoran o vence un posponer posterior.
+        ids_ya_resumidos_vistos: dict[str, datetime] = {}
+        for guardado in self.repo.listar_resumenes_aviso_dashboard(
+                proyecto_id):
+            if not guardado.get("visto_en"):
+                continue
+            contenido = guardado.get("contenido") or {}
+            for clave in ("menores", "menores_pendientes",
+                          "fuente_tarde"):
+                for item in contenido.get(clave) or []:
+                    episodio_id = item.get("episodio_id")
+                    if episodio_id:
+                        ids_ya_resumidos_vistos[episodio_id] = max(
+                            ids_ya_resumidos_vistos.get(
+                                episodio_id, guardado["visto_en"]),
+                            guardado["visto_en"])
+        resumen_pendiente = bool(
+            resumen and not resumen["visto"] and (
+                resumen["cuentas"].get("menores_nuevos")
+                or resumen["cuentas"].get("menores_pendientes")
+                or resumen["cuentas"].get("fuente_tarde")
+                or resumen["cuentas"].get("resueltos")
+                or resumen["cuentas"].get("no_evaluables")
+                or resumen.get("urgentes_sin_comprobar")))
+        urgentes_chip: list[dict] = []
+        empeorados_chip: list[dict] = []
+        menores_resumen_chip: list[dict] = []
+        menores_hoy_chip: list[dict] = []
+        menores_silenciados: list[dict] = []
+        for tarjeta in tarjetas:
+            base = bool(tarjeta["en_chip"])
+            es_urgente = (
+                tarjeta["tipo"] != "fuente"
+                and (tarjeta["urgencia"] == "urgente"
+                     or tarjeta["nivel"] == "rojo"))
+            empeorado = (
+                tarjeta["estado_presentacion"] == "empeorado")
+            if not base:
+                tarjeta["anuncio_chip"] = "no"
+            elif es_urgente:
+                tarjeta["anuncio_chip"] = "urgente"
+                urgentes_chip.append(tarjeta)
+            elif empeorado:
+                # Empeorar de forma declarada se anuncia al
+                # instante aunque sea menor (G5-2).
+                tarjeta["anuncio_chip"] = "empeorado"
+                empeorados_chip.append(tarjeta)
+            elif silencio_info["silencio_vigente"]:
+                tarjeta["anuncio_chip"] = "silencio"
+                tarjeta["en_chip"] = False
+                menores_silenciados.append(tarjeta)
+                tarjeta["presentacion_texto"] += (
+                    " Ahora es hora de silencio (hasta las "
+                    + str(silencio_info["silencio_fin"])
+                    + ", hora de Madrid): este aviso menor no sube "
+                    "al aviso de la barra ni se anuncia al entrar; "
+                    "irá agrupado en el resumen. Aquí en el centro "
+                    "se enseña igual: silenciar no es esconder.")
+            elif tarjeta["id"] in ids_en_resumen and resumen["visto"]:
+                tarjeta["anuncio_chip"] = "resumen_visto"
+                tarjeta["en_chip"] = False
+                tarjeta["presentacion_texto"] += (
+                    " Ya salió en el resumen de hoy y lo marcaste "
+                    "visto: no vuelve al aviso de la barra por "
+                    "comprobar lo mismo; sigue aquí hasta que se "
+                    "resuelva o empeore de forma declarada.")
+            elif tarjeta["id"] in ids_en_resumen:
+                tarjeta["anuncio_chip"] = "resumen"
+                menores_resumen_chip.append(tarjeta)
+                tarjeta["presentacion_texto"] += (
+                    " Aviso menor: va agrupado en el resumen de "
+                    "hoy, sin gotear al aviso de la barra uno a "
+                    "uno; su tarjeta sigue aquí entera.")
+            elif tarjeta["id"] in ids_ya_resumidos_vistos and not (
+                    self._instante_detalle(
+                        tarjeta.get("pospuesto_hasta"))
+                    and self._instante_detalle(
+                        tarjeta.get("pospuesto_hasta"))
+                    > ids_ya_resumidos_vistos[tarjeta["id"]]):
+                tarjeta["anuncio_chip"] = "resumen_visto"
+                tarjeta["en_chip"] = False
+                tarjeta["presentacion_texto"] += (
+                    " Ya salió en un resumen anterior y lo marcaste "
+                    "visto: no vuelve al aviso de la barra por seguir "
+                    "abierto; sigue aquí hasta que se resuelva o "
+                    "empeore de forma declarada.")
+            else:
+                tarjeta["anuncio_chip"] = "menor_agrupado"
+                menores_hoy_chip.append(tarjeta)
+                tarjeta["presentacion_texto"] += (
+                    " Aviso menor nuevo de hoy: no gotea al aviso "
+                    "de la barra uno a uno; queda agrupado y saldrá "
+                    "en el resumen de mañana. Su tarjeta sigue aquí "
+                    "entera.")
+            tarjeta["en_chip_agrupado"] = tarjeta["anuncio_chip"] in (
+                "resumen", "menor_agrupado")
+        en_chip = [t for t in tarjetas if t["en_chip"]]
+        cuenta = len(en_chip)
+        partes_chip: list[str] = []
+        if urgentes_chip:
+            if len(urgentes_chip) == 1:
+                partes_chip.append(
+                    "1 aviso urgente: "
+                    + urgentes_chip[0]["titulo_corto"])
+            else:
+                partes_chip.append(
+                    f"{len(urgentes_chip)} avisos urgentes")
+        if empeorados_chip:
+            if len(empeorados_chip) == 1:
+                partes_chip.append(
+                    "1 aviso menor que ha empeorado: "
+                    + empeorados_chip[0]["titulo_corto"])
+            else:
+                partes_chip.append(
+                    f"{len(empeorados_chip)} avisos menores que "
+                    "han empeorado")
+        if menores_resumen_chip:
+            n = len(menores_resumen_chip)
+            partes_chip.append(
+                f"resumen con {n} aviso{'s' if n != 1 else ''} "
+                f"menor{'es' if n != 1 else ''}"
+                + (f" ({menores_resumen_chip[0]['titulo_corto']})"
+                   if n == 1 else ""))
+        if menores_hoy_chip:
+            n = len(menores_hoy_chip)
+            partes_chip.append(
+                f"{n} aviso{'s' if n != 1 else ''} "
+                f"menor{'es' if n != 1 else ''} agrupado"
+                f"{'s' if n != 1 else ''} para el resumen de mañana"
+                + (f" ({menores_hoy_chip[0]['titulo_corto']})"
+                   if n == 1 else ""))
+        if (resumen_pendiente and not menores_resumen_chip
+                and not silencio_info["silencio_vigente"]):
+            partes_chip.append("resumen de hoy sin ver")
+        # Sin poder comprobar no es «ninguno sin ver» tranquilo
+        # (QA G5 P14): la urgente sin comprobar se declara en el
+        # chip también en silencio, sin contar como urgente
+        # abierto; la menor, fuera del silencio como lo menor.
+        ids_sin_comprobar = {
+            f["regla_id"] for f in no_eval_resumen}
+        urgentes_sin_comprobar_chip = sum(
+            1 for rid in ids_sin_comprobar
+            if (por_regla.get(rid) or {}).get("urgencia")
+            == "urgente")
+        menores_sin_comprobar_chip = (
+            len(ids_sin_comprobar) - urgentes_sin_comprobar_chip)
+        if urgentes_sin_comprobar_chip:
+            n = urgentes_sin_comprobar_chip
+            partes_chip.append(
+                f"{n} aviso{'s' if n != 1 else ''} "
+                f"urgente{'s' if n != 1 else ''} sin poder "
+                "comprobar (no se sabe si hay algo urgente)")
+        elif (menores_sin_comprobar_chip
+                and not silencio_info["silencio_vigente"]):
+            n = menores_sin_comprobar_chip
+            partes_chip.append(
+                f"{n} aviso{'s' if n != 1 else ''} sin poder "
+                "comprobar")
+        if partes_chip:
+            chip_texto = "; ".join(partes_chip)
+            chip_texto = chip_texto[0].upper() + chip_texto[1:]
+        elif silencio_info["silencio_vigente"]:
+            chip_texto = (
+                "Avisos: ninguno urgente sin ver (silencio hasta "
+                "las " + str(silencio_info["silencio_fin"]) + ")")
+        else:
+            chip_texto = "Avisos: ninguno sin ver"
+        if urgentes_chip:
+            chip_nivel = "rojo"
+        elif (empeorados_chip or menores_resumen_chip
+                or menores_hoy_chip or menores_silenciados
+                or resumen_pendiente or partes_chip):
+            chip_nivel = "ambar"
+        else:
+            chip_nivel = "verde"
+        # Lo anunciable al entrar o al fin del silencio: urgente,
+        # empeorado y el resumen agrupado una sola vez; lo menor
+        # suelto de hoy no se anuncia uno a uno (G5-1/7).
+        cuenta_anunciable = (
+            len(urgentes_chip) + len(empeorados_chip)
+            + (1 if resumen_pendiente
+               and not silencio_info["silencio_vigente"] else 0))
+        anuncio_texto = None
+        if urgentes_chip or empeorados_chip:
+            anuncio_texto = chip_texto
+        elif resumen_pendiente and not silencio_info[
+                "silencio_vigente"]:
+            anuncio_texto = (
+                "Resumen de avisos listo: "
+                + (resumen["lectura_lector"] if resumen else ""))
+        es_vacio = not tarjetas and not reglas
+        if not tarjetas and ids_sin_comprobar:
+            # Todas huérfanas/no evaluables: el vacío no declara
+            # que lo vigilado no está pasando, porque no se sabe
+            # (QA G5 P14/P5).
+            n = len(ids_sin_comprobar)
+            vacio_texto = (
+                "Ahora no hay avisos abiertos que se puedan "
+                f"comprobar: {n} aviso{'s' if n != 1 else ''} "
+                f"activo{'s' if n != 1 else ''} no se "
+                f"{'han' if n != 1 else 'ha'} podido comprobar"
+                + (" y de lo urgente no se sabe si está pasando"
+                   if urgentes_sin_comprobar_chip else "")
+                + ". No es un «no pasa nada»: abajo, en «Avisos "
+                "que vigilas», cada regla declara su motivo y "
+                "puedes borrar la que ya no se pueda vigilar."
+                + (" Sí ha pasado antes: hay avisos ya resueltos "
+                   "guardados." if hay_resueltos else ""))
+        elif es_vacio:
+            vacio_texto = (
+                "Todavía no vigilas ninguna cifra. Un aviso te dice, "
+                "dentro de ETLMaster al entrar, si una cifra baja o "
+                "sube de lo que tú pongas, si varía frente al "
+                "periodo anterior, si la fuente deja de actualizar "
+                "o si una entidad importante deja de tener "
+                "actividad: un aviso por problema, no por cada "
+                "comprobación. Crea el primero desde un indicador "
+                "del panel con «Avisarme cuando…». Con ETLMaster "
+                "cerrado no avisa y no hay correo ni mensaje.")
+        elif not tarjetas and hay_resueltos:
+            vacio_texto = (
+                "Ahora no hay avisos abiertos. Sí ha pasado antes: "
+                "hay avisos ya resueltos guardados en el "
+                "histórico de abajo, con su fecha y su cifra de "
+                "entonces.")
+        elif not tarjetas:
+            vacio_texto = (
+                "Ahora no hay avisos abiertos: lo que vigilas no "
+                "está pasando en la última comprobación declarada.")
+        else:
+            vacio_texto = ""
+        return {
+            "proyecto_id": proyecto_id,
+            "comprobada_en": ahora.isoformat(),
+            "comprobada_texto": self._momento_madrid_texto(ahora),
+            "chip": {
+                "cuenta": cuenta,
+                "texto": chip_texto,
+                "nivel": chip_nivel,
+                "episodios_en_chip": [t["id"] for t in en_chip],
+                "cuenta_urgentes": len(urgentes_chip),
+                "cuenta_empeorados": len(empeorados_chip),
+                "cuenta_menores_agrupados": (
+                    len(menores_resumen_chip)
+                    + len(menores_hoy_chip)),
+                "cuenta_menores_silenciados": len(menores_silenciados),
+                "resumen_pendiente": resumen_pendiente,
+                "cuenta_anunciable": cuenta_anunciable,
+                "anuncio_texto": anuncio_texto,
+                "silencio_vigente": silencio_info["silencio_vigente"],
+                "declaracion": (
+                    "La cuenta es de avisos abiertos que suben a la "
+                    "barra: urgentes y empeorados al momento, "
+                    "menores agrupados en el resumen sin contarlos "
+                    "como urgentes y sin gotear uno a uno. En hora "
+                    "de silencio lo menor no sube ni se anuncia; lo "
+                    "urgente sí. La alerta generada de salud del "
+                    "panel y el aviso de fuente tarde de la cabecera "
+                    "no se cuentan dos veces aquí."),
+            },
+            "resumen": resumen,
+            "silencio": silencio_info["silencio"],
+            "silencio_origen": silencio_info["silencio_origen"],
+            "silencio_vigente": silencio_info["silencio_vigente"],
+            "silencio_fin": silencio_info["silencio_fin"],
+            "silencio_declarado": silencio_info["silencio_declarado"],
+            "silencio_aviso": silencio_info["silencio_aviso"],
+            "tarjetas": tarjetas,
+            "no_evaluables": no_evaluables,
+            "avisos_que_vigilas": vigilas,
+            "hay_resueltos": hay_resueltos,
+            "historico": self._resumen_historico_centro(proyecto_id),
+            "vacio": {"es_vacio": es_vacio, "declaracion": vacio_texto},
+            "declaracion": (
+                "Se comprueba cuando llegan datos nuevos o al "
+                "entrar; con ETLMaster cerrado no avisa, y al "
+                "volver se enseña con su fecha real. Sin correo, "
+                "sin mensaje y sin enlace para compartir el aviso: "
+                "avisa dentro de ETLMaster a quien abre este "
+                "proyecto."),
+        }
+
+    def _episodio_aviso_o_error(
+        self, proyecto_id: str, episodio_id: str,
+    ) -> dict:
+        self._proyecto_o_error(proyecto_id)
+        for episodio in self.repo.listar_episodios_aviso_dashboard(
+                proyecto_id):
+            if episodio["id"] == episodio_id:
+                return episodio
+        raise ValueError("Ese aviso no existe en este proyecto.")
+
+    def _guardar_presentacion_episodio(
+        self, proyecto_id: str, episodio: dict, detalle: dict,
+        declaracion: str, tipo_evento: str, texto_evento: str,
+        detalle_evento: dict | None = None,
+    ) -> dict:
+        """Guarda visto/posponer y lo registra (G6-2).
+
+        Sin tocar apertura ni «desde cuándo». Si guardar el
+        registro falla, la presentación vuelve a como estaba y
+        se dice en llano: no se presenta como hecha (G6-13).
+        """
+        actualizado = {**episodio, "detalle": detalle}
+        self.repo.guardar_episodio_aviso_dashboard(actualizado)
+        try:
+            self._registrar_evento_aviso(
+                proyecto_id, tipo_evento, texto_evento,
+                regla_id=episodio["regla_id"],
+                episodio_id=episodio["id"],
+                detalle=detalle_evento or {})
+        except _ErrorRegistroAviso:
+            with contextlib.suppress(Exception):
+                self.repo.guardar_episodio_aviso_dashboard(episodio)
+            raise
+        centro = self.centro_avisos(proyecto_id)
+        tarjeta = next(
+            (t for t in centro["tarjetas"] if t["id"] == episodio["id"]),
+            None)
+        return {
+            "episodio": tarjeta,
+            "chip": centro["chip"],
+            "declaracion": declaracion,
+        }
+
+    def marcar_visto_aviso(
+        self, proyecto_id: str, episodio_id: str,
+    ) -> dict:
+        """«Visto» quita del chip sin cerrar el episodio (D7 A)."""
+        with self._cerrojo_avisos(proyecto_id):
+            episodio = self._episodio_aviso_o_error(
+                proyecto_id, episodio_id)
+            if episodio["estado"] != "abierto":
+                raise ValueError(
+                    "Ese aviso ya está resuelto: no hay nada que "
+                    "marcar visto.")
+            ahora = self._ahora()
+            detalle = dict(episodio.get("detalle") or {})
+            detalle["visto_en"] = ahora.isoformat()
+            detalle["pospuesto_hasta"] = None
+            detalle["pospuesto_en"] = None
+            detalle["cifra_vista"] = episodio.get("cifra")
+            ausencia = detalle.get("ausencia") or {}
+            detalle["periodos_vistos"] = ausencia.get(
+                "periodos_sin_actividad")
+            fuente = detalle.get("fuente") or {}
+            detalle["dias_vistos"] = fuente.get("dias_sin_actualizar")
+            detalle["empeorado_para_reavisar"] = False
+            detalle.pop("empeorado_desde", None)
+            detalle.pop("motivo_reaviso", None)
+            frase = (episodio.get("detalle") or {}).get(
+                "frase_apertura") or (episodio.get("detalle")
+                or {}).get("frase") or "un aviso vigilado"
+            return self._guardar_presentacion_episodio(
+                proyecto_id, episodio, detalle,
+                "Marcado visto: sale del aviso de la barra y queda "
+                "en el centro como «visto, sigue pasando». No se "
+                "cierra y no volverá por comprobar lo mismo; solo "
+                "si empeora de forma declarada o es un aviso nuevo. "
+                "Puedes deshacerlo ahora mismo.",
+                "episodio_visto",
+                f"Aviso visto: «{frase}» Sigue pasando y queda "
+                "en el centro; no se cierra.",
+                {"frase": frase,
+                 "visto_en": detalle.get("visto_en")})
+
+    def posponer_aviso(
+        self, proyecto_id: str, episodio_id: str, hasta: str,
+    ) -> dict:
+        """Posponer con fecha escrita: mañana 08:00 o una semana."""
+        if hasta not in ("manana", "semana"):
+            raise ValueError(
+                "Posponer tiene que ser «hasta mañana» (08:00, "
+                "hora de Madrid) o «una semana»: elige una de las "
+                "dos fechas.")
+        with self._cerrojo_avisos(proyecto_id):
+            episodio = self._episodio_aviso_o_error(
+                proyecto_id, episodio_id)
+            if episodio["estado"] != "abierto":
+                raise ValueError(
+                    "Ese aviso ya está resuelto: no hay nada que "
+                    "posponer.")
+            ahora = self._ahora()
+            madrid = ZoneInfo("Europe/Madrid")
+            hoy_madrid = ahora.astimezone(madrid)
+            if hasta == "manana":
+                destino = (hoy_madrid + timedelta(days=1)).replace(
+                    hour=8, minute=0, second=0, microsecond=0)
+            else:
+                destino = (hoy_madrid + timedelta(days=7)).replace(
+                    hour=8, minute=0, second=0, microsecond=0)
+            detalle = dict(episodio.get("detalle") or {})
+            detalle["pospuesto_hasta"] = destino.astimezone(
+                UTC).isoformat()
+            # Cuándo se pospuso, aparte de hasta cuándo: es la
+            # referencia para que empeorar lo devuelva antes de
+            # vencer (G4-5).
+            detalle["pospuesto_en"] = ahora.isoformat()
+            detalle["visto_en"] = None
+            detalle["cifra_vista"] = episodio.get("cifra")
+            ausencia = detalle.get("ausencia") or {}
+            detalle["periodos_vistos"] = ausencia.get(
+                "periodos_sin_actividad")
+            fuente = detalle.get("fuente") or {}
+            detalle["dias_vistos"] = fuente.get("dias_sin_actualizar")
+            detalle["empeorado_para_reavisar"] = False
+            detalle.pop("empeorado_desde", None)
+            detalle.pop("motivo_reaviso", None)
+            frase = (episodio.get("detalle") or {}).get(
+                "frase_apertura") or (episodio.get("detalle")
+                or {}).get("frase") or "un aviso vigilado"
+            return self._guardar_presentacion_episodio(
+                proyecto_id, episodio, detalle,
+                "Pospuesto hasta el "
+                + self._momento_madrid_texto(destino)
+                + ": no cuenta en el aviso de la barra, sigue "
+                "visible en el centro y reaparecerá al vencer si "
+                "sigue pasando, o antes si empeora de forma "
+                "declarada. Puedes deshacerlo ahora mismo.",
+                "episodio_pospuesto",
+                f"Aviso pospuesto hasta el "
+                f"{self._momento_madrid_texto(destino)}: "
+                f"«{frase}» Sigue visible en el centro y "
+                "reaparecerá al vencer si sigue pasando.",
+                {"frase": frase,
+                 "pospuesto_hasta": detalle.get("pospuesto_hasta"),
+                 "pospuesto_en": detalle.get("pospuesto_en")})
+
+    def deshacer_presentacion_aviso(
+        self, proyecto_id: str, episodio_id: str,
+    ) -> dict:
+        """Deshacer visto/posponer: chip, centro y episodio como antes."""
+        with self._cerrojo_avisos(proyecto_id):
+            episodio = self._episodio_aviso_o_error(
+                proyecto_id, episodio_id)
+            if episodio["estado"] != "abierto":
+                raise ValueError(
+                    "Ese aviso ya está resuelto: no hay presentación "
+                    "que deshacer.")
+            detalle = dict(episodio.get("detalle") or {})
+            if not detalle.get("visto_en") \
+                    and not detalle.get("pospuesto_hasta"):
+                raise ValueError(
+                    "Ese aviso no está visto ni pospuesto: no hay "
+                    "nada que deshacer.")
+            detalle["visto_en"] = None
+            detalle["pospuesto_hasta"] = None
+            detalle["pospuesto_en"] = None
+            detalle["cifra_vista"] = None
+            detalle["periodos_vistos"] = None
+            detalle["dias_vistos"] = None
+            frase = (episodio.get("detalle") or {}).get(
+                "frase_apertura") or (episodio.get("detalle")
+                or {}).get("frase") or "un aviso vigilado"
+            return self._guardar_presentacion_episodio(
+                proyecto_id, episodio, detalle,
+                "Deshecho: el aviso vuelve a contar en la barra "
+                "como estaba, sin cerrarse ni duplicarse.",
+                "presentacion_deshacha",
+                f"Visto o posponer deshecho: «{frase}» vuelve a "
+                "contar en la barra como estaba, sin cerrarse ni "
+                "duplicarse; el visto o posponer anterior queda "
+                "en el histórico.",
+                {"frase": frase})
+
+    def _filtros_personales_aviso(
+        self, proyecto_id: str, episodio_id: str | None,
+    ) -> list[dict]:
+        """Recorte personal del aviso, resuelto solo por dentro.
+
+        La definición del panel lleva la referencia al episodio
+        (``interaccion.aviso_recorte``), nunca el valor personal
+        (G4-17): aquí se lee la regla guardada de este proyecto y
+        se devuelven solo sus filtros personales (y el cruce
+        personal con su pieza de origen) para que la cifra vista
+        cuadre con la tarjeta sin que el valor viaje al cliente
+        ni se guarde en el panel. Referencia ajena o rota se
+        rechaza en llano: no se finge un recorte.
+        """
+        if not episodio_id:
+            return []
+        episodio = self._episodio_aviso_o_error(
+            proyecto_id, episodio_id)
+        fila = self._regla_aviso_o_error(
+            proyecto_id, episodio["regla_id"])
+        regla = self._regla_guardada_validada(
+            fila,
+            "Esa regla de aviso guardada no se entiende: no se "
+            "puede reaplicar su recorte personal en el panel.")
+        _salida, _perfil, personales = self._salida_para_aviso(
+            proyecto_id, regla["salida_id"])
+        filtros = []
+        for filtro in (regla.get("recorte") or {}).get(
+                "filtros") or []:
+            if filtro["columna"] in personales \
+                    and filtro.get("valores") is not None:
+                filtros.append({
+                    "columna": filtro["columna"],
+                    "valores": deepcopy(filtro["valores"]),
+                    "origen": "aviso_personal",
+                    **({"excluir": True}
+                       if filtro.get("excluir") else {}),
+                })
+        cruce = (regla.get("recorte") or {}).get("cruce") or {}
+        if cruce.get("columna") in personales \
+                and cruce.get("valores"):
+            filtros.append({
+                "columna": cruce["columna"],
+                "valores": deepcopy(cruce["valores"]),
+                "origen": "cruce",
+                "pieza_origen": cruce.get("pieza_id"),
+                **({"excluir": True} if cruce.get("excluir") else {}),
+            })
+        return filtros
+
+    def _interaccion_con_recorte_personal(
+        self, proyecto_id: str, interaccion: dict,
+    ) -> dict:
+        """Interacción con el recorte personal ya resuelto dentro."""
+        personales = self._filtros_personales_aviso(
+            proyecto_id,
+            interaccion.get("aviso_recorte_episodio_id"))
+        if personales:
+            interaccion = {
+                **interaccion,
+                "filtros_extra": [
+                    *(interaccion.get("filtros_extra") or []),
+                    *personales],
+            }
+        return interaccion
+
+    def ver_en_panel_aviso(
+        self, proyecto_id: str, episodio_id: str,
+    ) -> dict:
+        """Recorte a reaplicar en el panel, sin personales (G4-17).
+
+        El valor personal exacto no viaja tampoco en esta
+        respuesta: el recorte va enmascarado como en el centro y
+        la interfaz pone solo la referencia al episodio; el
+        servidor resuelve el recorte personal por dentro al
+        recalcular, para que la cifra vista cuadre con la
+        tarjeta sin enseñar ni guardar el valor.
+        """
+        episodio = self._episodio_aviso_o_error(proyecto_id, episodio_id)
+        fila = self._regla_aviso_o_error(proyecto_id, episodio["regla_id"])
+        regla = self._regla_guardada_validada(
+            fila,
+            "Esa regla de aviso guardada no se entiende: no se "
+            "puede reaplicar su recorte en el panel.")
+        if regla["condicion"]["tipo"] == "fuente" \
+                or episodio["tipo"] == "fuente":
+            raise ValueError(
+                "El aviso de fuente no se ve en el panel filtrado: "
+                "se ve en el detalle de fuentes, con su última "
+                "llegada y su cadencia declarada.")
+        salida, perfil, personales = self._salida_para_aviso(
+            proyecto_id, regla["salida_id"])
+        # Periodo exacto [desde, hasta) para que la cifra vista
+        # cuadre con la tarjeta aunque el panel mire por semanas.
+        periodo_exacto = None
+        clave = episodio.get("periodo_clave")
+        granularidad = regla["ventana"]["granularidad"]
+        temporal = perfil.get("temporal")
+        if clave and temporal and granularidad != "total":
+            try:
+                if granularidad == "mes":
+                    inicio = datetime.strptime(
+                        str(clave), "%Y-%m").date()
+                    fin = (inicio.replace(day=28)
+                           + timedelta(days=4)).replace(day=1)
+                elif granularidad == "ano":
+                    inicio = datetime.strptime(
+                        str(clave), "%Y").date()
+                    fin = inicio.replace(year=inicio.year + 1)
+                else:
+                    inicio = datetime.strptime(
+                        str(clave), "%Y-%m-%d").date()
+                    fin = inicio + timedelta(
+                        days=7 if granularidad == "semana" else 1)
+                periodo_exacto = {
+                    "columna": temporal,
+                    "desde": inicio.isoformat(),
+                    "hasta": fin.isoformat(),
+                    "etiqueta": episodio.get("periodo_etiqueta"),
+                }
+            except ValueError:
+                periodo_exacto = None
+        # Enmascarado como en el centro (G4-17): ningún valor
+        # personal exacto en esta respuesta, ni en el filtro, ni
+        # en el cruce, ni en el título si nombraba a la persona.
+        recorte = deepcopy(regla.get("recorte") or {"filtros": []})
+        valores_personales: list = []
+        recortes = list(recorte.get("filtros") or [])
+        if recorte.get("cruce"):
+            recortes.append(recorte["cruce"])
+        for filtro in recortes:
+            if filtro.get("columna") in personales \
+                    and filtro.get("valores") is not None:
+                valores_personales.extend(filtro["valores"])
+                filtro["valores"] = [VALOR_PERSONAL_OCULTO]
+                filtro["personal_oculto"] = True
+        titulo_cifra = regla.get("titulo_cifra")
+        if titulo_cifra and valores_personales:
+            titulo_cifra = tapar_valores_personales_en_texto(
+                str(titulo_cifra), sorted(personales),
+                valores_personales)
+        return {
+            "periodo_exacto": periodo_exacto,
+            "episodio_id": episodio["id"],
+            "regla_id": regla and fila["id"],
+            "panel_id": regla.get("panel_id"),
+            "pieza_id": regla.get("pieza_id"),
+            "salida_id": regla["salida_id"],
+            "salida_nombre": salida["nombre"],
+            "titulo_cifra": titulo_cifra,
+            "receta": regla.get("receta"),
+            "recorte": recorte,
+            "recorte_texto": texto_recorte(regla, personales)
+            or "sin recorte",
+            "granularidad": regla["ventana"]["granularidad"],
+            "periodo_clave": episodio.get("periodo_clave"),
+            "periodo": episodio.get("periodo_etiqueta"),
+            "cifra_texto": (episodio.get("detalle") or {}).get(
+                "cifra_texto"),
+            "declaracion": (
+                "Se reaplica en el panel el recorte fijo de la "
+                "regla (" + (texto_recorte(regla, personales)
+                             or "sin recorte")
+                + ") y el periodo del aviso ("
+                + str(episodio.get("periodo_etiqueta") or "total")
+                + "), declarado en llano."
+                + (" El recorte personal se aplica por dentro, "
+                   "sin enseñar ni guardar el valor exacto."
+                   if valores_personales else "")
+                + " No se guarda como si lo hubieras puesto tú: "
+                "deshacer devuelve tu vista anterior."),
+        }
+
+    @staticmethod
+    def _payload_comprobacion_aviso(comprobacion: dict) -> dict:
+        return {
+            "regla_id": comprobacion["regla_id"],
+            "comprobada_en": comprobacion["comprobada_en"].isoformat(),
+            "resultado": comprobacion["resultado"],
+            "motivo": comprobacion.get("motivo") or "",
+            "detalle": comprobacion.get("detalle") or {},
+        }
+
+    def _guardar_comprobacion_aviso(
+        self, proyecto_id: str, regla_id: str, ahora: datetime,
+        resultado: str, motivo: str, detalle: dict,
+    ) -> dict:
+        detalle = dict(detalle or {})
+        if resultado == "no_evaluable":
+            # Nacimiento del no evaluable (QA G5 P4): se conserva
+            # mientras siga sin poder comprobarse, para que
+            # re-comprobar hoy no lo meta en el resumen de hoy ni
+            # lo saque del tramo de ayer donde nació.
+            anterior = next((
+                c for c in
+                self.repo.listar_comprobaciones_aviso_dashboard(
+                    proyecto_id)
+                if c["regla_id"] == regla_id), None)
+            desde = None
+            if anterior and anterior.get(
+                    "resultado") == "no_evaluable":
+                desde = (anterior.get("detalle") or {}).get(
+                    "no_evaluable_desde")
+            detalle["no_evaluable_desde"] = (
+                desde or ahora.isoformat())
+        comprobacion = {
+            "regla_id": regla_id, "proyecto_id": proyecto_id,
+            "comprobada_en": ahora, "resultado": resultado,
+            "motivo": motivo, "detalle": detalle,
+        }
+        self.repo.guardar_comprobacion_aviso_dashboard(comprobacion)
+        return self._payload_comprobacion_aviso(comprobacion)
+
+    def _registrar_nacimiento_huerfanas(
+        self, proyecto_id: str, ahora: datetime, momento: str,
+        candidatas: list[tuple[str, str]],
+    ) -> int:
+        """Nacimiento de la huérfana también sin ejecutar (QA G5 P4).
+
+        Borrar la salida en el lienzo sin ejecutar ya dejaba la
+        regla activa corrupta y chip/centro la declaraban «sin
+        poder comprobar» ese día, pero sin comprobación
+        ``no_evaluable`` no tenía nacimiento guardado y no entraba
+        en ningún tramo del resumen: el lector anunciaba 0
+        habiendo una nacida en el tramo (P4/P17). Se guarda la
+        comprobación en el momento en que nace o se declara por
+        primera vez, sin ejecutar nada. Si ya consta
+        ``no_evaluable`` no se escribe: arrastrar nodos guarda el
+        lienzo y no debe re-fechar el nacimiento, y ejecutar o
+        re-comprobar después lo conserva.
+        """
+        if not candidatas:
+            return 0
+        registradas = 0
+        with self._cerrojo_avisos(proyecto_id):
+            anteriores = {
+                c["regla_id"]: c for c in
+                self.repo.listar_comprobaciones_aviso_dashboard(
+                    proyecto_id)}
+            for regla_id, motivo in candidatas:
+                anterior = anteriores.get(regla_id)
+                if anterior and anterior.get(
+                        "resultado") == "no_evaluable":
+                    continue
+                self._guardar_comprobacion_aviso(
+                    proyecto_id, regla_id, ahora, "no_evaluable",
+                    motivo, {"momento_evaluacion": momento})
+                registradas += 1
+        return registradas
+
+    def _abrir_o_actualizar_episodio(
+        self, contexto: dict, fila_regla: dict, regla: dict,
+        clave: str, tipo: str, datos: dict,
+    ) -> dict:
+        """Abre el episodio una vez o actualiza el abierto (D4)."""
+        ahora = contexto["ahora"]
+        abiertos = contexto["abiertos"]
+        existente = abiertos.get((fila_regla["id"], clave))
+        detalle = dict(datos.get("detalle") or {})
+        if existente is not None:
+            anterior_detalle = existente.get("detalle") or {}
+            # Visto/posponer (G4) y su referencia no se pierden al
+            # actualizar la cifra mientras el problema sigue.
+            for campo in ("visto_en", "pospuesto_hasta", "pospuesto_en",
+                          "cifra_vista",
+                          "periodos_vistos", "dias_vistos",
+                          "empeorado_desde", "empeorado_ya_presentado",
+                          # La verdad de entonces no se reescribe
+                          # al actualizar ni al ajustar (G6-1/5).
+                          "frase_apertura", "cifra_texto_apertura",
+                          "umbral_texto_apertura",
+                          "recorte_apertura"):
+                if anterior_detalle.get(campo) is not None \
+                        and detalle.get(campo) is None:
+                    detalle[campo] = anterior_detalle[campo]
+            if detalle.get("empeorado_para_reavisar") \
+                    and not detalle.get("empeorado_desde"):
+                detalle["empeorado_desde"] = ahora.isoformat()
+            if not detalle.get("empeorado_para_reavisar"):
+                detalle.pop("empeorado_desde", None)
+            episodio = {
+                **existente,
+                "nivel": datos.get("nivel") or existente["nivel"],
+                "urgencia": regla["urgencia"],
+                "cifra": datos.get("cifra"),
+                "umbral": datos.get("umbral"),
+                # El «desde cuándo» original no se reinicia (G2-5).
+                "periodo_clave": datos.get("periodo_clave"),
+                "periodo_etiqueta": datos.get("periodo_etiqueta"),
+                "ultima_comprobacion_en": ahora,
+                "detalle": detalle,
+            }
+            self.repo.guardar_episodio_aviso_dashboard(episodio)
+            abiertos[(fila_regla["id"], clave)] = episodio
+            contexto["cambios"].append({
+                "accion": "actualizado", "episodio_id": episodio["id"],
+                "regla_id": fila_regla["id"], "tipo": tipo})
+            return episodio
+        resueltos = [
+            e for e in contexto["episodios"]
+            if e["regla_id"] == fila_regla["id"] and e["clave"] == clave
+            and e["estado"] == "resuelto"]
+        anterior_id = resueltos[-1]["id"] if resueltos else None
+        # Nacer ya lejos es el primer aviso, no un reaviso (G2-18):
+        # nadie lo ha visto ni pospuesto todavía, así que ningún
+        # episodio nace marcado para reavisar, sea del tipo que sea.
+        detalle["empeorado_para_reavisar"] = False
+        detalle.pop("motivo_reaviso", None)
+        detalle.pop("empeorado_desde", None)
+        # Snapshot de apertura (G6-1/5): frase, cifra, umbral y
+        # recorte de entonces, que ajustar hoy no reescribe.
+        detalle.setdefault("frase_apertura", detalle.get("frase"))
+        detalle.setdefault(
+            "cifra_texto_apertura", detalle.get("cifra_texto"))
+        detalle.setdefault(
+            "umbral_texto_apertura", detalle.get("umbral_texto"))
+        detalle.setdefault("recorte_apertura", detalle.get("recorte"))
+        episodio = {
+            "id": uuid.uuid4().hex,
+            "proyecto_id": fila_regla["proyecto_id"],
+            "regla_id": fila_regla["id"],
+            "clave": clave, "tipo": tipo, "estado": "abierto",
+            "nivel": datos.get("nivel") or (
+                "rojo" if regla["urgencia"] == "urgente" else "ambar"),
+            "urgencia": regla["urgencia"],
+            "cifra": datos.get("cifra"), "umbral": datos.get("umbral"),
+            "desde_clave": datos.get("desde_clave"),
+            "desde_etiqueta": datos.get("desde_etiqueta"),
+            "periodo_clave": datos.get("periodo_clave"),
+            "periodo_etiqueta": datos.get("periodo_etiqueta"),
+            "abierta_en": ahora, "ultima_comprobacion_en": ahora,
+            "resuelta_en": None, "cifra_resolucion": None,
+            "anterior_id": anterior_id, "detalle": detalle,
+            "version_esquema": 1, "orden": 0,
+        }
+        try:
+            self.repo.guardar_episodio_aviso_dashboard(episodio)
+        except Exception:
+            # Índice único de abierto: otra pasada ganó la carrera;
+            # se actualiza el suyo en vez de duplicar (G2-19).
+            frescos = self.repo.listar_episodios_aviso_dashboard(
+                fila_regla["proyecto_id"], fila_regla["id"])
+            gemelo = next(
+                (e for e in frescos if e["clave"] == clave
+                 and e["estado"] == "abierto"), None)
+            if gemelo is None:
+                raise
+            contexto["episodios"] = frescos + [
+                e for e in contexto["episodios"]
+                if e["regla_id"] != fila_regla["id"]]
+            contexto["abiertos"][(fila_regla["id"], clave)] = gemelo
+            return self._abrir_o_actualizar_episodio(
+                contexto, fila_regla, regla, clave, tipo, datos)
+        contexto["episodios"].append(episodio)
+        abiertos[(fila_regla["id"], clave)] = episodio
+        contexto["cambios"].append({
+            "accion": "abierto", "episodio_id": episodio["id"],
+            "regla_id": fila_regla["id"], "tipo": tipo})
+        frase = detalle.get("frase_apertura") or "un aviso vigilado"
+        self._registrar_evento_aviso(
+            fila_regla["proyecto_id"], "episodio_abierto",
+            f"Aviso abierto: «{frase}»"
+            + (f" Valía {detalle['cifra_texto_apertura']}"
+               + (f" en {episodio['periodo_etiqueta']}"
+                  if episodio.get("periodo_etiqueta") else "")
+               + "."
+               if detalle.get("cifra_texto_apertura") else "")
+            + (f" Desde {episodio['desde_etiqueta']}."
+               if episodio.get("desde_etiqueta") else ""),
+            fecha=ahora, regla_id=fila_regla["id"],
+            episodio_id=episodio["id"],
+            detalle={**self._detalle_snapshot_episodio(episodio),
+                     "reconstruido": False})
+        return episodio
+
+    def _resolver_episodio(
+        self, contexto: dict, episodio: dict,
+        cifra_resolucion: float | None, motivo: str,
+    ) -> dict:
+        """Resuelve con fecha y cifra reales, sin resucitarlo (G2-7)."""
+        ahora = contexto["ahora"]
+        detalle = dict(episodio.get("detalle") or {})
+        detalle["empeorado_para_reavisar"] = False
+        detalle.pop("motivo_reaviso", None)
+        detalle.pop("empeorado_desde", None)
+        detalle["resolucion"] = {
+            "motivo": motivo,
+            "resuelta_en": ahora.isoformat(),
+            "cifra_resolucion": cifra_resolucion,
+        }
+        detalle["declaracion"] = (
+            f"Resuelto el {self._momento_madrid_texto(ahora)}: {motivo}")
+        resuelto = {
+            **episodio, "estado": "resuelto", "resuelta_en": ahora,
+            "cifra_resolucion": cifra_resolucion,
+            "ultima_comprobacion_en": ahora, "detalle": detalle,
+        }
+        self.repo.guardar_episodio_aviso_dashboard(resuelto)
+        contexto["abiertos"].pop(
+            (episodio["regla_id"], episodio["clave"]), None)
+        contexto["episodios"] = [
+            resuelto if e["id"] == episodio["id"] else e
+            for e in contexto["episodios"]]
+        contexto["cambios"].append({
+            "accion": "resuelto", "episodio_id": episodio["id"],
+            "regla_id": episodio["regla_id"], "tipo": episodio["tipo"]})
+        frase = (detalle.get("frase_apertura")
+                 or detalle.get("frase") or "un aviso vigilado")
+        self._registrar_evento_aviso(
+            episodio["proyecto_id"], "episodio_resuelto",
+            f"Aviso resuelto: «{frase}» {motivo}",
+            fecha=ahora, regla_id=episodio["regla_id"],
+            episodio_id=episodio["id"],
+            detalle={**self._detalle_snapshot_episodio(resuelto),
+                     "reconstruido": False, "motivo": motivo})
+        return resuelto
+
+    def _episodios_de_fuente(
+        self, contexto: dict, fila_regla: dict, regla: dict,
+        salida: dict, frescura: dict, frase: str,
+        solo_pedidas: list[str] | None = None,
+    ) -> tuple[list[dict], list[str]]:
+        """Episodio ámbar por fuente tarde; resuelve al volver (G2-11/12).
+
+        Sin cadencia declarada no se inventa «tarde»: esa fuente se
+        devuelve como no comprobable y su episodio abierto, si lo
+        había de cuando sí tenía cadencia, no se resuelve en
+        silencio. Devuelve (episodios de fuente abiertos, motivos
+        de no comprobable).
+        """
+        abiertos_fuente: list[dict] = []
+        no_comprobables: list[str] = []
+        por_nombre = {f["nombre"]: f for f in frescura["fuentes"]}
+        nombres = solo_pedidas if solo_pedidas is not None else [
+            f["nombre"] for f in frescura["fuentes"] if f["cadencia_dias"]]
+        for nombre in nombres:
+            fuente = por_nombre.get(nombre)
+            clave = f"fuente:{nombre}"
+            existente = contexto["abiertos"].get((fila_regla["id"], clave))
+            if fuente is None:
+                no_comprobables.append(
+                    f"la fuente «{nombre}» ya no alimenta la salida "
+                    f"«{salida['nombre']}»: no se puede saber si va tarde")
+                if existente is not None:
+                    abiertos_fuente.append(existente)
+                continue
+            if not fuente["cadencia_dias"]:
+                no_comprobables.append(
+                    f"la fuente «{nombre}» no tiene cadencia declarada: "
+                    "sin cadencia no se inventa que va tarde y no se "
+                    "puede saber si los datos van viejos por ella")
+                if existente is not None:
+                    abiertos_fuente.append(existente)
+                continue
+            if fuente["sin_cargar"]:
+                cadencia_texto = (
+                    "cada día" if fuente["cadencia_dias"] == 1 else
+                    f"cada {fuente['cadencia_dias']} días")
+                declaracion = (
+                    f"La fuente «{nombre}» aún no ha cargado datos; "
+                    f"cadencia esperada: {cadencia_texto}. No se avisa "
+                    "de cifras sin datos: se avisa de la fuente.")
+                episodio = self._abrir_o_actualizar_episodio(
+                    contexto, fila_regla, regla, clave, "fuente", {
+                        "nivel": "ambar", "cifra": None, "umbral": None,
+                        "desde_clave": None,
+                        "desde_etiqueta": "sin cargar todavía",
+                        "periodo_clave": None, "periodo_etiqueta": None,
+                        "detalle": {
+                            "frase": frase, "declaracion": declaracion,
+                            "fuente": fuente,
+                            "salida": salida["nombre"],
+                            "momento_evaluacion": contexto["momento"],
+                        }})
+                abiertos_fuente.append(episodio)
+                continue
+            if fuente["tarde"]:
+                dias = fuente["dias_sin_actualizar"]
+                cadencia_texto = (
+                    "cada día" if fuente["cadencia_dias"] == 1 else
+                    f"cada {fuente['cadencia_dias']} días")
+                declaracion = (
+                    f"La fuente «{nombre}» va tarde: sin actualizar "
+                    f"desde hace {dias} "
+                    f"{'día' if dias == 1 else 'días'} "
+                    f"(última llegada el {fuente['llegada_texto']}; "
+                    f"cadencia esperada: {cadencia_texto}). No se "
+                    "avisa de cifras calculadas con datos viejos: se "
+                    "avisa de la fuente.")
+                # Visto/pospuesto vuelve si suma otro día sin
+                # actualizar que al verlo (G4 D7); nacer tarde es
+                # el primer aviso, no un reaviso.
+                detalle_previo = (existente or {}).get("detalle") or {}
+                marca_fuente = bool(
+                    existente is not None
+                    and (detalle_previo.get("visto_en")
+                         or detalle_previo.get("pospuesto_hasta"))
+                    and detalle_previo.get("dias_vistos") is not None
+                    and dias > detalle_previo["dias_vistos"])
+                if detalle_previo.get("empeorado_para_reavisar"):
+                    marca_fuente = True
+                episodio = self._abrir_o_actualizar_episodio(
+                    contexto, fila_regla, regla, clave, "fuente", {
+                        "nivel": "ambar", "cifra": None, "umbral": None,
+                        "desde_clave": fuente["llegada_en"],
+                        "desde_etiqueta": (
+                            f"última llegada el {fuente['llegada_texto']}"),
+                        "periodo_clave": None, "periodo_etiqueta": None,
+                        "detalle": {
+                            "frase": frase, "declaracion": declaracion,
+                            "fuente": fuente,
+                            "salida": salida["nombre"],
+                            "momento_evaluacion": contexto["momento"],
+                            "empeorado_para_reavisar": marca_fuente,
+                            "motivo_reaviso": (
+                                "La fuente suma otro día sin "
+                                "actualizar desde que lo viste o "
+                                "pospusiste: vuelve a avisar antes "
+                                "de tiempo." if marca_fuente else None),
+                        }})
+                abiertos_fuente.append(episodio)
+            elif existente is not None:
+                self._resolver_episodio(
+                    contexto, existente, None,
+                    f"la fuente «{nombre}» volvió a actualizar "
+                    f"(última llegada el {fuente['llegada_texto']}, "
+                    "dentro de su cadencia declarada).")
+        if solo_pedidas is not None:
+            # Ajustar las fuentes vigiladas: la que ya no se vigila
+            # se resuelve declarándolo, no queda abierta huérfana.
+            for (regla_id, clave), episodio in list(
+                    contexto["abiertos"].items()):
+                if regla_id == fila_regla["id"] \
+                        and episodio["tipo"] == "fuente" \
+                        and clave.removeprefix("fuente:") not in nombres:
+                    self._resolver_episodio(
+                        contexto, episodio, None,
+                        "esa fuente ya no está entre las vigiladas "
+                        "por esta regla.")
+        return abiertos_fuente, no_comprobables
+
+    def _detalle_base_episodio(
+        self, contexto: dict, regla: dict, salida: dict,
+        personales: set[str], frase: str, frescura: dict,
+    ) -> dict:
+        return {
+            "frase": frase,
+            "salida": salida["nombre"],
+            "recorte": texto_recorte(regla, personales) or "sin recorte",
+            "granularidad": regla["ventana"]["granularidad"],
+            "frescura": frescura["declaracion"],
+            "momento_evaluacion": contexto["momento"],
+            "visto_en": None, "pospuesto_hasta": None,
+            "pospuesto_en": None, "cifra_vista": None,
+        }
+
+    def _evaluar_regla_aviso(
+        self, contexto: dict, fila_regla: dict,
+    ) -> dict:
+        """Una regla en la pasada: veredicto y episodios, sin tumbar."""
+        proyecto_id = contexto["proyecto_id"]
+        ahora = contexto["ahora"]
+        regla_id = fila_regla["id"]
+        try:
+            regla = self._regla_guardada_validada(
+                fila_regla,
+                "Esta regla de aviso guardada no se entiende: no se "
+                "evalúa como si estuviera bien y el resto sigue vivo.")
+        except ValueError as error:
+            return self._guardar_comprobacion_aviso(
+                proyecto_id, regla_id, ahora, "no_evaluable",
+                str(error), {"momento_evaluacion": contexto["momento"]})
+        if regla["estado"] == "pausada":
+            return self._guardar_comprobacion_aviso(
+                proyecto_id, regla_id, ahora, "pausada",
+                "Regla pausada: no se comprueba y ningún episodio "
+                "nuevo nace; el abierto, si lo hay, queda declarado "
+                "pausado sin resolverse en silencio.",
+                {"momento_evaluacion": contexto["momento"],
+                 "episodios_abiertos": [
+                     e["id"] for (rid, _c), e in contexto["abiertos"].items()
+                     if rid == regla_id]})
+        motivo_no_vigilable = self._motivo_no_vigilable(
+            fila_regla, contexto["salidas_repo"])
+        salida = contexto["finales"].get(regla["salida_id"])
+        if motivo_no_vigilable or salida is None:
+            return self._guardar_comprobacion_aviso(
+                proyecto_id, regla_id, ahora, "no_evaluable",
+                (motivo_no_vigilable or
+                 "La salida que vigilaba ya no existe en este "
+                 "proyecto: no se puede vigilar su cifra.")
+                + " Ningún episodio se abre ni se resuelve por esta "
+                "regla; las demás se evalúan.",
+                {"momento_evaluacion": contexto["momento"]})
+        cache_salida = contexto.setdefault("cache_salidas", {})
+        if salida["id"] not in cache_salida:
+            cache_salida[salida["id"]] = (
+                self._perfil_de_salida(salida),
+                self._columnas_personales_efectivas(
+                    proyecto_id,
+                    [str(c["nombre"])
+                     for c in salida.get("columnas") or []]),
+                self._frescura_detallada_aviso(salida))
+        perfil, personales, frescura = cache_salida[salida["id"]]
+        frase = self._frase_regla_segura(regla, personales, salida["nombre"])
+        condicion = regla["condicion"]
+        # Tipos de episodio que ya no corresponden a la regla tras
+        # ajustarla se resuelven declarándolo, no quedan huérfanos.
+        tipos_esperados = (
+            {"fuente"} if condicion["tipo"] == "fuente"
+            else {"cifra", "fuente"} if condicion["tipo"] in (
+                "umbral", "variacion")
+            else {"ausencia", "fuente"})
+        for (rid, _clave), episodio in list(contexto["abiertos"].items()):
+            if rid == regla_id and episodio["tipo"] not in tipos_esperados:
+                self._resolver_episodio(
+                    contexto, episodio, None,
+                    "la regla se ajustó a otro tipo de aviso y este "
+                    "episodio ya no es el que vigila.")
+        if condicion["tipo"] == "fuente":
+            abiertos, no_comprobables = self._episodios_de_fuente(
+                contexto, fila_regla, regla, salida, frescura, frase,
+                solo_pedidas=list(condicion.get("fuentes") or []))
+            if abiertos and any(
+                    (e.get("detalle") or {}).get("fuente", {}).get("tarde")
+                    or (e.get("detalle") or {}).get("fuente", {}).get(
+                        "sin_cargar")
+                    for e in abiertos):
+                resultado, motivo = "pasa", (
+                    "La fuente vigilada va tarde según su cadencia "
+                    "declarada: episodio de fuente abierto.")
+            elif no_comprobables:
+                resultado, motivo = "no_evaluable", (
+                    "No se puede saber: " + "; ".join(no_comprobables) + ".")
+            else:
+                resultado, motivo = "no_pasa", (
+                    "Mirado, no pasa: ninguna fuente vigilada va tarde "
+                    "según su cadencia declarada.")
+            return self._guardar_comprobacion_aviso(
+                proyecto_id, regla_id, ahora, resultado, motivo, {
+                    "frase": frase,
+                    "momento_evaluacion": contexto["momento"],
+                    "fuentes_tarde": frescura["fuentes_tarde"],
+                    "episodios_abiertos": [e["id"] for e in abiertos],
+                })
+        # Cifra y ausencia: la fuente tarde avisa de la fuente y
+        # bloquea el episodio de cifra en la misma pasada.
+        abiertos_fuente, _nc = self._episodios_de_fuente(
+            contexto, fila_regla, regla, salida, frescura, frase)
+        if frescura["datos_viejos"] or not frescura["con_filas"]:
+            motivo = frescura["declaracion"]
+            if not frescura["con_filas"] and not frescura["datos_viejos"]:
+                motivo = (
+                    "La salida no tiene filas guardadas: no hay cifra "
+                    "que vigilar todavía.")
+            return self._guardar_comprobacion_aviso(
+                proyecto_id, regla_id, ahora, "no_evaluable",
+                motivo + " Ningún episodio de cifra nuevo nace con "
+                "datos viejos y el abierto, si lo hay, no se resuelve "
+                "con ellos.", {
+                    "frase": frase,
+                    "momento_evaluacion": contexto["momento"],
+                    "frescura": frescura["declaracion"],
+                    "fuentes_tarde": frescura["fuentes_tarde"],
+                    "fuentes_sin_cadencia": frescura[
+                        "fuentes_sin_cadencia"],
+                    "episodios_fuente_abiertos": [
+                        e["id"] for e in abiertos_fuente],
+                })
+        if condicion["tipo"] in ("umbral", "variacion"):
+            return self._evaluar_cifra_aviso(
+                contexto, fila_regla, regla, salida, perfil,
+                personales, frase, frescura)
+        return self._evaluar_ausencia_aviso(
+            contexto, fila_regla, regla, salida, perfil,
+            personales, frase, frescura)
+
+    @staticmethod
+    def _marca_reaviso(
+        lejos: bool, existente: dict | None,
+        cifra_actual: float | None = None,
+        umbral: float | None = None,
+        es_ausencia: bool = False,
+    ) -> tuple[bool, bool]:
+        """Marca de reaviso solo al empeorar ya abierto (G2-18/G4 D7).
+
+        Devuelve (empeorado_para_reavisar, empeorado_ya_presentado).
+        Nacer ya lejos es el primer aviso y no marca; seguir lejos
+        tras nacer lejos tampoco, porque nadie lo ha visto ni
+        pospuesto entre medias. Mejorar fuera de la zona lejos
+        limpia lo presentado y volver a entrar sí marca, igual que
+        empeorar tras abrir cerca. Tras visto/posponer (G4) la
+        referencia es lo visto: vuelve si entra en la zona lejos
+        (10 % o más de alejamiento) o si el alejamiento crece otro
+        10 % del umbral desde la cifra vista; en ausencia, si suma
+        un periodo cerrado más sin actividad que al verlo.
+        """
+        if existente is None:
+            return False, bool(lejos)
+        anterior = existente.get("detalle") or {}
+        if not lejos:
+            return False, False
+        if anterior.get("empeorado_para_reavisar"):
+            return True, bool(anterior.get("empeorado_ya_presentado"))
+        visto = bool(anterior.get("visto_en")
+                     or anterior.get("pospuesto_hasta"))
+        if visto and cifra_actual is not None:
+            if es_ausencia:
+                referencia = anterior.get("periodos_vistos")
+                if referencia is not None:
+                    return cifra_actual > referencia, True
+            elif umbral and anterior.get("cifra_vista") is not None:
+                dist_vista = abs(
+                    float(anterior["cifra_vista"]) - umbral) / abs(umbral)
+                dist_actual = abs(cifra_actual - umbral) / abs(umbral)
+                if dist_vista < 0.10 or dist_actual >= dist_vista + 0.10:
+                    return True, True
+                return False, True
+        if anterior.get("empeorado_ya_presentado"):
+            return False, True
+        return True, False
+
+    def _evaluar_cifra_aviso(
+        self, contexto: dict, fila_regla: dict, regla: dict,
+        salida: dict, perfil: dict, personales: set[str],
+        frase: str, frescura: dict,
+    ) -> dict:
+        proyecto_id, ahora = contexto["proyecto_id"], contexto["ahora"]
+        condicion = regla["condicion"]
+        formato = formato_cifra(regla)
+        filtros = filtros_efectivos_recorte(regla)
+        if condicion["tipo"] == "umbral":
+            serie = serie_cifra_receta(
+                salida, perfil, regla["receta"], filtros,
+                regla["ventana"]["granularidad"], ahora)
+            veredicto = evaluar_umbral_serie(
+                regla, serie["ventanas"], serie["cifra_total"])
+            if serie.get("motivo_sin_serie") \
+                    and veredicto["resultado"] == "no_evaluable":
+                veredicto["motivo"] = serie["motivo_sin_serie"]
+            acotada = bool(serie.get("acotada"))
+        else:
+            pares = pares_variacion_receta(
+                salida, perfil, regla["receta"], filtros,
+                regla["ventana"]["granularidad"], ahora)
+            veredicto = evaluar_variacion_serie(regla, pares["pares"])
+            acotada = bool(pares.get("acotada"))
+        detalle_comp = {
+            "frase": frase,
+            "momento_evaluacion": contexto["momento"],
+            "frescura": frescura["declaracion"],
+            "fuentes_sin_cadencia": frescura["fuentes_sin_cadencia"],
+            "cifra": veredicto.get("cifra"),
+            "periodo": veredicto.get("periodo"),
+            "desde_cuando": veredicto.get("desde"),
+            "racha": veredicto.get("racha"),
+            "cobertura": veredicto.get("cobertura"),
+            "serie_acotada": acotada,
+        }
+        existente = contexto["abiertos"].get((fila_regla["id"], "cifra"))
+        texto_sin_cadencia = self._texto_sin_cadencia(
+            frescura["fuentes_sin_cadencia"])
+        if veredicto["resultado"] == "no_evaluable":
+            return self._guardar_comprobacion_aviso(
+                proyecto_id, fila_regla["id"], ahora, "no_evaluable",
+                "No se puede decir con los datos de hoy: "
+                + str(veredicto.get("motivo") or "sin cifra comparable")
+                + ". Ningún episodio se abre ni se resuelve por esta "
+                "comprobación." + texto_sin_cadencia, detalle_comp)
+        cifra = veredicto.get("cifra")
+        cifra_texto = (
+            formatear_cifra(cifra, formato) if cifra is not None else None)
+        if condicion["tipo"] == "umbral":
+            umbral_texto = formatear_cifra(condicion["umbral"], formato)
+        else:
+            umbral_texto = formatear_cifra(
+                condicion["umbral"],
+                "porcentaje" if condicion["unidad"] == "porcentaje"
+                else formato)
+        if veredicto["resultado"] == "pasa" or (
+                existente is not None and not veredicto["resuelve"]
+                and not contexto.get("sin_histeresis")):
+            salud = contexto_salud_receta(
+                salida, perfil, regla["receta"], filtros)
+            en_histeresis = veredicto["resultado"] != "pasa"
+            # El «desde cuándo» visible es el del episodio abierto
+            # (G2-5): en histéresis el veredicto no pasa y su
+            # «desde» es nulo, y caer al periodo de la cifra nueva
+            # reiniciaría el texto aunque el campo se conserve.
+            desde_visible = (
+                existente.get("desde_etiqueta")
+                if existente is not None
+                and existente.get("desde_etiqueta")
+                else veredicto.get("desde") or veredicto["periodo"])
+            desde_clave_visible = (
+                existente.get("desde_clave")
+                if existente is not None
+                and existente.get("desde_etiqueta")
+                else veredicto.get("desde_clave"))
+            detalle_comp["desde_cuando"] = desde_visible
+            marca_reaviso, ya_presentado = self._marca_reaviso(
+                bool(veredicto.get("empeorado")), existente,
+                cifra_actual=cifra, umbral=condicion["umbral"])
+            if condicion["tipo"] == "variacion":
+                variacion = veredicto.get("variacion")
+                var_texto = (
+                    formatear_cifra(abs(variacion), "porcentaje")
+                    if condicion["unidad"] == "porcentaje"
+                    else formatear_cifra(abs(variacion), formato))
+                direccion = "menos" if variacion < 0 else "más"
+                declaracion = (
+                    f"{nombre_cifra(regla).capitalize()} vale "
+                    f"{cifra_texto} en {veredicto['periodo']}, "
+                    f"{var_texto} {direccion} que "
+                    f"{veredicto.get('periodo_anterior')}"
+                    + (" (tramo equivalente, cobertura "
+                       f"{formatear_cifra(veredicto['cobertura'] * 100, 'porcentaje')})"
+                       if veredicto.get("equivalente") else "")
+                    + f", desde {desde_visible}. "
+                    + veredicto["histeresis_texto"])
+            else:
+                declaracion = (
+                    f"{nombre_cifra(regla).capitalize()} vale "
+                    f"{cifra_texto} en {veredicto['periodo']} "
+                    f"(avisa al pasar de {umbral_texto}), desde "
+                    f"{desde_visible}"
+                    + (f", racha de {veredicto['racha']}"
+                       if veredicto.get("racha", 0) > 1 else "")
+                    + ". " + veredicto["histeresis_texto"])
+            if en_histeresis:
+                declaracion += (
+                    " Ya no cumple lo pedido, pero sigue abierto por "
+                    "la histéresis declarada: oscilar por céntimos no "
+                    "abre y cierra avisos en cadena.")
+            if veredicto.get("ventana_en_curso"):
+                declaracion += (
+                    f" El periodo {veredicto['periodo']} aún va en "
+                    "curso y la cifra puede cambiar al cerrarse.")
+            if salud:
+                declaracion += " " + salud
+            if veredicto.get("empeorado") and ya_presentado \
+                    and not marca_reaviso:
+                declaracion += (
+                    " Ya nace lejos de la cifra pedida (un 10 % o "
+                    "más): es "
+                    "el primer aviso, no un reaviso.")
+            declaracion += texto_sin_cadencia
+            detalle = {
+                **self._detalle_base_episodio(
+                    contexto, regla, salida, personales, frase, frescura),
+                "declaracion": declaracion,
+                "cifra_texto": cifra_texto, "umbral_texto": umbral_texto,
+                "histeresis_texto": veredicto["histeresis_texto"],
+                "salud_texto": salud,
+                "racha": veredicto.get("racha"),
+                "persistencia": veredicto.get("persistencia"),
+                "cobertura": veredicto.get("cobertura"),
+                "equivalente": veredicto.get("equivalente"),
+                "cifra_anterior": veredicto.get("cifra_anterior"),
+                "periodo_anterior": veredicto.get("periodo_anterior"),
+                "variacion": veredicto.get("variacion"),
+                "serie_acotada": acotada,
+                "empeorado_para_reavisar": marca_reaviso,
+                "empeorado_ya_presentado": ya_presentado,
+                "motivo_reaviso": (
+                    "La cifra se ha alejado un 10 % o más de la cifra "
+                    "pedida: "
+                    "si lo viste o pospusiste, vuelve a avisar antes "
+                    "de tiempo." if marca_reaviso else None),
+            }
+            episodio = self._abrir_o_actualizar_episodio(
+                contexto, fila_regla, regla, "cifra", "cifra", {
+                    "cifra": cifra, "umbral": condicion["umbral"],
+                    "desde_clave": desde_clave_visible,
+                    "desde_etiqueta": desde_visible,
+                    "periodo_clave": veredicto.get("periodo_clave"),
+                    "periodo_etiqueta": veredicto.get("periodo"),
+                    "detalle": detalle})
+            detalle_comp["episodios_abiertos"] = [episodio["id"]]
+            return self._guardar_comprobacion_aviso(
+                proyecto_id, fila_regla["id"], ahora, "pasa",
+                "Está pasando: " + declaracion, detalle_comp)
+        if existente is not None and (
+                veredicto["resuelve"]
+                or contexto.get("sin_histeresis")):
+            self._resolver_episodio(
+                contexto, existente, cifra,
+                f"{nombre_cifra(regla)} vale {cifra_texto} en "
+                f"{veredicto['periodo']} y ya salió de la zona por "
+                f"el margen declarado. {veredicto['histeresis_texto']}"
+                + texto_sin_cadencia)
+            return self._guardar_comprobacion_aviso(
+                proyecto_id, fila_regla["id"], ahora, "no_pasa",
+                "Mirado, ya no pasa: el episodio se ha resuelto con "
+                f"la cifra {cifra_texto} de {veredicto['periodo']}."
+                + texto_sin_cadencia,
+                detalle_comp)
+        return self._guardar_comprobacion_aviso(
+            proyecto_id, fila_regla["id"], ahora, "no_pasa",
+            f"Mirado, no pasa: {nombre_cifra(regla)} vale "
+            f"{cifra_texto} en {veredicto['periodo']}"
+            + (f" y la racha va {veredicto['racha']} de "
+               f"{veredicto.get('persistencia')}"
+               if condicion.get("persistencia", 1) > 1 else "")
+            + "." + texto_sin_cadencia, detalle_comp)
+
+    def _evaluar_ausencia_aviso(
+        self, contexto: dict, fila_regla: dict, regla: dict,
+        salida: dict, perfil: dict, personales: set[str],
+        frase: str, frescura: dict,
+    ) -> dict:
+        proyecto_id, ahora = contexto["proyecto_id"], contexto["ahora"]
+        condicion = regla["condicion"]
+        formato = formato_cifra(regla)
+        columna = condicion["columna_entidad"]
+        personal = columna in personales
+        serie_e = serie_entidades_receta(
+            salida, perfil, regla["receta"],
+            filtros_efectivos_recorte(regla),
+            regla["ventana"]["granularidad"], ahora, columna)
+        etiquetas = serie_e["etiquetas"]
+        claves = serie_e["claves"]
+        serie = serie_e["serie"]
+        activas_en_curso = set(serie_e.get("activas_en_curso") or [])
+        periodos = int(condicion["periodos_ausencia"])
+        concreta = condicion.get("entidad_valor")
+        detalle_comp = {
+            "frase": frase,
+            "momento_evaluacion": contexto["momento"],
+            "frescura": frescura["declaracion"],
+            "fuentes_sin_cadencia": frescura["fuentes_sin_cadencia"],
+            "periodo": etiquetas[-1] if etiquetas else None,
+            "serie_acotada": bool(serie_e.get("acotada")),
+        }
+        texto_sin_cadencia = self._texto_sin_cadencia(
+            frescura["fuentes_sin_cadencia"])
+        if concreta is not None:
+            clave_concreta = str(concreta)
+            if clave_concreta not in serie \
+                    and clave_concreta not in activas_en_curso:
+                return self._guardar_comprobacion_aviso(
+                    proyecto_id, fila_regla["id"], ahora, "no_evaluable",
+                    "No se puede decir: esa entidad no consta con "
+                    "actividad en los periodos mirados; no es un «no "
+                    "pasa» y ningún episodio se abre ni se resuelve."
+                    + texto_sin_cadencia,
+                    detalle_comp)
+            serie_mirada = (
+                {clave_concreta: serie[clave_concreta]}
+                if clave_concreta in serie else {})
+        else:
+            serie_mirada = serie
+        if serie_e.get("motivo_sin_serie") and not serie_mirada:
+            return self._guardar_comprobacion_aviso(
+                proyecto_id, fila_regla["id"], ahora, "no_evaluable",
+                "No se puede decir: "
+                + str(serie_e["motivo_sin_serie"]) + "."
+                + texto_sin_cadencia,
+                detalle_comp)
+        ausentes = entidades_ausentes(
+            serie_mirada, periodos, condicion.get("umbral_importancia"),
+            activas_en_curso)
+        deseadas: dict[str, dict] = {}
+        for ausente in ausentes:
+            entidad = str(ausente["entidad"])
+            valores = serie_mirada[entidad]
+            racha = 0
+            for valor in reversed(valores):
+                if valor is None:
+                    racha += 1
+                else:
+                    break
+            posicion_ultima = len(valores) - racha - 1
+            clave_ep = self._clave_entidad_aviso(entidad, personal)
+            nombre_visible = (
+                f"un cliente {VALOR_PERSONAL_OCULTO}" if personal
+                else entidad)
+            importancia = condicion.get("umbral_importancia")
+            existente_ep = contexto["abiertos"].get(
+                (fila_regla["id"], clave_ep))
+            marca_reaviso, ya_presentado = self._marca_reaviso(
+                racha > periodos, existente_ep,
+                cifra_actual=racha, es_ausencia=True)
+            declaracion = (
+                f"{nombre_visible.capitalize()} lleva {racha} "
+                f"{'periodo cerrado' if racha == 1 else 'periodos cerrados'} "
+                f"sin actividad (última actividad en "
+                f"{etiquetas[posicion_ultima]} con "
+                f"{formatear_cifra(ausente['ultima_actividad_valor'], formato)}"
+                + (f", importante desde "
+                   f"{formatear_cifra(importancia, formato)}"
+                   if importancia is not None else "")
+                + "). El periodo en curso no completa una ausencia; "
+                "si vuelve la actividad, el aviso se resuelve.")
+            if racha > periodos and ya_presentado \
+                    and not marca_reaviso:
+                declaracion += (
+                    " Ya nace con más periodos sin actividad de "
+                    "los pedidos: es el primer aviso, no un reaviso.")
+            declaracion += texto_sin_cadencia
+            detalle = {
+                **self._detalle_base_episodio(
+                    contexto, regla, salida, personales, frase, frescura),
+                "declaracion": declaracion,
+                "cifra_texto": formatear_cifra(
+                    ausente["ultima_actividad_valor"], formato),
+                "umbral_texto": (
+                    formatear_cifra(importancia, formato)
+                    if importancia is not None else None),
+                "ausencia": {
+                    "columna_entidad": columna,
+                    "entidad": nombre_visible,
+                    "personal": personal,
+                    "ultima_actividad_etiqueta": etiquetas[posicion_ultima],
+                    "ultima_actividad_clave": claves[posicion_ultima],
+                    "ultima_actividad_valor": ausente[
+                        "ultima_actividad_valor"],
+                    "umbral_importancia": importancia,
+                    "periodos_sin_actividad": racha,
+                    "periodos_pedidos": periodos,
+                },
+                "empeorado_para_reavisar": marca_reaviso,
+                "empeorado_ya_presentado": ya_presentado,
+                "motivo_reaviso": (
+                    "Sigue ausente más periodos de los pedidos al "
+                    "abrir el aviso." if marca_reaviso else None),
+            }
+            deseadas[clave_ep] = {
+                "cifra": ausente["ultima_actividad_valor"],
+                "umbral": importancia,
+                "desde_clave": claves[len(valores) - racha],
+                "desde_etiqueta": etiquetas[len(valores) - racha],
+                "periodo_clave": claves[-1] if claves else None,
+                "periodo_etiqueta": etiquetas[-1] if etiquetas else None,
+                "detalle": detalle,
+            }
+        abiertos_ids = []
+        for clave_ep, datos in deseadas.items():
+            episodio = self._abrir_o_actualizar_episodio(
+                contexto, fila_regla, regla, clave_ep, "ausencia", datos)
+            abiertos_ids.append(episodio["id"])
+        # Resolver las que volvieron o ya no cumplen, declarándolo;
+        # la que ya no consta en los datos no se resuelve en silencio.
+        for (rid, clave_ep), episodio in list(contexto["abiertos"].items()):
+            if rid != fila_regla["id"] or episodio["tipo"] != "ausencia" \
+                    or clave_ep in deseadas:
+                continue
+            detalle_ep = episodio.get("detalle") or {}
+            ausencia_ep = detalle_ep.get("ausencia") or {}
+            entidad_visible = ausencia_ep.get("entidad")
+            # Recuperar la entidad real solo si no es personal: con
+            # personal la clave es huella y se busca por huella.
+            entidad_real = None
+            for candidata in list(serie) + sorted(activas_en_curso):
+                if self._clave_entidad_aviso(candidata, personal) == clave_ep:
+                    entidad_real = candidata
+                    break
+            if entidad_real is None:
+                if serie_e.get("acotada"):
+                    continue
+                continue
+            if entidad_real in activas_en_curso or (
+                    serie.get(entidad_real)
+                    and serie[entidad_real][-1] is not None):
+                self._resolver_episodio(
+                    contexto, episodio, None,
+                    f"{entidad_visible or 'la entidad vigilada'} volvió "
+                    "a tener actividad"
+                    + (" en el periodo en curso."
+                       if entidad_real in activas_en_curso
+                       else f" en {etiquetas[-1]}.")
+                    + texto_sin_cadencia)
+            else:
+                self._resolver_episodio(
+                    contexto, episodio, None,
+                    "con los datos de hoy ya no cumple la ausencia "
+                    "pedida (importancia en su última actividad o "
+                    "periodos seguidos), tras ajustar la regla o "
+                    "corregir los datos." + texto_sin_cadencia)
+        detalle_comp["entidades_ausentes"] = len(deseadas)
+        detalle_comp["episodios_abiertos"] = abiertos_ids
+        if deseadas:
+            return self._guardar_comprobacion_aviso(
+                proyecto_id, fila_regla["id"], ahora, "pasa",
+                f"Está pasando: {len(deseadas)} "
+                f"{'entidad lleva' if len(deseadas) == 1 else 'entidades llevan'} "
+                "los periodos cerrados pedidos sin actividad, con la "
+                "importancia juzgada en su última actividad."
+                + texto_sin_cadencia,
+                detalle_comp)
+        return self._guardar_comprobacion_aviso(
+            proyecto_id, fila_regla["id"], ahora, "no_pasa",
+            "Mirado, no pasa: ninguna entidad importante completa "
+            "los periodos cerrados sin actividad; el periodo en "
+            "curso no completa una ausencia." + texto_sin_cadencia,
+            detalle_comp)
+
+    def evaluar_avisos_dashboard(
+        self, proyecto_id: str, momento: str = "al abrir el Dashboard",
+        regla_id: str | None = None, sin_histeresis: bool = False,
+        _finales: list[dict] | None = None,
+    ) -> dict:
+        """Pasada perezosa de evaluación de avisos (D3, matriz G2-13).
+
+        Se llama al abrir el Dashboard, tras ejecutar completo, tras
+        «Actualizar ahora», en la pasada programada buena (G1.2) y
+        al crear, ajustar o reactivar una regla;
+        al abrir el centro (G4) llamará a esta misma pasada. No
+        ejecuta ni recarga nada: lee el resultado guardado. Una
+        regla rota se declara no evaluable y las demás se evalúan.
+        Idempotente y serializada por proyecto: reevaluar lo mismo
+        no duplica episodios ni reinicia su apertura.
+        """
+        self._proyecto_o_error(proyecto_id)
+        with self._cerrojo_avisos(proyecto_id):
+            ahora = self._ahora()
+            # Retención al evaluar (G6-8): purga solo lo
+            # caducado y completa el registro fechado de lo que
+            # quedó sin evento, sin duplicar por reevaluar.
+            purga = self._purgar_historico_avisos(proyecto_id, ahora)
+            self._completar_registro_avisos(proyecto_id)
+            filas = self.repo.listar_reglas_aviso_dashboard(proyecto_id)
+            if regla_id:
+                filas = [f for f in filas if f["id"] == regla_id]
+            if not filas:
+                return {
+                    "proyecto_id": proyecto_id,
+                    "momento_evaluacion": momento,
+                    "comprobada_en": ahora.isoformat(),
+                    "comprobada_texto": self._momento_madrid_texto(ahora),
+                    "declaracion": (
+                        "Sin reglas de aviso que comprobar en este "
+                        "proyecto."),
+                    "comprobaciones": [], "episodios_abiertos": [],
+                    "cambios": [], "purga_historico": purga,
+                }
+            episodios = self.repo.listar_episodios_aviso_dashboard(
+                proyecto_id)
+            contexto = {
+                "proyecto_id": proyecto_id, "ahora": ahora,
+                "momento": momento,
+                # Ajustar la regla a mano resuelve si ya no cumple,
+                # sin esperar a la histéresis: esta es para la
+                # oscilación de los datos, no para la decisión de
+                # la persona (siembra S8).
+                "sin_histeresis": sin_histeresis,
+                "finales": {
+                    s["id"]: s for s in (
+                        _finales if _finales is not None else
+                        self._salidas_finales_para_arranque(proyecto_id))},
+                "salidas_repo": {
+                    s.id: s for s in self.repo.listar_salidas(proyecto_id)},
+                "episodios": episodios,
+                "abiertos": {
+                    (e["regla_id"], e["clave"]): e for e in episodios
+                    if e["estado"] == "abierto"},
+                "cambios": [],
+            }
+            comprobaciones = []
+            for fila_regla in filas:
+                try:
+                    comprobaciones.append(
+                        self._evaluar_regla_aviso(contexto, fila_regla))
+                except _ErrorRegistroAviso:
+                    # Sin registro no se finge (G6-13): sube en
+                    # llano, no se disfraza de no evaluable.
+                    raise
+                except Exception:
+                    # Una pasada que falla en una regla deja el panel
+                    # vivo y el motivo declarado, sin tragarlo en
+                    # silencio ni tumbar las demás (mapa G2).
+                    comprobaciones.append(
+                        self._guardar_comprobacion_aviso(
+                            proyecto_id, fila_regla["id"], ahora,
+                            "no_evaluable",
+                            "No se ha podido comprobar esta regla en "
+                            "esta pasada; el resto de reglas y el "
+                            "panel siguen vivos y ningún episodio se "
+                            "ha abierto ni resuelto por ella.",
+                            {"momento_evaluacion": momento}))
+            pausadas = {
+                f["id"] for f in
+                self.repo.listar_reglas_aviso_dashboard(proyecto_id)
+                if f.get("estado") == "pausada"}
+            abiertos = [
+                self._payload_episodio_aviso(e, e["regla_id"] in pausadas)
+                for e in contexto["abiertos"].values()
+                if not regla_id or e["regla_id"] == regla_id]
+            return {
+                "proyecto_id": proyecto_id,
+                "momento_evaluacion": momento,
+                "comprobada_en": ahora.isoformat(),
+                "comprobada_texto": self._momento_madrid_texto(ahora),
+                "declaracion": (
+                    "Se comprueba cuando llegan datos nuevos o al "
+                    "entrar; con ETLMaster cerrado no avisa, y al "
+                    "volver se enseña con su fecha real de "
+                    "comprobación, sin fechar atrás."),
+                "comprobaciones": comprobaciones,
+                "episodios_abiertos": abiertos,
+                "cambios": contexto["cambios"],
+                "purga_historico": purga,
+            }
+
+    @staticmethod
+    def _nivel_visto_mapa(niveles_mapa: Any, pieza_id: str,
+                          datos: dict) -> dict | None:
+        """Nivel del mapa mirado, validado contra la pieza.
+
+        Corrección 5 F8 G4 p.18: el cliente manda nivel y
+        códigos; aquí se comprueba contra los territorios
+        reales (nivel no más hondo que el de los datos, como en
+        el lienzo, y códigos existentes y coherentes) y los
+        nombres se derivan del servidor, nunca del cliente.
+        Entrada inválida se ignora (queda el nivel de siempre)
+        en vez de romper la exportación F5.
+        """
+        geo = ((datos.get("extras") or {}).get("geo") or {})
+        territorios = geo.get("territorios") or []
+        if datos.get("tipo_grafico") != "mapa" or not territorios:
+            return None
+        if not isinstance(niveles_mapa, list):
+            return None
+        entrada = next(
+            (e for e in niveles_mapa[:60]
+             if isinstance(e, dict)
+             and str(e.get("pieza_id") or "") == str(pieza_id)),
+            None)
+        if entrada is None:
+            return None
+        orden = {"comunidad": 1, "provincia": 2, "municipio": 3}
+        nivel = str(entrada.get("nivel") or "")
+        if nivel not in orden:
+            return None
+        nivel_datos = str(geo.get("nivel_datos") or "provincia")
+        if nivel_datos in orden and orden[nivel] > orden[nivel_datos]:
+            nivel = nivel_datos
+        if nivel == "comunidad":
+            return {"nivel": nivel, "comunidad_codigo": None,
+                    "comunidad_nombre": None,
+                    "provincia_codigo": None,
+                    "provincia_nombre": None}
+        if nivel == "provincia":
+            codigo = str(entrada.get("comunidad_codigo") or "")
+            territorio = next(
+                (t for t in territorios
+                 if str(t.get("comunidad_codigo") or "") == codigo
+                 and codigo), None)
+            if territorio is None:
+                return None
+            return {"nivel": nivel, "comunidad_codigo": codigo,
+                    "comunidad_nombre":
+                        territorio.get("comunidad_nombre"),
+                    "provincia_codigo": None,
+                    "provincia_nombre": None}
+        codigo = str(entrada.get("provincia_codigo") or "")
+        territorio = next(
+            (t for t in territorios
+             if str(t.get("provincia_codigo") or "") == codigo
+             and codigo), None)
+        if territorio is None:
+            return None
+        comunidad = str(entrada.get("comunidad_codigo") or "")
+        if comunidad and comunidad != str(
+                territorio.get("comunidad_codigo") or ""):
+            return None
+        return {"nivel": nivel,
+                "comunidad_codigo":
+                    territorio.get("comunidad_codigo"),
+                "comunidad_nombre":
+                    territorio.get("comunidad_nombre"),
+                "provincia_codigo": codigo,
+                "provincia_nombre":
+                    territorio.get("provincia_nombre")}
+
+    @staticmethod
+    def _definicion_para_exportar(definicion: dict) -> dict:
+        """Definición de la foto: el cruce filtra también a su origen.
+
+        En pantalla la pieza de la que nace el cruce enseña su
+        reparto completo a propósito (F3); en el archivo que se
+        comparte eso filtraba los importes de los demás valores
+        (Javier, G5 T11). Sin ``pieza_id`` en el cruce,
+        ``filtros_para_pieza`` ya no excluye a nadie y la foto, el
+        detalle y los datos salen filtrados al cruce en todos los
+        formatos. La pantalla no se toca.
+        """
+        copia = deepcopy(definicion)
+        interaccion = (copia.get("arranque") or {}).get("interaccion")
+        if isinstance(interaccion, dict) and isinstance(
+                interaccion.get("cruce"), dict):
+            interaccion["cruce"] = {
+                clave: valor
+                for clave, valor in interaccion["cruce"].items()
+                if clave != "pieza_id"}
+        return copia
 
     def componer_foto_exportacion(
         self,
@@ -14825,6 +27548,7 @@ class Servicio:
         confirmar_datos_viejos: bool = False,
         incluir_personales: bool = False,
         foto_comparada_id: str | None = None,
+        niveles_mapa: Any = None,
     ) -> dict:
         """Foto de exportación del panel tal como se está viendo.
 
@@ -14843,6 +27567,10 @@ class Servicio:
                 defecto van ocultas y listadas.
             foto_comparada_id: foto histórica F4 contra la que se
                 está comparando, si la hay; se congela entera.
+            niveles_mapa: nivel del mapa mirado por pieza (nivel
+                y códigos), para que la foto y el HTML conserven
+                provincias/municipios mirados y no solo
+                comunidades; se valida contra los territorios.
 
         Returns:
             Dict foto: proyecto/panel, fecha de exportación,
@@ -14864,7 +27592,17 @@ class Servicio:
                 "Confirmar los datos viejos e incluir personales "
                 "tienen que venir como sí o no.")
         proyecto = self._proyecto_o_error(proyecto_id)
-        panel = self._panel_o_error(proyecto_id, panel_id)
+        if panel_id == "por-defecto" and definicion is not None:
+            # F8 G4 (vecino QA G3): el panel de arranque «Resumen»
+            # es virtual (sin guardar) y Exportar fallaba siempre
+            # con «Ese panel no existe en este proyecto» a quien no
+            # había hecho nada mal. La foto se compone desde la
+            # definición viva que ya viaja, sin persistir el panel
+            # en silencio ni fingir un guardado.
+            panel = {"id": "por-defecto", "nombre": "Resumen",
+                     "definicion": definicion, "guardado": False}
+        else:
+            panel = self._panel_o_error(proyecto_id, panel_id)
         definicion_viva = validar_definicion(deepcopy(
             definicion if definicion is not None else panel["definicion"]))
         if not definicion_viva.get("piezas"):
@@ -14875,12 +27613,19 @@ class Servicio:
         if foto_comparada_id:
             foto_comparada = self.repo.obtener_foto_panel_dashboard(
                 foto_comparada_id)
-            if foto_comparada is None \
-                    or foto_comparada["panel_id"] != panel_id \
-                    or foto_comparada["proyecto_id"] != proyecto_id:
+            if foto_comparada is not None and (
+                    foto_comparada["panel_id"] != panel_id
+                    or foto_comparada["proyecto_id"] != proyecto_id):
                 raise ValueError(
                     "Esa foto histórica no existe en este panel: no "
                     "se ha compuesto la foto de exportación.")
+            if foto_comparada is None:
+                raise ValueError(
+                    "Esa foto histórica ya no está en este panel: "
+                    f"si cumplió más de {RETENCION_MESES_FOTO_PANEL} "
+                    "meses se retiró por la retención del "
+                    "histórico. No se ha compuesto la foto de "
+                    "exportación.")
         arranque = self._arranque_dashboard(proyecto_id)
         finales = arranque.get("_finales") or {}
         perfiles: dict = {}
@@ -15049,23 +27794,70 @@ class Servicio:
             columna = (interaccion.get(clave) or {}).get("columna")
             if columna:
                 nombres_columnas.append(columna)
-        personales_detectadas = columnas_personales(nombres_columnas)
+        # F7 G1: la marca confirmada manda sobre la deteccion en
+        # los dos sentidos y la foto declara por columna que
+        # mando; sin marca sigue la red F5. Marca corrupta tapa.
+        marcas_proyecto = self._marcas_efectivas(proyecto_id)
+        decisiones_personales = resolver_personales(
+            nombres_columnas, marcas_proyecto)
+        # Cada variante visible se nombra (P9): dos columnas que
+        # solo difieren en acentos/caja/separadores salen o no
+        # salen las dos, y las dos van declaradas.
+        personales_detectadas = [
+            variante
+            for decision in decisiones_personales
+            if decision["personal"]
+            for variante in decision.get("variantes")
+            or [decision["columna"]]]
+        normas_personales = {
+            decision["nombre_normalizado"]
+            for decision in decisiones_personales
+            if decision["personal"]}
         valores_personales: set[str] = set()
-        if personales_detectadas and not incluir_personales:
+        # Valores declarados enseñables: exentos de la red
+        # genérica de texto libre (P12), el teléfono de la tienda
+        # confirmado no se tapa ni incrustado en una nota.
+        normas_ensenables = {
+            decision["nombre_normalizado"]
+            for decision in decisiones_personales
+            if not decision["personal"]
+            and decision["mando"] == "marca"}
+        valores_ensenables: set[str] = set()
+        # Corrección 2 F8 G1: sin columnas personales ni
+        # enseñables no hay nada que sembrar y recorrer las
+        # 100.000 filas normalizando cada clave era el cuello
+        # de la foto; con normas, la norma se cachea por clave
+        # distinta. Misma siembra cuando sí hay qué sembrar.
+        if not incluir_personales and (
+                normas_personales or normas_ensenables):
+            normas_clave: dict[Any, str] = {}
+
+            def _sembrar_valores(filas: Any) -> None:
+                for fila in filas or []:
+                    if not isinstance(fila, dict):
+                        continue
+                    for clave, valor in fila.items():
+                        norma = normas_clave.get(clave)
+                        if norma is None:
+                            norma = normalizar_nombre_columna(clave)
+                            normas_clave[clave] = norma
+                        if norma not in normas_personales \
+                                and norma not in normas_ensenables:
+                            continue
+                        if valor is None or not str(valor).strip():
+                            continue
+                        if norma in normas_personales:
+                            valores_personales.add(
+                                str(valor).strip())
+                        elif norma in normas_ensenables:
+                            valores_ensenables.add(
+                                str(valor).strip())
             for salida_id in salida_ids:
-                for fila in (finales.get(salida_id) or {}).get(
-                        "filas") or []:
-                    for columna in personales_detectadas:
-                        valor = fila.get(columna)
-                        if valor is not None and str(valor).strip():
-                            valores_personales.add(str(valor).strip())
+                _sembrar_valores(
+                    (finales.get(salida_id) or {}).get("filas"))
             for pieza in definicion_viva.get("piezas") or []:
-                for fila in (pieza.get("datos") or {}).get("filas") or []:
-                    if isinstance(fila, dict):
-                        for columna in personales_detectadas:
-                            valor = fila.get(columna)
-                            if valor is not None and str(valor).strip():
-                                valores_personales.add(str(valor).strip())
+                _sembrar_valores(
+                    (pieza.get("datos") or {}).get("filas"))
         # Manual/banco sin columnas personales en la foto
         # (corrección 2 QA final 0.11.156): los valores
         # personales conocidos del proyecto entero también se
@@ -15081,11 +27873,29 @@ class Servicio:
             for columna in columnas_proyecto:
                 if columna not in personales_detectadas:
                     personales_detectadas.append(columna)
+                    normas_personales.add(
+                        normalizar_nombre_columna(columna))
+            for decision in resolver_personales(
+                    columnas_proyecto, marcas_proyecto):
+                previa = next(
+                    (d for d in decisiones_personales
+                     if d["nombre_normalizado"]
+                     == decision["nombre_normalizado"]), None)
+                if previa is None:
+                    decisiones_personales.append(decision)
+                else:
+                    # Variantes conocidas del proyecto que el
+                    # panel no enseñaba: también se nombran (P9).
+                    for variante in decision.get("variantes") or []:
+                        if variante not in previa["variantes"]:
+                            previa["variantes"].append(variante)
             if not incluir_personales:
                 for valores in valores_proyecto.values():
                     valores_personales.update(valores)
-        # Las cifras: mismo productor y mismo recorte que pantalla.
-        panel_foto = {"definicion": deepcopy(definicion_viva)}
+        # Las cifras: mismo productor y mismo recorte que pantalla,
+        # con el cruce aplicado también a su pieza origen (G5 T11).
+        panel_foto = {"definicion": self._definicion_para_exportar(
+            definicion_viva)}
         self._rellenar_piezas_arranque(
             [panel_foto], proyecto_id, finales=finales, perfiles=perfiles)
         contextos_por_salida = {}
@@ -15100,6 +27910,11 @@ class Servicio:
             receta = (pieza.get("opciones") or {}).get("arranque") or {}
             datos, acotado = self._acotar_listas_exportacion(
                 _jsonable_foto(pieza.get("datos") or {}))
+            nivel_visto = self._nivel_visto_mapa(
+                niveles_mapa, pieza["id"], datos)
+            if nivel_visto is not None:
+                datos.setdefault("extras", {}).setdefault(
+                    "geo", {})["nivel_visto"] = nivel_visto
             if receta.get("rol"):
                 num_arranque += 1
                 contexto_pieza = contextos_por_salida.get(
@@ -15144,11 +27959,63 @@ class Servicio:
                 "cifra": self._cifra_pieza_foto(pieza),
                 "aviso_en_su_hueco": aviso_pieza,
                 "declaracion": (
-                    f"Serie o detalle acotados en la foto a "
-                    f"{_MAX_ELEMENTOS_AGREGADO_FOTO} elementos por "
-                    "lista; el resto no viaja y se declara aquí."
+                    "Serie o detalle acotados en la foto "
+                    f"({_MAX_ELEMENTOS_AGREGADO_FOTO} elementos por "
+                    "lista, y los puntos de gráfico hasta la "
+                    f"muestra declarada de {PUNTOS_MUESTRA_GRAFICO}); "
+                    "el resto no viaja y se declara aquí."
                     if acotado else None),
             })
+        # Nombres ausentes de la dimensión restringida (G5 T11):
+        # el resumen de pantalla nombra las categorías sin datos
+        # con el filtro puesto; en el archivo eso enseñaría la
+        # lista de los demás clientes aunque sin importes. Se
+        # cuentan, no se nombran, en resumen y extras.
+        columnas_restringidas = {
+            filtro.get("columna")
+            for filtro in interaccion.get("filtros_extra") or []
+            if filtro.get("origen") in ("cruce", "categoria")
+            and filtro.get("columna")}
+        if columnas_restringidas:
+            for pieza_foto in piezas_foto:
+                if (pieza_foto.get("receta") or {}).get(
+                        "columna") not in columnas_restringidas:
+                    continue
+                datos_foto = pieza_foto.get("datos") or {}
+                extras_foto = datos_foto.get("extras") or {}
+                ausentes = extras_foto.get("categorias_sin_datos")
+                if not ausentes:
+                    continue
+                cuenta = (
+                    f"{len(ausentes)} categorías más sin datos "
+                    "con el filtro puesto."
+                    if len(ausentes) != 1 else
+                    "1 categoría más sin datos con el filtro puesto.")
+
+                def _sin_nombres(
+                        texto: Any, ausentes: Any = ausentes,
+                        cuenta: str = cuenta) -> Any:
+                    if not isinstance(texto, str):
+                        return texto
+                    for nombre_ausente in ausentes:
+                        texto = texto.replace(
+                            str(nombre_ausente), "•••")
+                    # La frase entera se sustituye por la cuenta:
+                    # ni nombres ni marcadores en el archivo.
+                    texto = re.sub(
+                        r"[^.]*•••[^.]*sin datos con el filtro "
+                        r"puesto\.", cuenta, texto)
+                    return texto.replace("•••", "otras categorías")
+
+                datos_foto["resumen"] = _sin_nombres(
+                    datos_foto.get("resumen"))
+                if extras_foto.get("resumen_corto"):
+                    extras_foto["resumen_corto"] = _sin_nombres(
+                        extras_foto["resumen_corto"])
+                datos_foto["avisos"] = [
+                    _sin_nombres(aviso)
+                    for aviso in datos_foto.get("avisos") or []]
+                extras_foto.pop("categorias_sin_datos", None)
         # Detalle con total y muestra declarados (punto 10), por el
         # mismo camino que bajar al detalle en pantalla (F3).
         detalle_foto: dict = {
@@ -15171,7 +28038,8 @@ class Servicio:
         if pieza_detalle is not None:
             try:
                 detalle = self.detalle_interaccion_dashboard(
-                    proyecto_id, deepcopy(definicion_viva),
+                    proyecto_id,
+                    self._definicion_para_exportar(definicion_viva),
                     pieza_detalle["id"])
             except ValueError as error:
                 detalle_foto = {
@@ -15198,11 +28066,14 @@ class Servicio:
                 salida_detalle = finales.get(
                     receta_detalle.get("salida_id")) or {}
                 total_salida = int(
-                    salida_detalle.get("num_filas")
+                    detalle.get("total_salida")
+                    or salida_detalle.get("num_filas")
                     or len(salida_detalle.get("filas") or [])
                     or total)
-                filas_guardadas = len(
-                    salida_detalle.get("filas") or [])
+                filas_guardadas = int(
+                    detalle.get("filas_guardadas")
+                    if detalle.get("filas_guardadas") is not None
+                    else len(salida_detalle.get("filas") or []))
                 acotado = mostradas < total or not completo
                 fuera = (
                     max(total_salida - total, 0) if completo else None)
@@ -15216,9 +28087,9 @@ class Servicio:
                         f"muestra de {_miles(filas_guardadas)} filas "
                         f"de {_miles(total_salida)} filas reales: el "
                         "total real del recorte no se finge. La suma "
-                        "de la medida se calcula sobre las "
-                        f"{_miles(total)} filas filtradas guardadas, "
-                        "no solo sobre la muestra enseñada.")
+                        "de la medida es la de la muestra filtrada "
+                        f"guardada ({_miles(total)} filas de la "
+                        "muestra), no la suma del recorte entero.")
                 elif mostradas < total:
                     declaracion_detalle = (
                         f"El detalle lleva {_miles(mostradas)} de "
@@ -15284,6 +28155,32 @@ class Servicio:
                     + (" (la cifra es la elegida)"
                        if comparacion.get("elegida") else
                        " (la cifra es el resto)"))
+        # Cruce en el archivo (G5 T11): también su pieza origen
+        # sale filtrada, sin los demás valores; en pantalla esa
+        # pieza enseña el reparto completo y eso no viaja. Las
+        # piezas manuales/de banco no se recalculan: se declara.
+        cruce_foto = interaccion.get("cruce")
+        if cruce_foto:
+            columna_cruce = str(
+                cruce_foto.get("columna") or "").replace("_", " ")
+            valor_cruce = cruce_foto.get("etiqueta") or (
+                ", ".join(str(v) for v in
+                          cruce_foto.get("valores") or [])
+                or cruce_foto.get("valor"))
+            recorte.append(
+                "En este archivo el cruce "
+                f"«{columna_cruce} = {valor_cruce}»"
+                + (" (el resto)" if cruce_foto.get("excluir") else "")
+                + " filtra también la pieza de la que nace: sale "
+                "solo con ese valor, sin los demás.")
+            if any(
+                    not ((pieza.get("opciones") or {}).get(
+                        "arranque") or {}).get("rol")
+                    for pieza in definicion_viva.get("piezas") or []):
+                recorte.append(
+                    "Ojo: las piezas manuales o de banco no se "
+                    "recortan con el cruce: salen tal como se ven, "
+                    "con todos sus valores.")
         # Comparación contra foto F4 congelada entera (punto 13):
         # ambas cifras, fecha de la foto y los dos recortes, sin
         # restar recortes distintos como si fueran el mismo.
@@ -15415,6 +28312,96 @@ class Servicio:
             "el título, aunque la pieza no enseñe esas "
             "columnas."
             if es_manual_banco and personales_detectadas else "")
+        # Declaracion por columna de que mando (G1-2/4/5): marca
+        # confirmada, deteccion sin confirmar o marca corrupta;
+        # y marcas sin columna en este panel (renombre, G1-11).
+        detalle_personales = []
+        for decision in decisiones_personales:
+            if not decision["personal"] \
+                    and decision["mando"] == "deteccion":
+                continue
+            # Una entrada por variante visible (P9) y declaración
+            # fiel a la detección (P5): «parecía personal» solo si
+            # la detección lo habría tapado.
+            for variante in decision.get("variantes") \
+                    or [decision["columna"]]:
+                aviso_variante = decision["aviso"]
+                if aviso_variante and variante != decision["columna"]:
+                    aviso_variante = aviso_variante.replace(
+                        f"«{decision['columna']}»", f"«{variante}»", 1)
+                detalle_personales.append({
+                    "columna": variante,
+                    "personal": decision["personal"],
+                    "mando": decision["mando"],
+                    "estado_marca": decision["estado_marca"],
+                    "origen": decision["origen"],
+                    "fecha": decision["fecha"],
+                    "detectada": decision["detectada"],
+                    "renombrada_desde": decision.get(
+                        "renombrada_desde"),
+                    "declaracion": (
+                        aviso_variante
+                        if decision["mando"] == "marca_corrupta"
+                        else f"«{variante}» "
+                        + ("se oculta porque lo confirmaste "
+                           "(marca personal)."
+                           if decision["personal"]
+                           and decision["mando"] == "marca"
+                           else "se oculta por detección de nombre "
+                           "conocido, sin confirmar todavía."
+                           if decision["personal"]
+                           else "se puede enseñar porque lo "
+                           "confirmaste, aunque su nombre parecía "
+                           "personal."
+                           if decision["detectada"]
+                           else "se puede enseñar porque lo "
+                           "confirmaste; su nombre no es de los "
+                           "personales conocidos.")
+                        + (f" La marca sigue al renombre desde "
+                           f"«{decision['renombrada_desde']}»."
+                           if decision.get("renombrada_desde")
+                           else "")),
+                })
+        ensenadas_por_marca = [
+            variante
+            for decision in decisiones_personales
+            if not decision["personal"]
+            and decision["mando"] == "marca"
+            for variante in decision.get("variantes")
+            or [decision["columna"]]]
+        # Vecino F7 (G5 T11/T12): «cliente» puede traer
+        # particulares o empresas; no se oculta por defecto, pero
+        # se declara candidata para marcar antes de entregar.
+        candidatas_personales = [
+            {
+                "columna": variante,
+                "declaracion": (
+                    f"«{variante}» es candidata a personal: puede "
+                    "traer particulares con nombre y apellidos, o "
+                    "empresas. Todavía sale tal cual porque nadie "
+                    "lo ha confirmado; si trae particulares, "
+                    "márcala como personal en Protección y se "
+                    "ocultará al exportar y compartir."),
+            }
+            for decision in decisiones_personales
+            if decision["nombre_normalizado"] in ("cliente", "clientes")
+            and not decision["personal"]
+            and decision["mando"] == "deteccion"
+            for variante in decision.get("variantes")
+            or [decision["columna"]]]
+        # Marcas efectivas, como el listado (P11): la seguida por
+        # renombre presente no deja a la original como «sin
+        # columna» con un aviso contradictorio.
+        marcas_sueltas = marcas_sin_columna(
+            nombres_columnas
+            + [variante for d in decisiones_personales
+               for variante in d.get("variantes")
+               or [d["columna"]]],
+            marcas_proyecto)
+        avisos_marcas = [
+            decision["aviso"] for decision in decisiones_personales
+            if decision["aviso"]] + [
+            suelta["aviso"] for suelta in marcas_sueltas]
         foto = {
             "tipo": "foto_exportacion_panel",
             "version_esquema": 1,
@@ -15452,16 +28439,30 @@ class Servicio:
                               else personales_detectadas),
                 "incluidas": (personales_detectadas
                               if incluir_personales else []),
+                "detalle_por_columna": detalle_personales,
+                "ensenadas_por_marca": ensenadas_por_marca,
+                "candidatas": candidatas_personales,
+                "marcas_sin_columna": marcas_sueltas,
+                "avisos_marcas": avisos_marcas,
                 "criterio": (
-                    "Detección por nombres conocidos declarados "
+                    "La marca de personales confirmada por la "
+                    "persona, por proyecto y nombre de columna, "
+                    "manda sobre la detección en los dos "
+                    "sentidos. Sin marca, detección por nombres "
+                    "conocidos declarados "
                     "(dni/nie/pasaporte, correo/email, "
                     "teléfono/móvil, iban/tarjeta, "
                     "nombre/apellidos de persona, dirección, "
                     "nacimiento y equivalentes en llano), ocultos "
                     "por defecto; incluirlos exige pedirlo "
-                    "expresamente. Un nombre raro no detectado "
-                    "puede no caer en la detección: revísalo "
-                    "antes de entregar el documento."
+                    "expresamente. Un teléfono o un correo escrito "
+                    "dentro de un texto libre se tapa siempre, "
+                    "aunque esa columna no esté marcada, salvo los "
+                    "valores declarados enseñables. Un nombre raro "
+                    "sin marca puede "
+                    "no caer en la detección: confírmalo como "
+                    "personal o revísalo antes de entregar el "
+                    "documento."
                     + sufijo_manual),
                 "declaracion": (
                     "Columnas personales incluidas porque se pidió "
@@ -15473,9 +28474,23 @@ class Servicio:
                     + (", ".join(personales_detectadas)
                        if personales_detectadas else "ninguna")
                     + ". Sus valores no viajan en la foto."
+                    + (" Se pueden enseñar por marca confirmada: "
+                       + ", ".join(ensenadas_por_marca) + "."
+                       if ensenadas_por_marca else "")
+                    + (" Candidatas a personal sin confirmar, que "
+                       "salen tal cual: "
+                       + ", ".join(c["columna"] for c in
+                                   candidatas_personales)
+                       + " (pueden traer particulares; márcalas "
+                       "en Protección si es así)."
+                       if candidatas_personales else "")
                     + sufijo_manual),
             },
             "limites": {
+                # F8 G3: misma declaración de límites que Ayuda y
+                # el aviso en contexto (una sola fuente de verdad).
+                **declaracion_limites(),
+                "salida_limite": interaccion.get("salida_limite"),
                 "detalle_muestra_maxima": 100,
                 "elementos_maximos_por_lista":
                     _MAX_ELEMENTOS_AGREGADO_FOTO,
@@ -15486,19 +28501,33 @@ class Servicio:
                     "las series o listas largas se acotan a "
                     f"{_MAX_ELEMENTOS_AGREGADO_FOTO} elementos por "
                     "lista y la pieza lo declara en su hueco. "
-                    "Nunca se finge que la muestra es el todo."),
+                    "Nunca se finge que la muestra es el todo. "
+                    + declaracion_limites()["texto"]),
             },
             "declaracion_archivo_local": (
                 "Foto para archivo local: no contiene enlaces del "
                 "programa ni exige conectarse a ETLMaster para "
                 "entenderse; nadie se conecta a tu programa."),
         }
-        if not incluir_personales and personales_detectadas:
+        if not incluir_personales:
+            # También sin columnas personales: la red de texto
+            # libre (P12) tapa el teléfono/correo incrustado en
+            # una nota aunque nada más se oculte.
             foto = ocultar_valores_personales(
-                foto, personales_detectadas, valores_personales)
+                foto, personales_detectadas, valores_personales,
+                red_libre=True,
+                valores_ensenables=valores_ensenables)
             # La lista de ocultadas nombra las columnas (eso sí se
-            # declara); la ocultación no debe comérsela.
+            # declara); la ocultación no debe comérsela, ni el
+            # detalle de qué mandó por columna (G1-5).
             foto["personales"]["ocultadas"] = personales_detectadas
+            foto["personales"]["detalle_por_columna"] = \
+                detalle_personales
+            foto["personales"]["ensenadas_por_marca"] = \
+                ensenadas_por_marca
+            foto["personales"]["candidatas"] = candidatas_personales
+            foto["personales"]["marcas_sin_columna"] = marcas_sueltas
+            foto["personales"]["avisos_marcas"] = avisos_marcas
         # Contenido con forma de URL = dato inerte que viaja como
         # texto (P11); procedencia, nombres y declaraciones
         # siguen sin URLs ni rutas, y las rutas se omiten en todo.
@@ -15510,6 +28539,8 @@ class Servicio:
         panel_id: str,
         definicion: Any = None,
         foto_comparada_id: str | None = None,
+        niveles_mapa: Any = None,
+        incluir_personales: bool = False,
     ) -> dict:
         """Qué incluiría la exportación, declarado para la ventana.
 
@@ -15521,16 +28552,57 @@ class Servicio:
         exportación sigue exigiendo las confirmaciones en la
         ventana y en servidor. Preparar no registra nada: el
         registro D8 (G6) solo apunta la exportación completada.
+        Si la persona ya pidió incluir personales, lo preparado
+        declara las incluidas como la foto que se descargará
+        (corrección QA 0.11.182 P6); el resto sale de la foto sin
+        incluir, tapada: preparar declara, no entrega valores.
         """
+        if not isinstance(incluir_personales, bool):
+            raise ValueError(
+                "Incluir personales tiene que venir como sí o no.")
         foto = self.componer_foto_exportacion(
             proyecto_id, panel_id, definicion=definicion,
             confirmar_datos_viejos=True, incluir_personales=False,
-            foto_comparada_id=foto_comparada_id)
+            foto_comparada_id=foto_comparada_id,
+            niveles_mapa=niveles_mapa)
+        personales = foto.get("personales")
+        if incluir_personales:
+            personales = self.componer_foto_exportacion(
+                proyecto_id, panel_id, definicion=definicion,
+                confirmar_datos_viejos=True,
+                incluir_personales=True,
+                foto_comparada_id=foto_comparada_id,
+            niveles_mapa=niveles_mapa).get(
+                    "personales")
         contexto = foto.get("contexto") or {}
         periodo = contexto.get("periodo")
         panel_nombre = (foto.get("panel") or {}).get("nombre") or "Panel"
         titulo = panel_nombre + (f" · {periodo}" if periodo else "")
         detalle = foto.get("detalle") or {}
+        # Cruce (G5 T11): el gráfico origen va sin imagen porque
+        # en pantalla enseña el reparto completo; se avisa antes.
+        cruce_prep = (contexto.get("interaccion") or {}).get(
+            "cruce") or {}
+        pieza_origen = next(
+            (p for p in foto.get("piezas") or []
+             if p.get("id") == cruce_prep.get("pieza_id")), None)
+        receta_origen = (pieza_origen or {}).get("receta") or {}
+        grafico_cruce = (
+            "El gráfico «"
+            + str((pieza_origen or {}).get("titulo") or "del cruce")
+            + "» irá sin imagen en PDF, PNG y HTML: en pantalla "
+            "enseña el reparto completo sin el cruce puesto, y la "
+            "imagen enseñaría los demás valores. En el archivo "
+            "van sus cifras exactas ya filtradas al cruce, en la "
+            "leyenda."
+            if pieza_origen is not None
+            and pieza_origen.get("tipo") == "grafico"
+            and receta_origen.get("rol") != "geo"
+            and receta_origen.get("subtipo") != "mapa"
+            and (not receta_origen.get("columna")
+                 or receta_origen.get("columna")
+                 == cruce_prep.get("columna"))
+            else None)
         return {
             "proyecto": foto.get("proyecto"),
             "panel": foto.get("panel"),
@@ -15562,7 +28634,7 @@ class Servicio:
                 for salida in foto.get("salidas") or []
             ],
             "avisos_datos": foto.get("avisos_datos") or [],
-            "personales": foto.get("personales"),
+            "personales": personales,
             "detalle": {
                 "total_filas": detalle.get("total_filas"),
                 "mostradas": detalle.get("mostradas"),
@@ -15602,6 +28674,7 @@ class Servicio:
                     "actividad del proyecto (formato, panel, "
                     "recorte y personales incluidos sí o no, "
                     "sin valores personales)."),
+                "grafico_cruce": grafico_cruce,
             },
         }
 
@@ -15830,13 +28903,29 @@ class Servicio:
         for nodo in nodos:
             self._nombres_y_filas_conocidos(
                 nodo.parametros or {}, nombres, filas)
-        columnas = columnas_personales(list(nombres))
+        # Marca confirmada manda sobre la detección también en la
+        # siembra del proyecto entero (F7 G1); valores casados por
+        # nombre normalizado, como la marca.
+        efectivas = self._columnas_personales_efectivas(
+            proyecto_id, list(nombres))
+        columnas = [nombre for nombre in nombres
+                    if nombre in efectivas]
+        por_normalizado = {
+            normalizar_nombre_columna(columna): columna
+            for columna in columnas}
         valores: dict[str, set[str]] = {
             columna: set() for columna in columnas}
-        for fila in filas:
-            for columna in columnas:
-                valor = fila.get(columna)
-                if valor is not None and str(valor).strip():
+        # Corrección 2 F8 G1: norma cacheada por clave distinta;
+        # sin columnas personales conocidas no se recorre nada.
+        columnas_clave: dict[Any, str | None] = {}
+        for fila in filas if columnas else []:
+            for clave, valor in fila.items():
+                if clave not in columnas_clave:
+                    columnas_clave[clave] = por_normalizado.get(
+                        normalizar_nombre_columna(clave))
+                columna = columnas_clave[clave]
+                if columna is not None and valor is not None \
+                        and str(valor).strip():
                     valores[columna].add(str(valor).strip())
         return columnas, valores
 
@@ -15875,24 +28964,38 @@ class Servicio:
         finales = (
             self._salidas_finales_para_arranque(proyecto_id)
             if salida_ids else [])
-        for fila in filas_extra or []:
+        # Casado por nombre normalizado, como la marca (F7 G1):
+        # «Telefono contacto» confirmado tapa los valores de
+        # telefono_contacto en titulo, nombre y registro.
+        normas = {normalizar_nombre_columna(columna)
+                  for columna in columnas}
+
+        # Corrección 2 F8 G1: norma cacheada por clave distinta.
+        normas_clave: dict[Any, str] = {}
+
+        def _valores_fila(fila: Any):
             if isinstance(fila, dict):
-                for columna in columnas:
-                    yield fila.get(columna)
+                for clave, valor in fila.items():
+                    norma = normas_clave.get(clave)
+                    if norma is None:
+                        norma = normalizar_nombre_columna(clave)
+                        normas_clave[clave] = norma
+                    if norma in normas:
+                        yield valor
+
+        for fila in filas_extra or []:
+            yield from _valores_fila(fila)
         for salida in finales:
             if salida.get("id") not in salida_ids:
                 continue
             for fila in salida.get("filas") or []:
-                for columna in columnas:
-                    yield fila.get(columna)
+                yield from _valores_fila(fila)
         for pieza in definicion_viva.get("piezas") or []:
             if not isinstance(pieza, dict):
                 continue
             for fila in (pieza.get("datos") or {}).get(
                     "filas") or []:
-                if isinstance(fila, dict):
-                    for columna in columnas:
-                        yield fila.get(columna)
+                yield from _valores_fila(fila)
         if self._es_panel_manual_banco(definicion_viva):
             # Manual/banco: la foto lista las columnas conocidas
             # del proyecto; sus valores tapan título, nombre
@@ -15900,9 +29003,8 @@ class Servicio:
             _columnas, valores_proyecto = \
                 self._personales_conocidos_proyecto(
                     proyecto_id, definicion_viva)
-            pedidas = {columna.casefold() for columna in columnas}
             for columna, valores in valores_proyecto.items():
-                if columna.casefold() in pedidas:
+                if normalizar_nombre_columna(columna) in normas:
                     yield from valores
 
     def _titulo_documento_tapado(
@@ -15913,6 +29015,7 @@ class Servicio:
         ocultadas: list[str],
         incluir_personales: bool,
         filas_extra: Any = (),
+        ensenadas: Any = (),
     ) -> str:
         """Título del documento sin desnudar personales (F5 G2-G5).
 
@@ -15928,13 +29031,23 @@ class Servicio:
         llega a los escritores y al nombre de archivo.
         """
         titulo_documento = titulo.strip()
-        if not ocultadas or incluir_personales:
+        if incluir_personales:
             return titulo_documento
+        # Red de texto libre también sin columnas personales
+        # (P12): un teléfono tecleado en el título se tapa por
+        # forma, salvo valor declarado enseñable.
         return tapar_valores_personales_en_texto(
             titulo_documento, ocultadas,
             self._valores_personales_panel(
                 proyecto_id, definicion_viva, ocultadas,
-                filas_extra=filas_extra))
+                filas_extra=filas_extra),
+            red_libre=True,
+            valores_ensenables={
+                str(valor).strip()
+                for valor in self._valores_personales_panel(
+                    proyecto_id, definicion_viva, list(ensenadas),
+                    filas_extra=filas_extra)
+                if valor is not None and str(valor).strip()})
 
     def _textos_seguros_compartir(
         self,
@@ -15964,12 +29077,23 @@ class Servicio:
                 filas_extra=filas_extra)
             if valor is not None and str(valor).strip()
         } if columnas else set()
+        ensenadas = list(personales.get("ensenadas_por_marca")
+                         or [])
+        valores_ensenables = {
+            str(valor).strip()
+            for valor in self._valores_personales_panel(
+                proyecto_id, definicion_viva, ensenadas,
+                filas_extra=filas_extra)
+            if valor is not None and str(valor).strip()
+        } if ensenadas else set()
 
         def seguro(texto: Any) -> str:
             limpio = str(texto or "")
-            if columnas:
-                limpio = tapar_valores_personales_en_texto(
-                    limpio, columnas, valores)
+            # Nombre y registro nunca llevan valores (P12): red
+            # de texto libre aunque no haya columnas personales.
+            limpio = tapar_valores_personales_en_texto(
+                limpio, columnas, valores, red_libre=True,
+                valores_ensenables=valores_ensenables)
             return str(sin_enlaces_ni_rutas(limpio))
 
         contexto = foto.get("contexto") or {}
@@ -16021,6 +29145,7 @@ class Servicio:
         formato: str = "pdf",
         incluir_personales: bool = False,
         foto_comparada_id: str | None = None,
+        niveles_mapa: Any = None,
     ) -> dict:
         """Nombre previsto fiel, compuesto en servidor (F5 G6).
 
@@ -16061,7 +29186,8 @@ class Servicio:
             proyecto_id, panel_id, definicion=definicion,
             confirmar_datos_viejos=True,
             incluir_personales=incluir_personales,
-            foto_comparada_id=foto_comparada_id)
+            foto_comparada_id=foto_comparada_id,
+            niveles_mapa=niveles_mapa)
         definicion_viva = deepcopy(
             definicion if definicion is not None else
             self._panel_o_error(proyecto_id, panel_id)["definicion"])
@@ -16069,7 +29195,9 @@ class Servicio:
             "ocultadas") or [])
         titulo_documento = self._titulo_documento_tapado(
             proyecto_id, definicion_viva, titulo, ocultadas,
-            incluir_personales)
+            incluir_personales,
+            ensenadas=(foto.get("personales") or {}).get(
+                "ensenadas_por_marca") or [])
         textos = self._textos_seguros_compartir(
             proyecto_id, definicion_viva, foto, titulo_documento)
         return {
@@ -16144,9 +29272,10 @@ class Servicio:
         si los hay, personales incluidos sí o no con las
         columnas y datos viejos confirmados si los había. Sin
         valores personales, sin enlaces ni rutas. Si guardar
-        la línea falla, la excepción sube y no se entrega un
-        archivo sin rastro: el llamador registra antes de
-        devolver el contenido.
+        la línea falla por falta de espacio, el archivo ya
+        generado se entrega igual y el fallo de registro se
+        declara al listar (G2-14 manda sobre la regla F5 D8 en
+        este caso); otro error sigue subiendo.
         """
         etiqueta = {
             "pdf": "PDF", "png": "imagen PNG", "html": "HTML",
@@ -16195,8 +29324,27 @@ class Servicio:
             momento = self._ahora()
         if momento.tzinfo is None:
             momento = momento.replace(tzinfo=UTC)
-        self.repo.registrar_actividad(
-            proyecto_id, texto, momento)
+        # G2-14: con actividad y registro llenos la exportación
+        # no se pierde; el fallo se declara al listar.
+        self._actividad_segura(proyecto_id, texto, momento)
+        # F7 G2: la misma exportación, firmada en el registro
+        # (formato, panel, archivo y personales sí/no, sin
+        # valores). La línea D8 ya quedó guardada: si el hecho
+        # del registro falla, el archivo no se pierde y el fallo
+        # se declara al listar el registro (G2-14). Cancelada no
+        # llega aquí: no registra hecho completado (G2-3).
+        self._hecho_registro_seguro(
+            "exportacion", texto, proyecto_id=proyecto_id,
+            panel_id=(foto.get("panel") or {}).get("id"),
+            fecha=momento,
+            detalle={
+                "formato": formato,
+                "panel": textos["panel"],
+                "archivo": nombre_registro,
+                "personales_incluidos": bool(textos["incluidas"]),
+                "columnas_personales": (
+                    textos["incluidas"] or textos["ocultadas"]),
+            })
         return texto
 
     def exportar_panel_datos(
@@ -16209,6 +29357,7 @@ class Servicio:
         confirmar_datos_viejos: bool = False,
         incluir_personales: bool = False,
         foto_comparada_id: str | None = None,
+        niveles_mapa: Any = None,
         cancelado: Callable[[], bool] | None = None,
     ) -> tuple[bytes, str, str]:
         """Datos CSV/Excel del detalle visible (F5 G5, D3 A).
@@ -16221,8 +29370,9 @@ class Servicio:
         fuera y valores tapados en las demás celdas); incluirlos
         exige pedirlo expresamente. Al completar, registra la
         exportación en la actividad del proyecto (G6/D8) sin
-        valores personales; si el registro falla, no se
-        entrega el archivo.
+        valores personales; si el registro falla por falta
+        de espacio, el archivo se entrega igual y el fallo se
+        declara al listar el registro (G2-14).
         """
         if formato_datos not in ("csv", "xlsx"):
             raise ValueError(
@@ -16243,7 +29393,8 @@ class Servicio:
             proyecto_id, panel_id, definicion=definicion,
             confirmar_datos_viejos=confirmar_datos_viejos,
             incluir_personales=incluir_personales,
-            foto_comparada_id=foto_comparada_id)
+            foto_comparada_id=foto_comparada_id,
+            niveles_mapa=niveles_mapa)
         detalle_foto = foto.get("detalle") or {}
         if detalle_foto.get("total_filas") is None \
                 or not detalle_foto.get("pieza_id"):
@@ -16262,7 +29413,8 @@ class Servicio:
             definicion_viva = deepcopy(definicion)
         try:
             completo_detalle = self.detalle_interaccion_dashboard(
-                proyecto_id, definicion_viva,
+                proyecto_id,
+                self._definicion_para_exportar(definicion_viva),
                 detalle_foto["pieza_id"], limite=LIMITE_FILAS_DATOS)
         except ValueError as error:
             raise ValueError(
@@ -16299,16 +29451,33 @@ class Servicio:
                 suma_exportada = sum(valores_medida)
         titulo_documento = self._titulo_documento_tapado(
             proyecto_id, definicion_viva, titulo, ocultadas,
-            incluir_personales, filas_extra=filas)
-        if ocultadas and not incluir_personales:
+            incluir_personales, filas_extra=filas,
+            ensenadas=(foto.get("personales") or {}).get(
+                "ensenadas_por_marca") or [])
+        if not incluir_personales:
+            # Corrección 2 F8 G1: con lista vacía el conjunto es
+            # vacío sin recorrer las filas exportadas.
             valores_personales = {
                 str(fila.get(columna)).strip()
                 for fila in filas for columna in ocultadas
                 if fila.get(columna) is not None
-                and str(fila.get(columna)).strip()}
+                and str(fila.get(columna)).strip()} \
+                if ocultadas else set()
+            ensenadas = list((foto.get("personales") or {}).get(
+                "ensenadas_por_marca") or [])
+            valores_ensenables = {
+                str(fila.get(columna)).strip()
+                for fila in filas for columna in ensenadas
+                if fila.get(columna) is not None
+                and str(fila.get(columna)).strip()} \
+                if ensenadas else set()
+            # Red de texto libre en las filas (P12): el teléfono
+            # en observaciones no sale en CSV/Excel aunque su
+            # columna no esté marcada ni haya ocultadas.
             filas = ocultar_valores_personales(
                 [dict(fila) for fila in filas],
-                ocultadas, valores_personales)
+                ocultadas, valores_personales, red_libre=True,
+                valores_ensenables=valores_ensenables)
             columnas = [
                 columna
                 for columna in completo_detalle.get("columnas") or []
@@ -16363,6 +29532,7 @@ class Servicio:
         confirmar_datos_viejos: bool = False,
         incluir_personales: bool = False,
         foto_comparada_id: str | None = None,
+        niveles_mapa: Any = None,
         imagenes: Any = None,
         cancelado: Callable[[], bool] | None = None,
     ) -> tuple[bytes, str, str]:
@@ -16372,7 +29542,8 @@ class Servicio:
             titulo=titulo,
             confirmar_datos_viejos=confirmar_datos_viejos,
             incluir_personales=incluir_personales,
-            foto_comparada_id=foto_comparada_id, imagenes=imagenes,
+            foto_comparada_id=foto_comparada_id,
+            niveles_mapa=niveles_mapa, imagenes=imagenes,
             cancelado=cancelado)
 
     def exportar_panel_png(
@@ -16384,6 +29555,7 @@ class Servicio:
         confirmar_datos_viejos: bool = False,
         incluir_personales: bool = False,
         foto_comparada_id: str | None = None,
+        niveles_mapa: Any = None,
         imagenes: Any = None,
         cancelado: Callable[[], bool] | None = None,
     ) -> tuple[bytes, str, str]:
@@ -16401,7 +29573,8 @@ class Servicio:
             titulo=titulo,
             confirmar_datos_viejos=confirmar_datos_viejos,
             incluir_personales=incluir_personales,
-            foto_comparada_id=foto_comparada_id, imagenes=imagenes,
+            foto_comparada_id=foto_comparada_id,
+            niveles_mapa=niveles_mapa, imagenes=imagenes,
             cancelado=cancelado)
 
     def exportar_panel_html(
@@ -16413,6 +29586,7 @@ class Servicio:
         confirmar_datos_viejos: bool = False,
         incluir_personales: bool = False,
         foto_comparada_id: str | None = None,
+        niveles_mapa: Any = None,
         imagenes: Any = None,
         cancelado: Callable[[], bool] | None = None,
     ) -> tuple[bytes, str, str]:
@@ -16430,7 +29604,8 @@ class Servicio:
             titulo=titulo,
             confirmar_datos_viejos=confirmar_datos_viejos,
             incluir_personales=incluir_personales,
-            foto_comparada_id=foto_comparada_id, imagenes=imagenes,
+            foto_comparada_id=foto_comparada_id,
+            niveles_mapa=niveles_mapa, imagenes=imagenes,
             cancelado=cancelado)
 
     def _exportar_panel_documento(
@@ -16443,6 +29618,7 @@ class Servicio:
         confirmar_datos_viejos: bool = False,
         incluir_personales: bool = False,
         foto_comparada_id: str | None = None,
+        niveles_mapa: Any = None,
         imagenes: Any = None,
         cancelado: Callable[[], bool] | None = None,
     ) -> tuple[bytes, str, str]:
@@ -16456,8 +29632,9 @@ class Servicio:
         declara en su hueco: los píxeles no tapan personales que
         la foto sí tapa en texto. Al completar, registra la
         exportación en la actividad del proyecto (G6/D8) sin
-        valores personales; si el registro falla, no se
-        entrega el archivo.
+        valores personales; si el registro falla por falta
+        de espacio, el archivo se entrega igual y el fallo se
+        declara al listar el registro (G2-14).
         """
         nombre_formato = {"pdf": "el PDF", "png": "la imagen PNG",
                           "html": "el HTML"}[formato]
@@ -16474,7 +29651,8 @@ class Servicio:
             proyecto_id, panel_id, definicion=definicion,
             confirmar_datos_viejos=confirmar_datos_viejos,
             incluir_personales=incluir_personales,
-            foto_comparada_id=foto_comparada_id)
+            foto_comparada_id=foto_comparada_id,
+            niveles_mapa=niveles_mapa)
         piezas_por_id = {pieza["id"]: pieza
                          for pieza in foto.get("piezas") or []}
         ocultadas = set((foto.get("personales") or {}).get(
@@ -16510,6 +29688,21 @@ class Servicio:
                     or con_marcador_manual):
                 descartadas.add(pieza_id)
                 continue
+            # Cruce (G5 T11): en pantalla la pieza origen enseña
+            # el reparto completo; sus píxeles filtrarían los
+            # demás valores aunque las cifras ya van filtradas.
+            # Imagen fuera y declarada; geo/mapa y origen que
+            # cambió de columna ya van filtrados en pantalla.
+            cruce_img = ((foto.get("contexto") or {}).get(
+                "interaccion") or {}).get("cruce") or {}
+            if (cruce_img.get("pieza_id") == pieza_id
+                    and receta.get("rol") != "geo"
+                    and receta.get("subtipo") != "mapa"
+                    and (not receta.get("columna")
+                         or receta.get("columna")
+                         == cruce_img.get("columna"))):
+                descartadas.add(pieza_id)
+                continue
             crudo = entrada.get("png_base64") or ""
             if not isinstance(crudo, str) \
                     or len(crudo) > 3_400_000:
@@ -16538,7 +29731,9 @@ class Servicio:
             self._panel_o_error(proyecto_id, panel_id)["definicion"])
         titulo_documento = self._titulo_documento_tapado(
             proyecto_id, definicion_viva, titulo,
-            sorted(ocultadas), incluir_personales)
+            sorted(ocultadas), incluir_personales,
+            ensenadas=(foto.get("personales") or {}).get(
+                "ensenadas_por_marca") or [])
         self._puerta_cancelacion_exportar(cancelado)
         if formato == "pdf":
             contenido = escribir_pdf_panel(
@@ -16715,6 +29910,289 @@ class Servicio:
         }
 
 
+    # Tope de la caché por huella (F8 G1): ver __init__.
+    _MAX_FILAS_CACHE_DASHBOARD = 250_000
+    _MAX_SALIDAS_CACHE_DASHBOARD = 4
+
+    def _cache_dashboard_obtener(
+            self, proyecto_id: str, salida_id: str,
+            huella: str | None) -> dict | None:
+        if not huella:
+            return None
+        clave = (proyecto_id, salida_id, huella)
+        with self._cerrojo_cache_dashboard:
+            entrada = self._cache_salidas_dashboard.pop(clave, None)
+            if entrada is not None:
+                # LRU: la recién usada es la última en salir.
+                self._cache_salidas_dashboard[clave] = entrada
+            return entrada
+
+    def _cache_dashboard_guardar(
+            self, proyecto_id: str, salida_id: str,
+            huella: str | None, filas: list) -> dict | None:
+        if not huella or len(filas) > self._MAX_FILAS_CACHE_DASHBOARD:
+            return None
+        clave = (proyecto_id, salida_id, huella)
+        with self._cerrojo_cache_dashboard:
+            entrada = self._cache_salidas_dashboard.pop(clave, None)
+            if entrada is None:
+                entrada = {"filas": filas, "perfil": None,
+                           "cache_parseo": None}
+            self._cache_salidas_dashboard[clave] = entrada
+            while (
+                len(self._cache_salidas_dashboard)
+                > self._MAX_SALIDAS_CACHE_DASHBOARD
+                or sum(len(e["filas"]) for e in
+                       self._cache_salidas_dashboard.values())
+                > self._MAX_FILAS_CACHE_DASHBOARD
+            ):
+                # Sale la menos reciente; nunca la que se acaba de
+                # guardar (es la última y cabe por sí sola).
+                self._cache_salidas_dashboard.pop(
+                    next(iter(self._cache_salidas_dashboard)))
+            return entrada
+
+    def _perfil_de_salida(self, salida: dict) -> dict:
+        """Perfil de la salida, reutilizado si la huella no cambió.
+
+        La salida de ``_salidas_finales_para_arranque`` lleva la
+        huella interna del resultado guardado; sin huella (salidas
+        compuestas en pruebas u otros caminos) se perfila como
+        siempre. Al reutilizar se refresca lo volátil (nombre,
+        estado, fuentes, retención) para no congelar la frescura.
+        """
+        entrada = salida.get("_cache_dashboard")
+        if (
+            entrada is not None
+            and entrada.get("perfil") is not None
+            # Columnas o descartes por columna distintos reperfilan:
+            # el perfil declara sanas/rotas desde ahí (D10 F2).
+            and entrada.get("columnas") == salida.get("columnas")
+            and entrada.get("columnas_con_descartes")
+            == salida.get("columnas_con_descartes")
+        ):
+            return reutilizar_perfil(
+                entrada["perfil"], salida, entrada.get("cache_parseo"))
+        perfil = perfilar_salida(salida)
+        if entrada is not None:
+            entrada["perfil"] = perfil
+            entrada["cache_parseo"] = cache_de_perfil(perfil)
+            entrada["columnas"] = deepcopy(salida.get("columnas"))
+            entrada["columnas_con_descartes"] = dict(
+                salida.get("columnas_con_descartes") or {})
+        return perfil
+
+    def _con_salida_limite(self, salida: dict, perfil: dict,
+                           modo: str | None,
+                           origen: str | None = None):
+        """Salida D4 efectiva con su perfil y declaración (G3).
+
+        Sin elección por encima manda la muestra guardada declarada
+        (matriz p.3); «seguir» solo hasta el tope seguro y por
+        encima cae a muestra diciendo por qué (p.7), nunca calcula
+        entero en silencio. Agregar una salida que no se cargó
+        entera (> tope seguro) recorre la BD en flujo UNA vez por
+        resultado guardado: el agregado se cachea y lo comparten
+        piezas y recargas (corrección 4 D-1). Al volver dentro del
+        límite la elección de la banda caduca y restaura enteras
+        (p.15); la muestra de espera G2 sigue con su origen.
+        """
+        total = int(salida.get("num_filas") or len(salida.get("filas") or []))
+        aviso = (texto_aviso_limite(total, modo)
+                 if supera_limite_filas(total) else None)
+        efectivo = modo_efectivo_limite(total, modo, origen)
+        if efectivo == "agregar" and salida.get("_resultado_id"):
+            claves, medidas = claves_y_medidas_agregar(perfil)
+            clave_cache = (
+                salida["_resultado_id"], total, perfil.get("temporal"),
+                tuple(claves), tuple(medidas),
+                tuple(c["nombre"]
+                      for c in salida.get("columnas") or []))
+            # El cerrojo cubre la pasada: dos peticiones a la vez
+            # no recorren el millón dos veces; la segunda entra ya
+            # con el agregado cacheado.
+            with self._cerrojo_agregado_limite:
+                guardado = self._cache_agregado_limite.pop(
+                    clave_cache, None)
+                if guardado is not None:
+                    self._cache_agregado_limite[clave_cache] = guardado
+                    filas_agregadas, declaracion = guardado
+                    salida2 = {
+                        **salida,
+                        "filas": filas_agregadas,
+                        "num_filas": len(filas_agregadas),
+                        "completo": True,
+                        "_limite_modo": "agregar",
+                        "_total_real": total,
+                        "_muestra_cargada": False,
+                    }
+                else:
+                    filas_iter = None
+                    if salida.get("_muestra_cargada"):
+                        filas_iter = \
+                            self.repo.iterar_filas_de_resultado(
+                                salida["_resultado_id"])
+                    salida2, declaracion, _aviso = \
+                        aplicar_salida_limite(
+                            salida, perfil, modo,
+                            filas_iter=filas_iter, origen=origen)
+                    self._cache_agregado_limite[clave_cache] = (
+                        salida2["filas"], declaracion)
+                    while len(self._cache_agregado_limite) > 4:
+                        self._cache_agregado_limite.pop(
+                            next(iter(self._cache_agregado_limite)))
+        else:
+            salida2, declaracion, _aviso = aplicar_salida_limite(
+                salida, perfil, modo, origen=origen)
+        if declaracion is None:
+            return salida, perfil, None, aviso
+        perfil2 = perfilar_salida(salida2)
+        for clave in ("nombre", "salida_id", "estado_datos",
+                      "fuentes_alimentadoras", "retencion_cargas"):
+            if clave in perfil:
+                perfil2[clave] = perfil[clave]
+        perfil2["limite_modo"] = efectivo
+        perfil2["limite_total_real"] = total
+        if efectivo == "agregar":
+            # La banda y la procedencia hablan del total real, no
+            # del número de grupos; el conteo de la pieza sí cuenta
+            # grupos porque calcula sobre las filas agregadas.
+            perfil2["num_filas"] = total
+        return salida2, perfil2, declaracion, aviso
+
+    @staticmethod
+    def _declarar_limite_en_datos(datos: dict, declaracion: str | None,
+                                  aviso: str | None, modo: str | None):
+        """La declaración de límite acompaña a la cifra (G3 p.5/p.6)."""
+        if declaracion:
+            datos["avisos"] = [*(datos.get("avisos") or []), declaracion]
+            datos.setdefault("extras", {})["limite"] = {
+                "salida": modo, "declaracion": declaracion}
+        elif aviso:
+            datos.setdefault("extras", {})["limite"] = {
+                "salida": modo, "aviso": aviso}
+        return datos
+
+    def _calcular_pieza_compartido(
+            self, cache_local: dict, pieza: dict, salida: dict,
+            perfil: dict, seleccion: Any,
+            filtros_extra: list[dict] | None = None,
+            comparacion: dict | None = None) -> dict:
+        """Cálculo de pieza sin repetir lo idéntico.
+
+        F8 G1 corrección (60 piezas): piezas con la misma salida,
+        opciones/receta, periodo, filtros y comparación dan los
+        mismos datos; se calcula una vez y cada pieza recibe su
+        copia (mutar una no toca otra). Corrección 5 G3 p.9: con
+        resultado guardado también se comparte entre peticiones
+        (las tandas de un panel de 60 no recalculan el mismo
+        indicador seis veces); la clave lleva el id del resultado,
+        así que datos nuevos son resultado nuevo y ninguna cifra
+        vieja sobrevive (G1 p.12).
+        """
+        # Corrección 6 F8 G4 p.6: la procedencia/frescura de la
+        # pieza es volátil (llegada, cadencia vencida, estado) y
+        # la clave no la llevaba: al vencer la cadencia, la
+        # cabecera decía fuente tarde y la tabla exacta seguía
+        # enseñando la procedencia cacheada («llegó hoy», «al
+        # día»). Lo volátil entra en la clave; sin cambios de
+        # frescura la caché acierta igual que antes.
+        estado_datos = perfil.get("estado_datos") or {}
+        fuentes_clave = perfil.get("fuentes_alimentadoras")
+        if not isinstance(fuentes_clave, list):
+            fuentes_clave = salida.get("fuentes_alimentadoras") or []
+        ahora_clave = datetime.now(UTC)
+
+        def _tarde_clave(fuente: dict) -> bool:
+            cadencia = fuente.get("cadencia_dias")
+            llegada_txt = fuente.get("llegada_en")
+            if (not isinstance(cadencia, int)
+                    or isinstance(cadencia, bool)
+                    or not 1 <= cadencia <= 365
+                    or fuente.get("origen") == "foto"
+                    or not llegada_txt):
+                return False
+            try:
+                llegada = datetime.fromisoformat(
+                    str(llegada_txt).replace("Z", "+00:00"))
+            except ValueError:
+                return False
+            if llegada.tzinfo is None:
+                llegada = llegada.replace(tzinfo=UTC)
+            # Tarde como en _resumen_llegada: pasó la cadencia
+            # sin carga nueva (en el límite exacto aún no).
+            return ahora_clave > llegada + timedelta(days=cadencia)
+
+        frescura_clave = (
+            estado_datos.get("codigo"),
+            estado_datos.get("etiqueta"),
+            estado_datos.get("ejecutado_en"),
+            estado_datos.get("solo_recarga_identica"),
+            tuple(
+                (f.get("nombre"), f.get("origen"),
+                 f.get("llegada_en"), f.get("cadencia_dias"),
+                 bool(f.get("recarga_identica")),
+                 _tarde_clave(f))
+                for f in fuentes_clave if isinstance(f, dict)),
+        )
+        clave = (
+            salida.get("id"),
+            salida.get("_limite_modo"),
+            salida.get("num_filas"),
+            frescura_clave,
+            json.dumps(pieza.get("opciones") or {}, sort_keys=True,
+                       default=str),
+            pieza.get("tipo"),
+            json.dumps(seleccion, sort_keys=True, default=str),
+            json.dumps(filtros_extra or [], sort_keys=True,
+                       default=str),
+            json.dumps(comparacion, sort_keys=True, default=str),
+        )
+        datos = cache_local.get(clave)
+        clave_global = None
+        if datos is None and salida.get("_resultado_id"):
+            clave_global = (salida.get("_resultado_id"), *clave)
+            # Vuelo único: si otra tanda ya calcula esta misma
+            # pieza, se espera su resultado en vez de recalcular
+            # sobre las mismas 100.000 filas en paralelo.
+            while datos is None:
+                with self._cerrojo_cache_dashboard:
+                    datos = self._cache_piezas_dashboard.get(
+                        clave_global)
+                    if datos is not None:
+                        break
+                    espera = self._piezas_en_calculo.get(clave_global)
+                    if espera is None:
+                        espera = threading.Event()
+                        self._piezas_en_calculo[clave_global] = espera
+                        break
+                espera.wait()
+            if datos is None:
+                try:
+                    datos = calcular_pieza_arranque(
+                        pieza, salida, perfil, seleccion,
+                        filtros_extra=filtros_extra,
+                        comparacion=comparacion)
+                except BaseException:
+                    with self._cerrojo_cache_dashboard:
+                        self._piezas_en_calculo.pop(clave_global, None)
+                    espera.set()
+                    raise
+                with self._cerrojo_cache_dashboard:
+                    if len(self._cache_piezas_dashboard) >= 256:
+                        self._cache_piezas_dashboard.clear()
+                    self._cache_piezas_dashboard[clave_global] = datos
+                    self._piezas_en_calculo.pop(clave_global, None)
+                espera.set()
+        if datos is None:
+            datos = calcular_pieza_arranque(
+                pieza, salida, perfil, seleccion,
+                filtros_extra=filtros_extra, comparacion=comparacion)
+        cache_local[clave] = datos
+        # Siempre copia: quien rellena puede añadir avisos a los
+        # datos de una pieza sin contaminar a sus duplicadas.
+        return deepcopy(datos)
+
     def _salidas_finales_para_arranque(self, proyecto_id: str) -> list[dict]:
         """Salidas finales con sus filas guardadas, sin ejecutar nada.
 
@@ -16833,6 +30311,16 @@ class Servicio:
                                 str((fuente.detalle or {}).get("tabla") or "")
                                 if fuente.origen == "base_datos" else ""
                             ),
+                            # Access puede llevar contraseña o no:
+                            # vacía vale y se intenta leer igual.
+                            "contrasena_opcional": bool(
+                                fuente.origen == "base_datos"
+                                and str((fuente.detalle or {}).get(
+                                    "tipo") or "") == "access"),
+                            # G4.1: con llave guardada no se pide
+                            # contraseña al actualizar; sin valor.
+                            "llave_guardada": (
+                                self._llave_marcada_guardada(fuente)),
                             "recarga_identica": bool(
                                 llegada
                                 and (fuente.detalle or {}).get(
@@ -16960,7 +30448,41 @@ class Servicio:
         finales = []
         for salida in salidas:
             guardado = completados.get(salida.nodo_id)
-            if guardado is not None and not guardado.filas:
+            # F8 G1 corrección: con la misma huella, las filas ya
+            # están en memoria y no se recargan de la base en cada
+            # petición; nadie muta estas filas (el productor solo
+            # lee), y lo volátil se compone de nuevo abajo.
+            entrada_cache = (
+                self._cache_dashboard_obtener(
+                    proyecto_id, salida.id, guardado.huella)
+                if guardado is not None else None
+            )
+            filas_cacheadas = (
+                entrada_cache["filas"] if entrada_cache else None)
+            # F8 G3 corrección p.7: por encima del tope seguro la
+            # salida NO se carga entera para mirar el panel (a
+            # 1.000.001 eso tumbó el servidor): viaja solo la
+            # muestra guardada declarada por índices; agregar la
+            # recorrerá en flujo y seguir no se ofrece.
+            muestra_cargada = bool(
+                guardado is not None and guardado.completo
+                and guardado.filas_salida > FILAS_SEGUIR_SEGURO)
+            filas_muestra = None
+            if muestra_cargada:
+                if guardado.filas:
+                    filas_muestra = [
+                        dict(guardado.filas[i]) for i in
+                        indices_muestra_repartida(
+                            len(guardado.filas), FILAS_MUESTRA_PANEL)]
+                else:
+                    filas_muestra = self.repo.filas_de_resultado_muestra(
+                        guardado.id,
+                        indices_muestra_repartida(
+                            guardado.filas_salida, FILAS_MUESTRA_PANEL))
+                entrada_cache = None
+                filas_cacheadas = None
+            elif guardado is not None and not guardado.filas \
+                    and filas_cacheadas is None:
                 # Las filas se cargan bajo demanda: solo las de las
                 # salidas finales, no las de cada paso del flujo.
                 con_filas = self.repo.resultado_por_huella(
@@ -16971,12 +30493,27 @@ class Servicio:
             estado = vigencia.get(salida.nodo_id, _estado_datos("sin_ejecutar"))
             alimentadoras = _alimentadoras(salida.nodo_id)
             columnas = tuple(guardado.columnas) if guardado else tuple(salida.esquema)
+            if filas_muestra is not None:
+                filas_salida = filas_muestra
+            elif filas_cacheadas is not None:
+                filas_salida = filas_cacheadas
+            elif guardado:
+                filas_salida = [dict(fila) for fila in guardado.filas]
+                entrada_cache = self._cache_dashboard_guardar(
+                    proyecto_id, salida.id, guardado.huella,
+                    filas_salida)
+            else:
+                filas_salida = []
             finales.append(
                 {
                     "id": salida.id,
                     "nombre": visibles[salida.id],
                     "columnas": _columnas_a_dicts(columnas),
-                    "filas": [dict(fila) for fila in guardado.filas] if guardado else [],
+                    "filas": filas_salida,
+                    # Interno: entrada de caché por huella para
+                    # reutilizar el perfil; no viaja en el payload
+                    # (las finales solo viven dentro del servicio).
+                    "_cache_dashboard": entrada_cache,
                     "num_filas": guardado.filas_salida if guardado else 0,
                     # Entrada y descartadas de verdad: las apartadas
                     # por error antes de llegar también cuentan, o el
@@ -17000,7 +30537,11 @@ class Servicio:
                         else 0
                     ),
                     "columnas_con_descartes": dict(columnas_con_descartes),
-                    "completo": bool(guardado.completo) if guardado else False,
+                    "completo": (bool(guardado.completo)
+                                 and not muestra_cargada) if guardado
+                    else False,
+                    "_muestra_cargada": muestra_cargada,
+                    "_resultado_id": guardado.id if guardado else None,
                     "estado_datos": {
                         **{
                             clave: estado[clave]
@@ -17017,7 +30558,8 @@ class Servicio:
             )
         return finales
 
-    def _arranque_dashboard(self, proyecto_id: str, salida_id: str | None = None) -> dict:
+    def _arranque_dashboard(self, proyecto_id: str, salida_id: str | None = None,
+                            sin_cifras: bool = False) -> dict:
         """Arranque dinámico (F2) desde una salida final elegida.
 
         Sin elección, la principal es la primera salida con filas
@@ -17041,15 +30583,29 @@ class Servicio:
                                  "etiqueta": "Sin ejecutar",
                                  "ejecutado_en": None},
             }
-        arranque = componer_arranque(principal)
+        arranque = componer_arranque(
+            principal, self._perfil_de_salida(principal))
         # Las propuestas viajan ya calculadas con TODO el periodo y
         # su motivo lo declara; al aceptarlas se guarda solo su
         # receta y la pieza seguirá el filtro de periodo del panel.
+        cache_piezas: dict = {}
         for propuesta in arranque["propuestas"]:
+            if sin_cifras:
+                # Armazón de primera pintura (corrección G2 p.4):
+                # la propuesta se anuncia sin su cifra; llega con
+                # el panel completo, no se finge calculada.
+                propuesta["pieza"]["datos"] = {"calculando": True}
+                continue
             try:
-                propuesta["pieza"]["datos"] = calcular_pieza_arranque(
-                    propuesta["pieza"], principal, arranque["perfil"], "todo"
-                )
+                # Sin elección por encima manda la muestra (p.3):
+                # la propuesta no enseña el total exacto en silencio.
+                sal_c, per_c, dec_c, av_c = self._con_salida_limite(
+                    principal, arranque["perfil"], None)
+                propuesta["pieza"]["datos"] = \
+                    self._declarar_limite_en_datos(
+                        self._calcular_pieza_compartido(
+                            cache_piezas, propuesta["pieza"], sal_c,
+                            per_c, "todo"), dec_c, av_c, None)
             except (ValueError, TypeError, KeyError):
                 propuesta["pieza"]["datos"] = {}
         arranque["salidas"] = [
@@ -17073,12 +30629,23 @@ class Servicio:
             if otra["id"] == principal["id"]:
                 compuesto = arranque
             else:
-                compuesto = componer_arranque(otra)
+                compuesto = componer_arranque(
+                    otra, self._perfil_de_salida(otra))
                 for propuesta in compuesto["propuestas"]:
+                    if sin_cifras:
+                        propuesta["pieza"]["datos"] = {
+                            "calculando": True}
+                        continue
                     try:
-                        propuesta["pieza"]["datos"] = calcular_pieza_arranque(
-                            propuesta["pieza"], otra, compuesto["perfil"], "todo"
-                        )
+                        sal_c, per_c, dec_c, av_c = \
+                            self._con_salida_limite(
+                                otra, compuesto["perfil"], None)
+                        propuesta["pieza"]["datos"] = \
+                            self._declarar_limite_en_datos(
+                                self._calcular_pieza_compartido(
+                                    cache_piezas, propuesta["pieza"],
+                                    sal_c, per_c, "todo"),
+                                dec_c, av_c, None)
                     except (ValueError, TypeError, KeyError):
                         propuesta["pieza"]["datos"] = {}
             por_salida[otra["id"]] = {
@@ -17105,9 +30672,25 @@ class Servicio:
         no está, la pieza lo dice en su hueco sin tumbar la pantalla.
         """
         perfiles = dict(perfiles or {})
+        cache_piezas: dict = {}
         for panel in paneles:
             definicion = panel["definicion"]
             interaccion = interaccion_de_definicion(definicion)
+            error_recorte_personal = None
+            try:
+                # Vista del aviso guardada: la referencia personal
+                # se resuelve por dentro igual que en pantalla
+                # (G4-17); si el aviso ya no existe, se declara en
+                # la pieza y el panel no se tumba.
+                interaccion = self._interaccion_con_recorte_personal(
+                    proyecto_id, interaccion)
+            except ValueError as error:
+                error_recorte_personal = (
+                    "El recorte personal del aviso que dejaste "
+                    "puesto ya no se puede reaplicar (" + str(error)
+                    + ") Las cifras se enseñan sin ese recorte; "
+                    "quita la vista del aviso o crea el aviso de "
+                    "nuevo.")
             seleccion = interaccion["seleccion_periodo"]
             for filtro in definicion.get("filtros") or []:
                 receta_f = (filtro.get("opciones") or {}).get("arranque") or {}
@@ -17125,7 +30708,7 @@ class Servicio:
                     salida_f = finales.get(receta_f.get("salida_id"))
                     if salida_f is not None and salida_f["filas"]:
                         if salida_f["id"] not in perfiles:
-                            perfiles[salida_f["id"]] = perfilar_salida(salida_f)
+                            perfiles[salida_f["id"]] = self._perfil_de_salida(salida_f)
                         refrescar_filtro_periodo(
                             filtro, perfiles[salida_f["id"]]
                         )
@@ -17152,13 +30735,25 @@ class Servicio:
                     }
                     continue
                 if salida["id"] not in perfiles:
-                    perfiles[salida["id"]] = perfilar_salida(salida)
+                    perfiles[salida["id"]] = self._perfil_de_salida(salida)
+                # F8 G3: la salida D4 guardada manda también al
+                # cargar el panel y en la foto de exportación.
+                salida_calc, perfil_calc, declaracion_lim, aviso_lim = \
+                    self._con_salida_limite(
+                        salida, perfiles[salida["id"]],
+                        interaccion.get("salida_limite"),
+                        interaccion.get("salida_limite_origen"))
                 try:
-                    pieza["datos"] = calcular_pieza_arranque(
-                        pieza, salida, perfiles[salida["id"]], seleccion,
-                        filtros_extra=filtros_para_pieza(interaccion, pieza),
-                        comparacion=interaccion["comparacion"],
-                    )
+                    pieza["datos"] = self._declarar_limite_en_datos(
+                        self._calcular_pieza_compartido(
+                            cache_piezas, pieza, salida_calc,
+                            perfil_calc, seleccion,
+                            filtros_extra=filtros_para_pieza(
+                                interaccion, pieza),
+                            comparacion=interaccion["comparacion"],
+                        ),
+                        declaracion_lim, aviso_lim,
+                        interaccion.get("salida_limite"))
                     # Título automático al día en el payload (grupo 5):
                     # si la receta cambió, el título guardado viejo no
                     # promete otra cifra; el manual se respeta.
@@ -17166,6 +30761,10 @@ class Servicio:
                         "titulo_automatico")
                     if automatico and not receta.get("titulo_manual"):
                         pieza["titulo"] = automatico
+                    if error_recorte_personal:
+                        pieza["datos"]["avisos"] = [
+                            *(pieza["datos"].get("avisos") or []),
+                            error_recorte_personal]
                 except (ValueError, TypeError, KeyError):
                     pieza["datos"] = {
                         "avisos": [], "supuestos": [], "resumen": None,
@@ -17192,7 +30791,8 @@ class Servicio:
         """
         self._proyecto_o_error(proyecto_id)
         definicion = validar_definicion(definicion)
-        interaccion = interaccion_de_definicion(definicion)
+        interaccion = self._interaccion_con_recorte_personal(
+            proyecto_id, interaccion_de_definicion(definicion))
         piezas = definicion.get("piezas") or []
         if afectadas is None:
             ids = [p["id"] for p in piezas]
@@ -17210,8 +30810,10 @@ class Servicio:
             )
         finales: dict | None = None
         perfiles: dict = {}
+        cache_piezas: dict = {}
         recalculadas = []
         no_recalculables = []
+        limite_respuesta = None
         for pieza_id in ids:
             pieza = por_id[pieza_id]
             receta = (pieza.get("opciones") or {}).get("arranque") or {}
@@ -17245,14 +30847,39 @@ class Servicio:
                 })
                 continue
             if salida["id"] not in perfiles:
-                perfiles[salida["id"]] = perfilar_salida(salida)
+                perfiles[salida["id"]] = self._perfil_de_salida(salida)
+            # F8 G3: salida D4 elegida aplicada antes de pintar;
+            # sin elección la cifra es el total exacto y el aviso
+            # de límite viaja en la respuesta y en extras.
+            salida_calc, perfil_calc, declaracion_lim, aviso_lim = \
+                self._con_salida_limite(
+                    salida, perfiles[salida["id"]],
+                    interaccion.get("salida_limite"),
+                    interaccion.get("salida_limite_origen"))
+            if aviso_lim and limite_respuesta is None:
+                limite_respuesta = {
+                    "num_filas": int(salida.get("num_filas")
+                                     or len(salida["filas"])),
+                    "salida": interaccion.get("salida_limite"),
+                    "salida_efectiva": modo_efectivo_limite(
+                        int(salida.get("num_filas")
+                            or len(salida["filas"])),
+                        interaccion.get("salida_limite"),
+                        interaccion.get("salida_limite_origen")),
+                    "aviso": aviso_lim,
+                    "declaracion": declaracion_lim,
+                    **declaracion_limites(),
+                }
             try:
-                datos = calcular_pieza_arranque(
-                    pieza, salida, perfiles[salida["id"]],
+                datos = self._calcular_pieza_compartido(
+                    cache_piezas, pieza, salida_calc, perfil_calc,
                     interaccion["seleccion_periodo"],
                     filtros_extra=filtros_para_pieza(interaccion, pieza),
                     comparacion=interaccion["comparacion"],
                 )
+                datos = self._declarar_limite_en_datos(
+                    datos, declaracion_lim, aviso_lim,
+                    interaccion.get("salida_limite"))
             except (ValueError, TypeError, KeyError):
                 datos = {
                     "avisos": [], "supuestos": [], "resumen": None,
@@ -17272,6 +30899,7 @@ class Servicio:
             "afectadas": ids,
             "cruce": interaccion["cruce"],
             "comparacion": interaccion["comparacion"],
+            "limite": limite_respuesta,
         }
 
     def detalle_interaccion_dashboard(
@@ -17307,7 +30935,8 @@ class Servicio:
                 "Esta pieza no sale de una salida final: sus registros "
                 "están en su tabla de detalle o en su productor."
             )
-        interaccion = interaccion_de_definicion(definicion)
+        interaccion = self._interaccion_con_recorte_personal(
+            proyecto_id, interaccion_de_definicion(definicion))
         finales = {
             s_["id"]: s_ for s_ in self._salidas_finales_para_arranque(proyecto_id)
         }
@@ -17316,7 +30945,7 @@ class Servicio:
             raise ValueError(
                 "La salida de esta pieza ya no tiene filas guardadas."
             )
-        perfil = perfilar_salida(salida)
+        perfil = self._perfil_de_salida(salida)
         seleccion_periodo = interaccion["seleccion_periodo"]
         filtros_extra = filtros_para_pieza(interaccion, pieza)
         if contexto is not None:
@@ -17383,7 +31012,13 @@ class Servicio:
                  or rol_detalle == "detalle")
             else None
         )
-        return detalle_registros(
+        # F8 G3: el detalle mira el mismo universo que la cifra
+        # con la salida D4 puesta (muestra/agregado declarados).
+        salida, perfil, declaracion_lim, aviso_lim = \
+            self._con_salida_limite(
+                salida, perfil, interaccion.get("salida_limite"),
+                interaccion.get("salida_limite_origen"))
+        detalle = detalle_registros(
             pieza,
             salida,
             perfil,
@@ -17395,6 +31030,23 @@ class Servicio:
             orden_direccion=orden_direccion,
             comparacion=comparacion_detalle,
         )
+        detalle["filas_guardadas"] = len(salida.get("filas") or [])
+        detalle["total_salida"] = int(
+            salida.get("_total_real") or salida.get("num_filas")
+            or len(salida.get("filas") or []))
+        if declaracion_lim or aviso_lim:
+            detalle["limite"] = {
+                "salida": interaccion.get("salida_limite"),
+                "salida_efectiva": modo_efectivo_limite(
+                    detalle["total_salida"],
+                    interaccion.get("salida_limite"),
+                    interaccion.get("salida_limite_origen")),
+                "declaracion": declaracion_lim,
+                "aviso": aviso_lim,
+            }
+            if declaracion_lim:
+                detalle["declaracion_limite"] = declaracion_lim
+        return detalle
 
 
     def crear_panel_arranque(
@@ -17538,8 +31190,9 @@ class Servicio:
     # -- F4 Grupo 4: «Actualizar ahora» manual y honesto (D2 A) --------
     # Recarga las alimentadoras reconsultables de la salida que se
     # mira (URL/API/Sheets/BD de archivo desde lo guardado; BD de
-    # servidor con su contraseña pedida en el momento y nunca
-    # guardada), declara archivo/foto sin fingirlos traídos y solo
+    # servidor con su llave guardada si la tiene o su contraseña
+    # pedida en el momento y no guardada), declara archivo/foto
+    # sin fingirlos traídos y solo
     # reejecuta si ninguna reconsultable falló. Sin tocar Programar:
     # su ejecución en curso se respeta como cualquier otra.
 
@@ -17548,8 +31201,12 @@ class Servicio:
 
         Returns:
             ``directa`` (URL/API/Sheets/BD de archivo en local, desde
-            lo guardado), ``contrasena`` (BD de servidor: se pide en
-            el momento, no se guarda), ``archivo`` o ``foto`` (se
+            lo guardado), ``ruta_vigilada`` (archivo con ruta
+            declarada en Programar: se relee de ahí, corrección QA
+            G1.1), ``contrasena`` (BD que pide contraseña: con
+            llave guardada se usa esa; sin ella se pide en el
+            momento y la tecleada no se guarda), ``archivo`` o
+            ``foto`` (se
             declaran, no se traen), ``no_en_servidor`` (BD de archivo
             en modo servidor: no se intenta) o ``sin_conexion`` (le
             falta lo guardado para reconsultar: fallo declarado).
@@ -17558,7 +31215,7 @@ class Servicio:
         if fuente.origen == "foto":
             return "foto"
         if fuente.origen == "archivo":
-            return "archivo"
+            return "ruta_vigilada" if self._ruta_vigilada(fuente) else "archivo"
         if fuente.origen in ("url", "api"):
             return "directa" if str(detalle.get("direccion") or "").strip() \
                 else "sin_conexion"
@@ -17576,9 +31233,14 @@ class Servicio:
             if tipo.get("archivo"):
                 if self.modo_servidor:
                     return "no_en_servidor"
-                return "directa" if str(
-                    detalle.get("base_datos") or "").strip() \
-                    else "sin_conexion"
+                if not str(detalle.get("base_datos") or "").strip():
+                    return "sin_conexion"
+                # Access puede llevar contraseña de archivo: se
+                # pide en el momento (vacía vale si no lleva);
+                # SQLite no pide ninguna y va directa (QA 192 P7).
+                return ("contrasena"
+                        if str(detalle.get("tipo") or "") == "access"
+                        else "directa")
             return "contrasena"
         return "sin_conexion"
 
@@ -17607,7 +31269,8 @@ class Servicio:
         return Servicio._momento_madrid_texto(fecha)
 
     def _error_llano_actualizacion(
-        self, fuente: Fuente, error: Exception, contrasena: Any = None
+        self, fuente: Fuente, error: Exception, contrasena: Any = None,
+        *, llave_guardada: bool = False,
     ) -> str:
         """Motivo de fallo en llano, sin secretos ni ids técnicos.
 
@@ -17620,10 +31283,18 @@ class Servicio:
         if es_error_espacio(error):
             return MENSAJE_SIN_ESPACIO
         if not isinstance(error, ValueError):
+            if isinstance(error, (ConnectionError, TimeoutError)):
+                return (
+                    "No se ha podido traer: ha fallado la conexión "
+                    "con su origen. Comprueba que sigue disponible "
+                    "y vuelve a intentarlo; no se ha cambiado nada "
+                    "de esta fuente."
+                )
+            # Sin causa comprobada no se afirma que fue conexión.
             return (
-                "No se ha podido traer: ha fallado la conexión con su "
-                "origen. Comprueba que sigue disponible y vuelve a "
-                "intentarlo; no se ha cambiado nada de esta fuente."
+                "No se ha podido traer: algo ha fallado al traerla "
+                "y no consta la causa. Vuelve a intentarlo; no se "
+                "ha cambiado nada de esta fuente."
             )
         texto = bases_datos.quitar_contrasena(str(error), contrasena)
         detalle = fuente.detalle or {}
@@ -17637,6 +31308,20 @@ class Servicio:
         clave = obtener_config().fuente_api_clave
         if clave:
             texto = texto.replace(clave, "***")
+        if llave_guardada and (
+            "no acepta ese usuario o esa contraseña" in texto
+            or "no acepta la clave" in texto
+        ):
+            # G4.1: credencial rechazada no es corte de conexión:
+            # no se reintenta (G1.3) y la salida es revisar la
+            # llave guardada, que puede haber cambiado en destino.
+            texto += (
+                " La llave guardada de esta fuente puede haber "
+                "cambiado o ya no valer: revísala y vuelve a "
+                "guardarla en Ajustes, «Llaves de fuentes». No se "
+                "ha reintentado, porque una llave rechazada no es "
+                "un corte de conexión."
+            )
         if fuente.origen == "sheets" and (
             "Google" in texto or "sesión" in texto
         ) and "Llegada" not in texto:
@@ -17670,6 +31355,9 @@ class Servicio:
             ValueError: en llano, del lector de cada origen.
         """
         detalle = fuente.detalle or {}
+        if fuente.origen == "archivo" and self._ruta_vigilada(fuente):
+            # G1.1: el archivo renovado de su ruta vigilada, en bruto.
+            return self._leer_ruta_vigilada(fuente)
         if fuente.origen == "url":
             direccion = fuentes_web.validar_direccion(
                 str(detalle.get("direccion") or ""))
@@ -17679,9 +31367,33 @@ class Servicio:
         if fuente.origen == "api":
             direccion = fuentes_web.validar_direccion(
                 str(detalle.get("direccion") or ""))
+            if contrasena:
+                # G4.1: token propio guardado de esta fuente; no
+                # es la clave global de configuración, así que no
+                # le manda la lista de destinos de administración.
+                clave = contrasena
+            elif self._llave_marcada_guardada(fuente):
+                clave = self._leer_llave_guardada(fuente)
+            else:
+                clave = self._clave_api(
+                    bool(detalle.get("pide_clave")), direccion)
+            if clave and not fuentes_web.token_api_enviable(clave):
+                # Llave guardada antes de esta comprobación (o
+                # tecleada): se nombra la fuente y la salida, sin
+                # filtrar el valor ni caer en error genérico.
+                raise ValueError(
+                    f"La llave de «{fuente.nombre}» lleva "
+                    "caracteres que no se pueden enviar como token "
+                    "de API (acentos, eñes, espacios o caracteres "
+                    "de control): los tokens de API solo admiten "
+                    "letras, números y signos habituales sin "
+                    "espacios. Revisa el token en el servicio y "
+                    "vuelve a guardar la llave en Ajustes, "
+                    "«Llaves de fuentes». No se ha enviado nada ni "
+                    "se han cambiado las cifras.")
             columnas, filas = fuentes_web.leer_api(
                 direccion,
-                self._clave_api(bool(detalle.get("pide_clave")), direccion),
+                clave,
                 bloquear_internas=self.modo_servidor,
             )
             return columnas, filas, {}
@@ -17724,6 +31436,9 @@ class Servicio:
         columnas_nombres: list,
         filas: list,
         detalle_nuevo: dict | None = None,
+        *,
+        sin_registrar_si_identica: bool = False,
+        diferir_purga: bool = False,
     ) -> dict:
         """Carga nueva en una fuente existente, hermana de recargar.
 
@@ -17735,9 +31450,19 @@ class Servicio:
         carga→fuente con retirada si falla, retención y actividad
         sin secretos.
 
+        Corrección QA G1.1 p5: en la pasada programada
+        (``sin_registrar_si_identica``) lo idéntico no registra
+        carga nueva: la llegada sigue siendo la de antes y la
+        frescura no rejuvenece con el mismo dato. Corrección p4:
+        con ``diferir_purga`` la retención no borra cargas viejas
+        hasta que la pasada entera ha registrado, para poder
+        compensar sin perder la carga anterior vigente.
+
         Returns:
-            Dict {num_filas, aviso_total, sin_cambios, aviso_esquema,
-            excepciones_mes_nuevo, llegada_en} de la carga registrada.
+            Dict {num_filas, aviso_total, sin_cambios, registrada,
+            carga_id, aviso_esquema, excepciones_mes_nuevo,
+            llegada_en} de la carga registrada o, si idéntica sin
+            registrar, de la llegada anterior que sigue vigente.
         """
         if self.comprobar_cuota_carga is not None:
             estimado = len(json.dumps(
@@ -17770,6 +31495,42 @@ class Servicio:
             [columna.nombre for columna in fuente.columnas],
             columnas_nombres)
         detalle = {**dict(fuente.detalle), **(detalle_nuevo or {})}
+        if identico and sin_registrar_si_identica and ultima is not None:
+            # Sin cambio no hay llegada nueva: se deja constancia
+            # en la actividad y la marca apunta a la llegada que
+            # sigue vigente, no a ahora.
+            detalle["recarga_identica_en"] = ultima.fecha.isoformat()
+            actualizada = Fuente(
+                id=fuente.id,
+                proyecto_id=proyecto_id,
+                nombre=fuente.nombre,
+                tipo_archivo=fuente.tipo_archivo,
+                huella_sha256=fuente.huella_sha256,
+                columnas=fuente.columnas,
+                creado_en=fuente.creado_en,
+                origen=fuente.origen,
+                identidad=fuente.identidad,
+                detalle=detalle,
+            )
+            self.repo.guardar_fuente(actualizada)
+            self._actividad_segura(
+                proyecto_id,
+                f"Fuente «{fuente.nombre}» comprobada en la pasada "
+                "programada: sin cambios respecto a la carga "
+                "anterior; no se registra carga nueva y la llegada "
+                "sigue siendo la de antes.",
+                ahora,
+            )
+            return {
+                "num_filas": len(filas),
+                "aviso_total": int(aviso["total"]),
+                "sin_cambios": True,
+                "registrada": False,
+                "carga_id": None,
+                "aviso_esquema": aviso_esquema,
+                "excepciones_mes_nuevo": excepciones,
+                "llegada_en": ultima.fecha.isoformat(),
+            }
         if identico:
             detalle["recarga_identica_en"] = ahora.isoformat()
         else:
@@ -17803,7 +31564,8 @@ class Servicio:
             with contextlib.suppress(Exception):
                 self.repo.borrar_carga(carga.id)
             raise
-        self._purgar_cargas_antiguas(fuente.id)
+        if not diferir_purga:
+            self._purgar_cargas_antiguas(fuente.id)
         self._actividad_segura(
             proyecto_id,
             f"Fuente «{fuente.nombre}» actualizada desde su origen con "
@@ -17816,6 +31578,8 @@ class Servicio:
             "num_filas": len(filas),
             "aviso_total": int(aviso["total"]),
             "sin_cambios": identico,
+            "registrada": True,
+            "carga_id": carga.id,
             "aviso_esquema": aviso_esquema,
             "excepciones_mes_nuevo": excepciones,
             "llegada_en": ahora.isoformat(),
@@ -17825,7 +31589,15 @@ class Servicio:
     def _texto_fuente_actualizada(nombre: str, resultado: dict) -> str:
         """Línea llana por fuente que llegó, con avisos si los hay."""
         filas = resultado["num_filas"]
-        if resultado["sin_cambios"]:
+        if resultado["sin_cambios"] and not resultado.get("registrada", True):
+            texto = (
+                f"«{nombre}»: sin cambios, el origen devuelve lo "
+                f"mismo ({_miles(filas)} "
+                f"{_plural(filas, 'fila', 'filas')}); no se registra "
+                "carga nueva y la llegada sigue siendo la de antes, "
+                "sin rejuvenecerla."
+            )
+        elif resultado["sin_cambios"]:
             texto = (
                 f"«{nombre}»: sin cambios, el origen devuelve lo "
                 f"mismo ({_miles(filas)} "
@@ -17858,20 +31630,26 @@ class Servicio:
         salida_id: str,
         contrasenas: list | None = None,
         solo_recalcular: bool = False,
+        guardar_llave: bool = False,
     ) -> dict:
         """Inicia «Actualizar ahora» en segundo plano (D2 A).
 
         Actúa solo sobre las alimentadoras de esa salida. Las
         contraseñas de BD de servidor viajan asociadas por nombre
         visible y tabla (el id técnico no viaja), se usan solo para
-        esa conexión y no se guardan, no quedan en el estado ni en
-        registros. Sin contraseña para una BD de servidor, esa
+        esa conexión y las tecleadas no se guardan, no quedan en el
+        estado ni en registros; sin teclear, se usa la llave ya
+        guardada de la fuente si la tiene. Sin contraseña ni llave
+        guardada para una BD de servidor, esa
         fuente queda sin tocar y declarada; el resto sigue.
 
         Args:
             proyecto_id: id del proyecto.
             salida_id: salida que se mira en el Dashboard.
-            contrasenas: lista de {nombre, tabla, contrasena}.
+            contrasenas: lista de {nombre, tabla, contrasena};
+                ``guardar_llave`` marcado (aquí o en una entrada)
+                se rechaza en llano: al actualizar, la tecleada
+                no se guarda.
             solo_recalcular: no traer nada y solo recalcular con lo
                 cargado, declarado como tal (salida sin ninguna
                 reconsultable, a elección de la persona).
@@ -17885,6 +31663,18 @@ class Servicio:
                 traer y no se pidió solo recalcular, o ya hay una
                 ejecución/actualización en curso (doble clic).
         """
+        self._rechazar_guardar_llave_sin_casilla(
+            self._guardar_llave_marcada(guardar_llave) or any(
+                isinstance(entrada, dict)
+                and self._guardar_llave_marcada(
+                    entrada.get("guardar_llave"))
+                for entrada in (contrasenas or [])),
+            accion="Actualizar ahora",
+            salida="La contraseña tecleada al actualizar se usa "
+                   "en el momento y no se guarda ni pisa la llave "
+                   "ya guardada; solo se guarda marcando la "
+                   "casilla al cargar la fuente o en Ajustes, "
+                   "«Llaves de fuentes».")
         self._proyecto_o_error(proyecto_id)
         salida = self._salida_o_error(proyecto_id, salida_id)
         alimentadoras = self._fuentes_alimentadoras_de_salida(
@@ -17899,7 +31689,8 @@ class Servicio:
         clases = {f.id: self._clase_reconsulta(f) for f in alimentadoras}
         reconsultables = [
             f for f in alimentadoras
-            if clases[f.id] in ("directa", "contrasena", "sin_conexion")
+            if clases[f.id] in (
+                "directa", "ruta_vigilada", "contrasena", "sin_conexion")
         ]
         if not reconsultables and not solo_recalcular:
             # Solo se nombran las clases presentes, con las mismas
@@ -17915,8 +31706,9 @@ class Servicio:
             declaraciones = []
             if nombres_de("archivo"):
                 declaraciones.append(
-                    "Los archivos (" + nombres_de("archivo") + ") se "
-                    "vuelven a cargar en «2 · Llegada de datos»")
+                    "Los archivos sin ruta vigilada declarada ("
+                    + nombres_de("archivo") + ") se vuelven a cargar "
+                    "en «2 · Llegada de datos»")
             fotos = [f for f in alimentadoras
                      if clases[f.id] == "foto"]
             if len(fotos) == 1:
@@ -17969,54 +31761,62 @@ class Servicio:
                     pendientes.pop(indice)
                     break
         pendientes.clear()
+        # G3.2: el id de esta ejecución propia se da de alta al
+        # crear su registro; si construir el plan o insertarlo
+        # falla (ya hay otra en curso incluida), se da de baja y
+        # no queda excluyendo en un relevo posterior.
         registro_ejecucion = self._registro_en_curso(_alcance_completa())
-        registro_ejecucion["resumen"] = (
-            "Actualizando las fuentes de esta salida…")
-        registro = {
-            "actualizando": True,
-            "fase": "trayendo",
-            "salida": self._nombres_visibles_salidas(
-                proyecto_id, [salida],
-                *self.repo.cargar_flujo(proyecto_id)).get(
-                    salida.id, salida.nombre),
-            "resumen": "Trayendo datos nuevos de las fuentes "
-                       "conectadas de esta salida…",
-            "fuentes": [
-                {
-                    "nombre": fuente.nombre,
-                    "origen": fuente.origen,
-                    "estado": "pendiente",
-                    "texto": "",
-                }
-                for fuente in alimentadoras
-            ],
-            "ejecutado": False,
-            "ejecucion_resumen": None,
-            "detenida": False,
-            "solo_recalcular": bool(solo_recalcular),
-            "hay_archivos": any(
-                clases[f.id] == "archivo" for f in alimentadoras),
-            "iniciada_en": self._ahora().isoformat(),
-            "terminada_en": None,
-            "detener": registro_ejecucion["detener"],
-        }
-        with self._cerrojo_ejecucion:
-            if proyecto_id in self._actualizaciones_en_curso:
-                raise ValueError(
-                    "Ya se están actualizando las fuentes de esta "
-                    "salida: espera a que termine o detén la "
-                    "actualización."
-                )
-            if proyecto_id in self._ejecuciones_en_curso:
-                raise ValueError(
-                    "Ya se está ejecutando la transformación de este "
-                    "proyecto: espera a que termine o detén la "
-                    "ejecución antes de actualizar."
-                )
-            self._actualizaciones_en_curso[proyecto_id] = registro
-            self._ejecuciones_en_curso[proyecto_id] = registro_ejecucion
-            self._ultima_actualizacion[proyecto_id] = registro
-            self._errores_ejecucion.pop(proyecto_id, None)
+        try:
+            registro_ejecucion["resumen"] = (
+                "Actualizando las fuentes de esta salida…")
+            registro = {
+                "actualizando": True,
+                "fase": "trayendo",
+                "salida": self._nombres_visibles_salidas(
+                    proyecto_id, [salida],
+                    *self.repo.cargar_flujo(proyecto_id)).get(
+                        salida.id, salida.nombre),
+                "resumen": "Trayendo datos nuevos de las fuentes "
+                           "conectadas de esta salida…",
+                "fuentes": [
+                    {
+                        "nombre": fuente.nombre,
+                        "origen": fuente.origen,
+                        "estado": "pendiente",
+                        "texto": "",
+                    }
+                    for fuente in alimentadoras
+                ],
+                "ejecutado": False,
+                "ejecucion_resumen": None,
+                "detenida": False,
+                "solo_recalcular": bool(solo_recalcular),
+                "hay_archivos": any(
+                    clases[f.id] == "archivo" for f in alimentadoras),
+                "iniciada_en": self._ahora().isoformat(),
+                "terminada_en": None,
+                "detener": registro_ejecucion["detener"],
+            }
+            with self._cerrojo_ejecucion:
+                if proyecto_id in self._actualizaciones_en_curso:
+                    raise ValueError(
+                        "Ya se están actualizando las fuentes de esta "
+                        "salida: espera a que termine o detén la "
+                        "actualización."
+                    )
+                if proyecto_id in self._ejecuciones_en_curso:
+                    raise ValueError(
+                        "Ya se está ejecutando la transformación de este "
+                        "proyecto: espera a que termine o detén la "
+                        "ejecución antes de actualizar."
+                    )
+                self._actualizaciones_en_curso[proyecto_id] = registro
+                self._ejecuciones_en_curso[proyecto_id] = registro_ejecucion
+                self._ultima_actualizacion[proyecto_id] = registro
+                self._errores_ejecucion.pop(proyecto_id, None)
+        except Exception:
+            self._baja_ejecucion_propia(registro_ejecucion)
+            raise
 
         def trabajar() -> None:
             try:
@@ -18036,6 +31836,23 @@ class Servicio:
                     registro["resumen"] = (
                         str(registro.get("resumen") or "") + " "
                         + " ".join(foto["anuncio"] for foto in creadas)
+                    ).strip()
+                # F6 G2 (D3): al volver los datos se evalúa de
+                # verdad en la misma pasada: el episodio de fuente
+                # se resuelve y el de cifra se abre si toca.
+                try:
+                    evaluacion = self.evaluar_avisos_dashboard(
+                        proyecto_id, "tras «Actualizar ahora»")
+                except Exception:
+                    evaluacion = {"comprobaciones": [],
+                                  "episodios_abiertos": []}
+                if evaluacion["comprobaciones"]:
+                    abiertos = len(evaluacion["episodios_abiertos"])
+                    registro["resumen"] = (
+                        str(registro.get("resumen") or "")
+                        + f" Avisos comprobados tras actualizar: "
+                        f"{abiertos} "
+                        f"{'abierto' if abiertos == 1 else 'abiertos'}."
                     ).strip()
             except Exception:
                 # Red de seguridad: el resumen nunca finge éxito.
@@ -18058,11 +31875,31 @@ class Servicio:
                     if self._ejecuciones_en_curso.get(
                             proyecto_id) is registro_ejecucion:
                         self._ejecuciones_en_curso.pop(proyecto_id, None)
+                # Baja por id también si no llegó a reejecutar o
+                # algo falló (G3.2); idempotente si la reejecución
+                # ya la dio de baja en ejecutar_transformacion.
+                self._baja_ejecucion_propia(registro_ejecucion)
 
         hilo = threading.Thread(
             target=trabajar, name=f"actualizacion-{proyecto_id}",
             daemon=True)
-        hilo.start()
+        try:
+            hilo.start()
+        except Exception:
+            # Sin hilo no hay actualización propia en curso: se
+            # retiran los registros y se da de baja su id (G3.2).
+            with self._cerrojo_ejecucion:
+                if self._actualizaciones_en_curso.get(
+                        proyecto_id) is registro:
+                    self._actualizaciones_en_curso.pop(proyecto_id, None)
+                if self._ejecuciones_en_curso.get(
+                        proyecto_id) is registro_ejecucion:
+                    self._ejecuciones_en_curso.pop(proyecto_id, None)
+            self._baja_ejecucion_propia(registro_ejecucion)
+            raise ValueError(
+                "No se ha podido arrancar la actualización; el "
+                "proyecto no queda bloqueado. Inténtalo de nuevo."
+            ) from None
         return self.estado_actualizacion(proyecto_id)
 
     def _actualizar_en_hilo(
@@ -18101,9 +31938,11 @@ class Servicio:
             if clase == "archivo":
                 linea["estado"] = "archivo"
                 linea["texto"] = (
-                    f"«{fuente.nombre}» es un archivo: no se trae "
-                    "desde aquí; vuelve a cargarlo en "
-                    "«2 · Llegada de datos» si hay uno nuevo.")
+                    f"«{fuente.nombre}» es un archivo sin ruta "
+                    "vigilada declarada: no se trae desde aquí; "
+                    "vuelve a cargarlo en «2 · Llegada de datos» si "
+                    "hay uno nuevo, o declara su ruta en "
+                    "«6 · Programar» para que se relea solo.")
                 continue
             if clase == "foto":
                 linea["estado"] = "foto"
@@ -18120,7 +31959,8 @@ class Servicio:
                     "archivo nuevo por «2 · Llegada de datos».")
                 continue
             if clase == "contrasena" \
-                    and contrasena_por_fuente.get(fuente.id) is None:
+                    and contrasena_por_fuente.get(fuente.id) is None \
+                    and not self._llave_marcada_guardada(fuente):
                 sin_tocar += 1
                 linea["estado"] = "sin_tocar"
                 tabla = str((fuente.detalle or {}).get("tabla") or "")
@@ -18148,9 +31988,32 @@ class Servicio:
             linea["estado"] = "trayendo"
             registro["resumen"] = f"Trayendo «{fuente.nombre}»…"
             contrasena = contrasena_por_fuente.pop(fuente.id, None)
+            llave_usada = False
             try:
-                columnas, filas, detalle_nuevo = \
-                    self._leer_origen_conectado(fuente, contrasena)
+                if contrasena is None and clase == "contrasena" \
+                        and self._llave_marcada_guardada(fuente):
+                    # G4.1: sin contraseña tecleada manda la llave
+                    # guardada; si se tecleó una, manda la tecleada
+                    # (carga manual asistida como siempre).
+                    contrasena = self._leer_llave_guardada(fuente)
+                    llave_usada = True
+                elif fuente.origen == "api" \
+                        and self._llave_marcada_guardada(fuente):
+                    llave_usada = True
+                if clase == "ruta_vigilada":
+                    columnas, filas, detalle_nuevo = \
+                        self._leer_ruta_vigilada(fuente)
+                else:
+                    columnas, filas, detalle_nuevo = \
+                        self._leer_origen_conectado(fuente, contrasena)
+                # La ruta vigilada solo se trae si encaja (misma
+                # vara que la pasada: columnas, tipos y vaciado);
+                # las directas de F4 siguen como estaban.
+                if clase == "ruta_vigilada":
+                    incompatibilidad = self._incompatibilidad_traida(
+                        fuente, columnas, filas)
+                    if incompatibilidad:
+                        raise ValueError(incompatibilidad)
                 with self._cerrojo:
                     resultado = self._registrar_carga_conectada(
                         proyecto_id, fuente, columnas, filas,
@@ -18158,11 +32021,26 @@ class Servicio:
             except Exception as error:
                 fallos += 1
                 linea["estado"] = "fallo"
+                motivo = self._error_llano_actualizacion(
+                    fuente, error, contrasena,
+                    llave_guardada=llave_usada)
                 linea["texto"] = (
                     f"«{fuente.nombre}» no se ha podido traer: "
-                    + self._error_llano_actualizacion(
-                        fuente, error, contrasena)
+                    + motivo
                     + self._texto_ultima_hora_buena(fuente))
+                # El intento fallido también es un hecho (QA 192
+                # P15): quién/cuándo/qué fuente, motivo en llano ya
+                # sin llave y sin error crudo con credenciales.
+                self._hecho_registro_seguro(
+                    "fuente_actualizada",
+                    f"Fuente no actualizada: «{fuente.nombre}» no se "
+                    "ha podido traer en solo lectura. " + motivo,
+                    proyecto_id=proyecto_id,
+                    resultado="fallo",
+                    detalle={"origen": fuente.origen,
+                             "fuente": fuente.nombre,
+                             "motivo": motivo},
+                )
             else:
                 traidas += 1
                 if resultado["sin_cambios"]:
@@ -18175,6 +32053,25 @@ class Servicio:
                 linea["sin_cambios"] = resultado["sin_cambios"]
                 linea["texto"] = self._texto_fuente_actualizada(
                     fuente.nombre, resultado)
+                if fuente.origen == "base_datos":
+                    self._hecho_registro_seguro(
+                        "fuente_actualizada",
+                        f"Fuente actualizada en solo lectura: "
+                        f"«{fuente.nombre}». "
+                        + (
+                            "Se usó su llave guardada "
+                            + ("cifrada en tu cuenta del servidor."
+                               if self.modo_servidor
+                               else "en el llavero de este equipo.")
+                            if llave_usada else
+                            self._frase_llave_bd(
+                                str((fuente.detalle or {}).get(
+                                    "tipo") or ""),
+                                actualizada=True)),
+                        proyecto_id=proyecto_id,
+                        detalle={"origen": "base_datos",
+                                 "fuente": fuente.nombre},
+                    )
             finally:
                 contrasena = None
         detenida = bool(detener.is_set()) and not solo_recalcular
@@ -18307,9 +32204,15 @@ class Servicio:
         """Declaración llana de una fuente no traída al recalcular."""
         if clase == "archivo":
             return (
-                f"«{fuente.nombre}» es un archivo: sigue con su "
-                "última carga; vuelve a cargarlo en "
-                "«2 · Llegada de datos» si hay uno nuevo.")
+                f"«{fuente.nombre}» es un archivo sin ruta "
+                "vigilada declarada: sigue con su última carga; "
+                "vuelve a cargarlo en «2 · Llegada de datos» si "
+                "hay uno nuevo.")
+        if clase == "ruta_vigilada":
+            return (
+                f"«{fuente.nombre}» tiene ruta vigilada declarada, "
+                "pero en este recálculo no se ha releído: sigue "
+                "con su última carga.")
         if clase == "foto":
             return (
                 f"«{fuente.nombre}» es una foto fija "
@@ -18406,7 +32309,8 @@ class Servicio:
                     "recalculará a medias.")
         return self.estado_actualizacion(proyecto_id)
 
-    def dashboard(self, proyecto_id: str) -> dict:
+    def dashboard(self, proyecto_id: str,
+                  sin_cifras: bool = False) -> dict:
         """Devuelve el dashboard: paneles e informes dinámicos.
 
         Sin propiedades del proyecto: la calidad vive en Proyectos y
@@ -18432,7 +32336,8 @@ class Servicio:
         # Arranque dinámico (F2): la primera pantalla nace compuesta
         # desde las salidas finales; lo enviado por la persona se
         # suma después, nunca sustituye al armazón en silencio.
-        arranque = self._arranque_dashboard(proyecto_id)
+        arranque = self._arranque_dashboard(
+            proyecto_id, sin_cifras=sin_cifras)
         if not paneles:
             definicion_defecto = (
                 validar_definicion(arranque["definicion"])
@@ -18460,16 +32365,62 @@ class Servicio:
                 proyecto_id, paneles=paneles, arranque=arranque)
         except Exception:
             fotos_creadas = []
-        paneles = self._rellenar_piezas_arranque(
-            paneles,
-            proyecto_id,
-            finales=arranque.get("_finales"),
-            perfiles={arranque["perfil"]["salida_id"]: arranque["perfil"]}
-            if arranque["perfil"].get("salida_id")
-            else None,
-        )
+        # F6 G2 (D3): al abrir el Dashboard se comprueban los
+        # avisos con el resultado guardado; una regla rota no rompe
+        # la pantalla y su motivo queda declarado en su comprobación.
+        try:
+            avisos_evaluados = self.evaluar_avisos_dashboard(
+                proyecto_id, "al abrir el Dashboard",
+                _finales=list((arranque.get("_finales") or {}).values())
+                or None)
+        except Exception:
+            avisos_evaluados = {
+                "comprobaciones": [], "episodios_abiertos": [],
+                "cambios": [],
+                "declaracion": (
+                    "No se han podido comprobar los avisos al abrir; "
+                    "el panel sigue vivo y se comprobarán en la "
+                    "siguiente pasada.")}
+
+        if sin_cifras:
+            # Primera pintura por pieza (corrección G2 p.4/p.13):
+            # armazón completo con cada pieza calculando en su
+            # hueco; las cifras llegan una a una por el recálculo
+            # existente y el resto del panel ya está vivo. Los
+            # filtros de periodo sí se refrescan (perfil cacheado)
+            # para poder filtrar durante la espera.
+            for panel in paneles:
+                definicion = panel["definicion"]
+                for filtro in definicion.get("filtros") or []:
+                    receta_f = (filtro.get("opciones") or {}).get(
+                        "arranque") or {}
+                    if receta_f.get("rol") == "filtro_periodo" and \
+                            arranque["perfil"].get("salida_id") == \
+                            receta_f.get("salida_id"):
+                        refrescar_filtro_periodo(
+                            filtro, arranque["perfil"])
+                for pieza in definicion.get("piezas") or []:
+                    receta = (pieza.get("opciones") or {}).get(
+                        "arranque") or {}
+                    if receta.get("rol") and not pieza.get(
+                            "informe_id"):
+                        pieza["datos"] = {"calculando": True}
+        else:
+            paneles = self._rellenar_piezas_arranque(
+                paneles,
+                proyecto_id,
+                finales=arranque.get("_finales"),
+                perfiles={arranque["perfil"]["salida_id"]:
+                          arranque["perfil"]}
+                if arranque["perfil"].get("salida_id")
+                else None,
+            )
         return {
             "fotos_historicas_creadas": fotos_creadas,
+            "avisos_evaluados": avisos_evaluados,
+            # Corrección QA G1.1 p6: la pasada fallida también se
+            # ve al entrar en el Dashboard, con qué no se importó.
+            "aviso_ultima_pasada": self._aviso_ultima_pasada(proyecto_id),
             "arranque": {
                 "hay_datos": arranque["hay_datos"],
                 "motivo": arranque["motivo"],
@@ -18478,8 +32429,16 @@ class Servicio:
                 "propuestas": arranque["propuestas"],
                 "salidas": arranque["salidas"],
                 "por_salida": arranque.get("por_salida") or {},
+                # F8 G3: casa de los límites en datos para el aviso
+                # en contexto (mismos números que Ayuda/archivo).
+                "limites": declaracion_limites(),
             },
             "proyecto": {"id": proyecto.id, "nombre": proyecto.nombre},
+            # F8 G5 P4: la visita guiada es por proyecto; el
+            # payload lo declara para que panel nuevo, cambio de
+            # proyecto y sesion nueva no la reabran tras minimizar.
+            "guia_proyecto": self.estado_guia_proyecto(
+                proyecto_id, paneles),
             "paneles": paneles,
             "plantillas_panel": [
                 {

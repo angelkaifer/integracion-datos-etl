@@ -5,8 +5,16 @@ Oracle, IBM Db2, Firebird, Microsoft Access y SAP ASE. La lectura es en
 bruto: las filas llegan tal cual están en la base, sin limpiar textos ni
 convertir valores «malos» (corregirlos es trabajo del lienzo); solo se
 dejan en tipos que JSON admite (fechas como texto ISO, decimales como
-número). La contraseña solo vive en la URL construida en el momento de
-conectar: nunca se guarda en el proyecto ni se escribe en mensajes.
+número). Este módulo no guarda la contraseña: solo vive en la URL
+construida en el momento de conectar y nunca se escribe en mensajes.
+Si la persona marca guardarla como llave de la fuente al cargar (o la
+guarda en Ajustes), quien llama la deja fuera del proyecto, en el
+llavero del sistema en local o cifrada por cuenta en servidor (G4.1);
+la tecleada al actualizar y la de escribir no se guardan. Leer
+abre la conexión en solo lectura donde el motor lo permite y solo
+hace ``SELECT`` y reflexión; escribir en BD es otra acción separada
+de Salida, con su confirmación expresa y su contraseña pedida otra
+vez, nunca la tecleada para leer.
 
 Los controladores de cada tipo son dependencias aparte: solo hace falta
 el del tipo que se use, y si falta, el error dice qué paquete instalar.
@@ -25,7 +33,7 @@ from typing import Any
 from urllib.parse import parse_qs, quote, quote_plus, unquote, urlencode, urlparse
 from uuid import UUID
 
-from sqlalchemy import Column, MetaData, Table, create_engine, inspect, select, text
+from sqlalchemy import Column, MetaData, Table, create_engine, event, inspect, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.sql.elements import quoted_name
 from sqlalchemy.types import NullType
@@ -106,6 +114,128 @@ def tipo_bd(tipo_id: str) -> dict:
     return dict(tipo)
 
 
+# Refuerzo de solo lectura al leer (F7 G4-2): qué garantiza la
+# propia conexión en cada motor y qué se declara donde no puede.
+# Donde no hay refuerzo de conexión manda el punto 1 (la app solo
+# hace SELECT y reflexión al leer) más la guía del usuario que
+# solo mira; la tarjeta no promete más de lo que aquí dice.
+REFUERZO_SOLO_LECTURA = {
+    "postgres": "conexión en solo lectura (transacción de solo lectura)",
+    "mysql": "conexión en solo lectura (sesión de solo lectura)",
+    "mariadb": "conexión en solo lectura (sesión de solo lectura)",
+    "sqlite": "archivo abierto en solo lectura, sin crearlo si falta",
+    "access": "archivo abierto en modo lectura",
+    "sqlserver": (
+        "sin refuerzo de conexión en este motor: ETLMaster solo "
+        "lee (nunca escribe al traer datos) y manda el usuario de "
+        "solo lectura de la guía"),
+    "oracle": "conexión en solo lectura (transacción de solo lectura)",
+    "firebird": "conexión en solo lectura (transacción de solo lectura)",
+    "db2": (
+        "sin refuerzo de conexión ni guía verificada en este "
+        "motor: ETLMaster solo lee (nunca escribe al traer datos); "
+        "pide a quien administra la base un usuario que solo "
+        "pueda leer"),
+    "sybase": (
+        "sin refuerzo de conexión ni guía verificada en este "
+        "motor: ETLMaster solo lee (nunca escribe al traer datos); "
+        "pide a quien administra la base un usuario que solo "
+        "pueda leer"),
+}
+
+# Guía llana del usuario que solo mira (G4-6), solo motores con
+# guía verificada (probados contra servidor real o documentación
+# del fabricante: PostgreSQL, MySQL/MariaDB, SQL Server, Oracle y
+# Firebird). Db2, Access y SAP ASE no tienen guía verificada y se
+# declara, no se inventa. El texto lleva huecos <...>: nunca una
+# contraseña de verdad.
+_GUIAS_SOLO_LECTURA = {
+    "postgres": (
+        "CREATE ROLE etlmaster_lectura LOGIN PASSWORD '<pon aquí una contraseña>';\n"
+        "GRANT CONNECT ON DATABASE <tu_base> TO etlmaster_lectura;\n"
+        "GRANT USAGE ON SCHEMA public TO etlmaster_lectura;\n"
+        "GRANT SELECT ON ALL TABLES IN SCHEMA public TO etlmaster_lectura;\n"
+        "ALTER DEFAULT PRIVILEGES IN SCHEMA public "
+        "GRANT SELECT ON TABLES TO etlmaster_lectura;"),
+    "mysql": (
+        "CREATE USER 'etlmaster_lectura'@'%' IDENTIFIED BY '<pon aquí una contraseña>';\n"
+        "GRANT SELECT ON <tu_base>.* TO 'etlmaster_lectura'@'%';"),
+    "mariadb": (
+        "CREATE USER 'etlmaster_lectura'@'%' IDENTIFIED BY '<pon aquí una contraseña>';\n"
+        "GRANT SELECT ON <tu_base>.* TO 'etlmaster_lectura'@'%';"),
+    "sqlserver": (
+        "CREATE LOGIN etlmaster_lectura WITH PASSWORD = '<pon aquí una contraseña>';\n"
+        "USE <tu_base>;\n"
+        "CREATE USER etlmaster_lectura FOR LOGIN etlmaster_lectura;\n"
+        "ALTER ROLE db_datareader ADD MEMBER etlmaster_lectura;"),
+    "oracle": (
+        "CREATE USER etlmaster_lectura IDENTIFIED BY \"<pon aquí una contraseña>\";\n"
+        "GRANT CREATE SESSION TO etlmaster_lectura;\n"
+        "GRANT SELECT ON <esquema>.<tabla> TO etlmaster_lectura;"),
+    "firebird": (
+        "CREATE USER etlmaster_lectura PASSWORD '<pon aquí una contraseña>';\n"
+        "GRANT SELECT ON <tabla> TO etlmaster_lectura;"),
+    "sqlite": "",
+}
+
+
+def guia_usuario_solo_lectura(tipo_id: str) -> dict:
+    """Guía llana para crear el usuario que solo mira (G4-6).
+
+    Returns:
+        Dict {disponible, texto, sql, refuerzo}: texto en llano
+        para la persona, SQL listo para quien administra la base
+        (con huecos, sin contraseña de verdad) y qué refuerzo de
+        solo lectura aplica la propia conexión. Sin guía
+        verificada para el motor, ``disponible`` es False y el
+        texto lo declara en vez de inventarla.
+    """
+    tipo = tipo_bd(tipo_id)
+    refuerzo = REFUERZO_SOLO_LECTURA[tipo_id]
+    if tipo_id == "sqlite":
+        return {
+            "disponible": True,
+            "texto": (
+                "SQLite no tiene usuarios: ETLMaster abre el archivo "
+                "en solo lectura al traer datos, sin crearlo si falta "
+                "y sin poder escribir en él. Si quieres, además, deja "
+                "el archivo con permiso de solo lectura en tu equipo."),
+            "sql": "",
+            "refuerzo": refuerzo,
+        }
+    sql = _GUIAS_SOLO_LECTURA.get(tipo_id)
+    if not sql:
+        return {
+            "disponible": False,
+            "texto": (
+                f"Para {tipo['nombre']} todavía no hay guía verificada "
+                "de usuario de solo lectura en ETLMaster, así que no "
+                "te inventamos una: pide a quien administra esa base "
+                "un usuario que solo pueda leer (sin permiso de "
+                "escribir, crear ni borrar) y usa ese usuario aquí. "
+                "ETLMaster, al traer datos, solo lee."),
+            "sql": "",
+            "refuerzo": refuerzo,
+        }
+    return {
+        "disponible": True,
+        "texto": (
+            "Lo más seguro es conectar con un usuario que solo pueda "
+            "mirar, sin permiso de escribir, crear ni borrar: así es "
+            "imposible que ETLMaster modifique tus datos al traerlos. "
+            "Pásale este texto a quien administra la base de datos "
+            "(cambia los huecos <...> y pon una contraseña de verdad "
+            "solo allí): la contraseña de ese usuario se te pedirá "
+            "en el momento al cargar y no se guardará salvo que "
+            "marques guardarla como llave de esta fuente para la "
+            "pasada automática, en el llavero de este equipo o "
+            "cifrada en tu cuenta del servidor, nunca en el "
+            "proyecto."),
+        "sql": sql,
+        "refuerzo": refuerzo,
+    }
+
+
 def construir_url_bd(
     tipo_id: str,
     servidor: str | None = None,
@@ -113,11 +243,14 @@ def construir_url_bd(
     base_datos: str | None = None,
     usuario: str | None = None,
     contrasena: str | None = None,
+    solo_lectura: bool = False,
 ) -> str:
     """URL de SQLAlchemy para conectar con una base de datos externa.
 
     La contraseña solo vive en la URL devuelta, construida en el momento
-    de conectar; quien llama no debe guardarla ni mostrarla.
+    de conectar; quien llama no debe guardar esa URL ni mostrarla (la
+    llave guardada, si la hay, vive fuera del proyecto: llavero en
+    local o cifrada por cuenta en servidor).
 
     Args:
         tipo_id: identificador del tipo (ver ``TIPOS_BD``).
@@ -128,6 +261,9 @@ def construir_url_bd(
             servidor o su alias).
         usuario: usuario de conexión, si la base lo pide.
         contrasena: contraseña de ese usuario, si la hay.
+        solo_lectura: abrir sin poder escribir donde el motor lo
+            permite en la propia conexión (SQLite ``mode=ro``,
+            Access ``Mode=Read``); el resto se refuerza en ``_motor``.
 
     Returns:
         URL de conexión lista para ``create_engine`` (SAP ASE la usa
@@ -147,9 +283,15 @@ def construir_url_bd(
         if tipo_id == "sqlite":
             if ruta == ":memory:":
                 return "sqlite://"
+            if solo_lectura:
+                # mode=ro: ni crea el archivo si falta ni puede
+                # escribir en él; leer no toca el origen (G4-1/2).
+                return "sqlite:///file:" + quote(ruta, safe="/:") + "?mode=ro&uri=true"
             # Ruta absoluta -> sqlite:////ruta; relativa -> sqlite:///ruta.
             return "sqlite:///" + quote(ruta, safe="/:")
         cadena = f"DRIVER={{Microsoft Access Driver (*.mdb, *.accdb)}};DBQ={_valor_odbc(ruta)}"
+        if solo_lectura:
+            cadena += ";Mode=Read"
         if usuario:
             cadena += f";UID={_valor_odbc(str(usuario))}"
         if contrasena:
@@ -227,20 +369,122 @@ def _limpiar_texto_error(texto: str) -> str:
     return limpio
 
 
+# Tramos de clave que en un log son credencial (F7 G4-5): «token»,
+# «clave_api» o «client_secret» tapan su valor; «clave_principal»
+# (unir tablas) o «pide_clave» no son credenciales y no se tapan.
+_TRAMOS_CLAVE_SECRETA_LOG = frozenset({
+    "pwd", "password", "passwd", "contrasena", "contraseña", "token",
+    "secret", "secreto", "auth", "bearer", "authorization",
+    "autorizacion", "credencial", "credenciales", "apikey", "key",
+    "sig", "signature", "firma", "session", "sesion",
+})
+_PARES_CLAVE_SECRETA_LOG = frozenset({
+    ("clave", "api"), ("api", "clave"), ("clave", "privada"),
+    ("api", "key"),
+})
+
+
+def _es_clave_secreta_log(clave: str) -> bool:
+    """Dice si una clave de un texto de log guarda una credencial."""
+    limpia = clave.strip().strip("\"'")
+    if limpia.casefold() in ("clave", "clave_api", "api_key", "apikey"):
+        return True
+    separada = re.sub(r"(?<=[a-záéíóúñ0-9])(?=[A-ZÁÉÍÓÚÑ])", "_", limpia)
+    separada = re.sub(
+        r"(?<=[A-ZÁÉÍÓÚÑ])(?=[A-ZÁÉÍÓÚÑ][a-záéíóúñ])", "_", separada)
+    tramos = [t for t in re.split(r"[^0-9a-záéíóúñ]+", separada.casefold()) if t]
+    if any(tramo in _TRAMOS_CLAVE_SECRETA_LOG for tramo in tramos):
+        return True
+    return any(
+        par in _PARES_CLAVE_SECRETA_LOG
+        for par in zip(tramos, tramos[1:], strict=False))
+
+
+def _fin_valor_log(texto: str, inicio: int) -> int:
+    """Dónde termina el valor que empieza en ``inicio`` en un log.
+
+    Entre llaves ODBC el valor puede llevar ``;``, espacios y ``}``
+    (duplicada ``}}`` o incluso suelta, como en ``PWD={a}b}``): manda
+    la primera ``}`` seguida de separador o de fin. Entre comillas,
+    la comilla duplicada es escape y no cierra. Sin comillas, el
+    valor termina en separador.
+    """
+    if inicio >= len(texto):
+        return inicio
+    apertura = texto[inicio]
+    if apertura == "{":
+        for indice in range(inicio + 1, len(texto)):
+            if texto[indice] != "}":
+                continue
+            resto = texto[indice + 1:]
+            if not resto or resto[0] in ";,)]":
+                return indice + 1
+            if re.match(r"\s+[\wáéíóúñ-]+\s*[:=]", resto):
+                return indice + 1
+        return len(texto)
+    if apertura in "\"'":
+        indice = inicio + 1
+        while indice < len(texto):
+            if texto[indice] == apertura:
+                if texto[indice + 1:indice + 2] == apertura:
+                    indice += 2
+                    continue
+                return indice + 1
+            indice += 1
+        return len(texto)
+    indice = inicio
+    while indice < len(texto) and texto[indice] not in "; \t\r\n,&)]}\"'":
+        indice += 1
+    return indice
+
+
 def _redactar_secretos(texto: str) -> str:
     """Tapa contraseñas y claves en un texto destinado al registro.
 
     Un error de controlador puede traer la cadena ODBC entera
-    («PWD=…») o la URL con credenciales; eso no debe quedar en el log.
+    («PWD=…»), la URL con credenciales, una cabecera
+    ``Authorization: Bearer …`` o pares ``token=…``/``clave_api=…``;
+    nada de eso debe quedar en el log (F7 G4-5). Sobre-redactar en
+    el log es preferible a filtrar una llave.
     """
+    # Cabecera de autorización: se tapa el valor, no el esquema
+    # («Bearer» a secas no es el secreto; el token que sigue, sí).
     limpio = re.sub(
-        r"(?i)\b(pwd|password|contrasena|contraseña|clave|api[_-]?key|authorization)"
-        r"\s*[:=]\s*[^;\s,]+",
-        r"\1=•••",
+        r"(?i)\b(authorization|autorizacion)(\s*[:=]\s*)"
+        r"(bearer|basic|digest|token)?[ \t]*[^\s;,]+",
+        lambda m: m.group(1) + m.group(2)
+        + ((m.group(3) + " ") if m.group(3) else "") + "•••",
         texto,
     )
+    limpio = re.sub(
+        r"(?i)\b(bearer|basic)[ \t]+[A-Za-z0-9._~+/=-]+",
+        r"\1 •••", limpio)
     limpio = re.sub(r"(://[^:/@\s]+):[^@\s]+@", r"\1:•••@", limpio)
-    return limpio
+    # Pares clave=valor / clave: valor, también con la clave entre
+    # comillas (JSON). Se recorre a mano para que el valor entre
+    # llaves o comillas se consuma entero y no se reescanee dentro.
+    patron_clave = re.compile(
+        r"(?<![\wáéíóúñ-])([\"']?)([A-Za-záéíóúñ][\wáéíóúñ-]*)([\"']?)"
+        r"(\s*[:=]\s*)")
+    partes: list[str] = []
+    posicion = 0
+    while True:
+        coincidencia = patron_clave.search(limpio, posicion)
+        if coincidencia is None:
+            partes.append(limpio[posicion:])
+            break
+        fin_valor = _fin_valor_log(limpio, coincidencia.end())
+        if fin_valor == coincidencia.end():
+            partes.append(limpio[posicion:coincidencia.end()])
+            posicion = coincidencia.end()
+            continue
+        partes.append(limpio[posicion:coincidencia.end()])
+        if _es_clave_secreta_log(coincidencia.group(2)):
+            partes.append("•••")
+        else:
+            partes.append(limpio[coincidencia.end():fin_valor])
+        posicion = fin_valor
+    return "".join(partes)
 
 
 def explicar_error_bd(
@@ -348,6 +592,28 @@ def explicar_error_bd(
             "Revisa el usuario y la contraseña."
         )
 
+    # Usuario sin permiso de lectura o tabla no visible (G4-12).
+    if any(
+        marca in bajo
+        for marca in (
+            "permission denied",
+            "insufficient privilege",
+            "ora-01031",
+            "ora-00942",
+            "select command denied",
+            "sql0551n",
+            "no tiene permiso",
+            "sin permiso de lectura",
+        )
+    ) or re.search(r"\b(1142|1227)\b", texto):
+        return (
+            "Ese usuario no puede leer esa base o esa tabla. Revisa "
+            "que sea el usuario de solo lectura correcto y que quien "
+            "administra la base le haya dado permiso de lectura "
+            "sobre la tabla que quieres traer; la guía del usuario "
+            "que solo mira está junto al formulario de conexión."
+        )
+
     # La base pedida no existe en ese servidor.
     if any(
         marca in bajo
@@ -440,7 +706,9 @@ def _exigir_access_en_windows(tipo_id: str) -> None:
         )
 
 
-def _motor(url: str, tipo_id: str, direccion_fijada: str | None = None) -> Engine:
+def _motor(
+    url: str, tipo_id: str, direccion_fijada: str | None = None, solo_lectura: bool = False
+) -> Engine:
     """Motor SQLAlchemy para una URL, con espera acotada donde se puede.
 
     Args:
@@ -460,7 +728,50 @@ def _motor(url: str, tipo_id: str, direccion_fijada: str | None = None) -> Engin
         argumentos = {"connect_timeout": 10}
     if tipo_id == "postgres" and direccion_fijada:
         argumentos["hostaddr"] = direccion_fijada
-    return create_engine(url, connect_args=argumentos)
+    if solo_lectura and tipo_id == "postgres":
+        # Toda transacción de esta conexión nace de solo lectura:
+        # escribir por el camino de lectura es imposible (G4-2).
+        argumentos["options"] = "-c default_transaction_read_only=on"
+    if solo_lectura and tipo_id in ("mysql", "mariadb"):
+        argumentos["init_command"] = "SET SESSION TRANSACTION READ ONLY"
+    motor = create_engine(url, connect_args=argumentos)
+    if solo_lectura and tipo_id == "oracle":
+        # Oracle: SET TRANSACTION READ ONLY debe ser la primera
+        # sentencia de cada transacción; el evento begin lo pone
+        # también tras commit/rollback en una conexión reutilizada
+        # del pool, así escribir por el camino de lectura es
+        # imposible, no solo no ofrecido (G4-2, corrección QA 192).
+        @event.listens_for(motor, "begin")
+        def _transaccion_solo_lectura_oracle(conexion: Any) -> None:
+            conexion.exec_driver_sql("SET TRANSACTION READ ONLY")
+
+    if solo_lectura and tipo_id == "firebird":
+        # Firebird: la transacción nace de solo lectura si su TPB
+        # lleva acceso READ; se fija al conectar en la conexión del
+        # controlador y en su transacción principal, que es la que
+        # abre SQLAlchemy. El set_readonly del dialecto solo pone
+        # un atributo sin efecto en el controlador: no se usa.
+        @event.listens_for(motor, "connect")
+        def _transaccion_solo_lectura_firebird(
+            conexion_dbapi: Any, _registro: Any
+        ) -> None:
+            _aplicar_tpb_solo_lectura_firebird(conexion_dbapi)
+
+    return motor
+
+
+def _aplicar_tpb_solo_lectura_firebird(conexion_dbapi: Any) -> None:
+    """Deja una conexión Firebird con transacciones de solo lectura.
+
+    Args:
+        conexion_dbapi: conexión del controlador firebird-driver
+            recién abierta (evento ``connect`` de SQLAlchemy).
+    """
+    from firebird.driver import Isolation, TraAccessMode, tpb
+
+    bloque = tpb(Isolation.SNAPSHOT, access_mode=TraAccessMode.READ)
+    conexion_dbapi.default_tpb = bloque
+    conexion_dbapi.main_transaction.default_tpb = bloque
 
 
 def _url_bd(
@@ -471,6 +782,7 @@ def _url_bd(
     usuario: str | None,
     contrasena: str | None,
     direccion_fijada: str | None = None,
+    solo_lectura: bool = False,
 ) -> str:
     """URL de conexión, con la IP validada fijada si la hay.
 
@@ -482,10 +794,14 @@ def _url_bd(
     ``_motor``) y SQL Server conserva el nombre para el certificado.
     """
     if not direccion_fijada or tipo_id == "postgres":
-        return construir_url_bd(tipo_id, servidor, puerto, base_datos, usuario, contrasena)
+        return construir_url_bd(
+            tipo_id, servidor, puerto, base_datos, usuario, contrasena,
+            solo_lectura=solo_lectura)
     fijada = direccion_fijada.strip()
     servidor_conexion = f"[{fijada}]" if ":" in fijada and not fijada.startswith("[") else fijada
-    url = construir_url_bd(tipo_id, servidor_conexion, puerto, base_datos, usuario, contrasena)
+    url = construir_url_bd(
+        tipo_id, servidor_conexion, puerto, base_datos, usuario, contrasena,
+        solo_lectura=solo_lectura)
     if tipo_id == "sqlserver" and servidor and ":" not in servidor:
         url += f"&HostNameInCertificate={quote(servidor.strip(), safe='')}"
     return url
@@ -697,8 +1013,13 @@ def probar_conexion(
     usuario: str | None = None,
     contrasena: str | None = None,
     direccion_fijada: str | None = None,
+    solo_lectura: bool = True,
 ) -> list[str]:
     """Prueba la conexión y devuelve las tablas que se pueden leer.
+
+    Por defecto prueba en solo lectura (el camino de traer datos,
+    G4-1/2); el destino de escritura de Salida prueba con
+    ``solo_lectura=False`` porque es la otra acción, separada.
 
     Args:
         tipo_id: identificador del tipo (ver ``TIPOS_BD``).
@@ -707,7 +1028,9 @@ def probar_conexion(
         base_datos: nombre de la base o ruta del archivo.
         usuario: usuario de conexión, si la base lo pide.
         contrasena: contraseña de ese usuario, si la hay. Solo se usa
-            para conectar en el momento; no se guarda.
+            para conectar en el momento; esta función no la guarda
+            (guardarla como llave, si se marca al cargar, es de
+            quien llama y fuera del proyecto).
 
     Returns:
         Nombres de las tablas, ordenados.
@@ -719,11 +1042,32 @@ def probar_conexion(
     """
     tipo_bd(tipo_id)
     _exigir_access_en_windows(tipo_id)
-    url = _url_bd(tipo_id, servidor, puerto, base_datos, usuario, contrasena, direccion_fijada)
+    if tipo_id == "sqlite" and not solo_lectura:
+        # Probar el destino no toca el destino (G4-3, corrección QA
+        # 192): conectar crearía el archivo vacío antes de la
+        # confirmación expresa. Si aún no existe no hay tablas que
+        # listar; se creará solo al confirmar la escritura, y si la
+        # carpeta no existe escribir tampoco podría: se dice ahora.
+        ruta = str(base_datos or "").strip()
+        if ruta and ruta != ":memory:":
+            from pathlib import Path
+
+            destino = Path(ruta)
+            if not destino.exists():
+                if not destino.parent.exists():
+                    raise ValueError(
+                        "No se ha podido abrir el archivo SQLite: "
+                        "comprueba que la ruta existe y que la "
+                        "aplicación puede escribir en esa carpeta. "
+                        "No se ha creado nada.")
+                return []
+    url = _url_bd(
+        tipo_id, servidor, puerto, base_datos, usuario, contrasena,
+        direccion_fijada, solo_lectura=solo_lectura)
     try:
         if tipo_id == "sybase":
             return _tablas_sybase(url)
-        motor = _motor(url, tipo_id, direccion_fijada)
+        motor = _motor(url, tipo_id, direccion_fijada, solo_lectura=solo_lectura)
         try:
             return _tablas_con_motor(motor, tipo_id)
         finally:
@@ -813,7 +1157,9 @@ def leer_tabla_bd(
         base_datos: nombre de la base o ruta del archivo.
         usuario: usuario de conexión, si la base lo pide.
         contrasena: contraseña de ese usuario, si la hay. Solo se usa
-            para conectar en el momento; no se guarda.
+            para conectar en el momento; esta función no la guarda
+            (guardarla como llave, si se marca al cargar, es de
+            quien llama y fuera del proyecto).
         tabla: nombre de la tabla a leer (en PostgreSQL puede llevar
             esquema: ``esquema.tabla``).
 
@@ -832,7 +1178,11 @@ def leer_tabla_bd(
     if not tabla or not str(tabla).strip():
         raise ValueError("Falta elegir la tabla que quieres traer.")
     nombre_tabla = str(tabla).strip()
-    url = _url_bd(tipo_id, servidor, puerto, base_datos, usuario, contrasena, direccion_fijada)
+    # Leer siempre en solo lectura reforzado donde el motor lo
+    # permite (G4-2); no hay parámetro para leer escribiendo.
+    url = _url_bd(
+        tipo_id, servidor, puerto, base_datos, usuario, contrasena,
+        direccion_fijada, solo_lectura=True)
     try:
         if tipo_id == "sybase":
             existentes = _tablas_sybase(url)
@@ -842,7 +1192,7 @@ def leer_tabla_bd(
                     "Elige una de las tablas de la lista."
                 )
             return _leer_tabla_sybase(url, nombre_tabla)
-        motor = _motor(url, tipo_id, direccion_fijada)
+        motor = _motor(url, tipo_id, direccion_fijada, solo_lectura=True)
         try:
             existentes = _tablas_con_motor(motor, tipo_id)
             if tipo_id in _MOTORES_PLEGADO_MAYUSCULAS:
@@ -1179,6 +1529,7 @@ def quitar_contrasena(texto: str, contrasena: Any) -> str:
         # contraseña codificada: se quita también esa forma.
         texto = texto.replace(quote(str(contrasena), safe=""), "***")
         texto = texto.replace(quote_plus(str(contrasena)), "***")
+        texto = texto.replace(quote(str(contrasena), safe="/"), "***")
     return texto
 
 
@@ -2212,6 +2563,9 @@ def previsualizar_tabla_bd(
     puerto = datos_conexion.get("puerto")
     contrasena = datos_conexion.get("contrasena")
     direccion_fijada = datos_conexion.get("direccion_fijada")
+    # La previa solo mira: conexión de solo lectura (G4-1/2). En
+    # SQLite, si el archivo destino aún no existe, la tabla no
+    # existe y se cuenta como nueva sin crear el archivo.
     url = _url_bd(
         tipo_id,
         servidor,
@@ -2220,6 +2574,7 @@ def previsualizar_tabla_bd(
         datos_conexion.get("usuario"),
         contrasena,
         direccion_fijada,
+        solo_lectura=True,
     )
     try:
         if tipo_id in ("sybase", "access"):
@@ -2271,7 +2626,7 @@ def previsualizar_tabla_bd(
             finally:
                 conexion.close()
             return {**conteo, "tabla": tabla}
-        motor = _motor(url, tipo_id, direccion_fijada)
+        motor = _motor(url, tipo_id, direccion_fijada, solo_lectura=True)
         try:
             existentes = _tablas_con_motor(motor, tipo_id)
             existente = tabla if tabla in existentes else None
@@ -2320,6 +2675,12 @@ def previsualizar_tabla_bd(
     except ValueError as exc:
         raise ValueError(quitar_contrasena(str(exc), contrasena)) from exc
     except Exception as exc:
+        if tipo_id == "sqlite" and "unable to open database file" in str(exc).lower():
+            _validar_nombre_tabla_nueva(tipo_id, tabla)
+            conteo = _conteo_previa(
+                validas, rechazadas, motivo_rechazo, modo, clave, None, False
+            )
+            return {**conteo, "tabla": tabla}
         raise ValueError(
             _explicar_error_escritura(exc, tipo_id, servidor, puerto, "conectar", contrasena)
         ) from exc

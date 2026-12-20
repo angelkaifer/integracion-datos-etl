@@ -55,11 +55,16 @@ class Config(BaseSettings):
             (``ETLMASTER_SERVIDOR_DIR``); por defecto
             ``~/.etlmaster-servidor``. Cada cuenta tiene ahí su propia
             base SQLite y su carpeta de datos.
-        registro_abierto: si cualquiera puede crear cuenta en modo
-            servidor (``ETLMASTER_REGISTRO_ABIERTO``); se puede cerrar
-            tras crear las cuentas previstas.
+        registro_abierto: registro público en modo servidor
+            (``ETLMASTER_REGISTRO_ABIERTO``). Sin definir (None) solo
+            se puede crear la primera cuenta, que administra; con
+            ``=1`` cualquiera puede crear cuenta (apertura expresa) y
+            con ``=0`` ni siquiera la primera.
         sesion_horas: duración máxima de la sesión en modo servidor
-            (``ETLMASTER_SESION_HORAS``).
+            (``ETLMASTER_SESION_HORAS``), aunque haya uso.
+        sesion_inactividad_minutos: cierre de sesión sin uso en modo
+            servidor (``ETLMASTER_SESION_INACTIVIDAD_MINUTOS``), 30
+            por defecto; la interfaz avisa 2 minutos antes.
         proxies_confiables: IP o redes CIDR de proxies inversos de
             confianza (``ETLMASTER_PROXIES_CONFIABLES``, separadas por
             comas); solo desde ellos se creen ``X-Forwarded-For`` y
@@ -70,6 +75,18 @@ class Config(BaseSettings):
         servidor_max_sesiones: cota de sesiones vivas por cuenta
             (``ETLMASTER_SERVIDOR_MAX_SESIONES``); al entrar de nuevo
             se cierran las más antiguas.
+        llave_maestra: clave maestra del servidor para cifrar en
+            reposo las llaves guardadas de cada cuenta
+            (``ETLMASTER_LLAVE_MAESTRA``, solo en .env, al menos 16
+            caracteres; G4.1). Sin ella no se guardan llaves en el
+            servidor y se declara en llano; nunca va a la base.
+        servidor_max_pasadas: pasadas programadas a la vez en todo
+            el servidor (``ETLMASTER_SERVIDOR_MAX_PASADAS``, 2 por
+            defecto, G3.1); las demás cuentas esperan turno sin
+            omitirse por esperar. La cota de servicios en caché no
+            desaloja un programador vivo: con más cuentas activas
+            que la cota, la caché crece hasta ellas para que cada
+            cuenta siga programando sin ventana.
     """
 
     # El archivo .env junto a la aplicación sí se lee (fase 10: antes los
@@ -105,11 +122,16 @@ class Config(BaseSettings):
     # activarlo no hay cuentas ni registro y todo sigue como siempre.
     modo_servidor: bool = False
     servidor_dir: str = ""
-    registro_abierto: bool = True
+    registro_abierto: bool | None = None
     sesion_horas: int = Field(default=24, ge=1, le=24 * 30)
+    sesion_inactividad_minutos: int = Field(default=30, ge=1, le=24 * 60)
     proxies_confiables: str = ""
     servidor_max_servicios: int = Field(default=64, ge=1)
     servidor_max_sesiones: int = Field(default=10, ge=1)
+    servidor_max_pasadas: int = Field(default=2, ge=1, le=16)
+    # G4.1: maestra de entorno para cifrar llaves de fuentes por
+    # cuenta en servidor. Vacía = no se guardan llaves (declarado).
+    llave_maestra: str = ""
 
     @field_validator("red_local", "modo_servidor", mode="before")
     @classmethod
@@ -120,16 +142,20 @@ class Config(BaseSettings):
 
     @field_validator("registro_abierto", mode="before")
     @classmethod
-    def _vacio_es_abierto(cls, valor: Any) -> Any:
-        return True if isinstance(valor, str) and not valor.strip() else valor
+    def _vacio_es_solo_primera(cls, valor: Any) -> Any:
+        # Vacío (compose sin definir) = sin definir: solo la primera
+        # cuenta. Abrir el registro a cualquiera exige un =1 expreso.
+        return None if isinstance(valor, str) and not valor.strip() else valor
 
     @field_validator(
         "puerto",
         "retencion_cargas",
         "max_subida_mb",
         "sesion_horas",
+        "sesion_inactividad_minutos",
         "servidor_max_servicios",
         "servidor_max_sesiones",
+        "servidor_max_pasadas",
         mode="before",
     )
     @classmethod
